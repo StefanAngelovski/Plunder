@@ -13,12 +13,15 @@ public:
     RomFoldersScreen();
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+    void handleTap(int id, MenuSystem& menuSystem) override;
 
 private:
     void startEditing();
     void finishEditing();
     void resetFocused();
     void reload();              // re-read the folders after a change
+    void applyFolder(int index, const std::string& folder);
+    void pollPicker();          // result of the OS folder picker (Android)
 
     std::vector<std::string> custom_, usual_;   // per console in AllConsoles() order
 

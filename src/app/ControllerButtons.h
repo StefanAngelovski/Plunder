@@ -45,3 +45,24 @@ inline bool KeyToControllerEvent(const SDL_Event& in, SDL_Event& out) {
     out.cbutton.state = in.type == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
     return true;
 }
+
+// The first connected gamepad (for polling the analog stick); nullptr if none.
+inline SDL_GameController* FirstController() {
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        if (SDL_GameController* c = SDL_GameControllerFromInstanceID(SDL_JoystickGetDeviceInstanceID(i))) return c;
+    }
+    return nullptr;
+}
+
+// Analog stick Y (-1..1, 0 inside the deadzone) mapped to a scroll speed curve:
+// small tilts scroll slowly, full tilt fast.
+inline float StickScrollAmount(SDL_GameController* c) {
+    if (!c) return 0.0f;
+    const int deadzone = 8000;
+    int v = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
+    if (v > -deadzone && v < deadzone) return 0.0f;
+    float mag = (float)((v < 0 ? -v : v) - deadzone) / (float)(32767 - deadzone);
+    if (mag > 1.0f) mag = 1.0f;
+    return (v < 0 ? -1.0f : 1.0f) * (0.08f + 0.92f * mag * mag);
+}

@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -25,6 +26,11 @@ import java.io.OutputStream;
  */
 public class PlunderActivity extends SDLActivity {
     private static final String TAG = "Plunder";
+    private static final int PICK_FOLDER = 4201;
+    private static String pickKey = "";
+
+    /** Result of pickFolder, handled in src/platform/Platform.cpp. Empty path: canceled or not a local folder. */
+    private static native void nativeFolderPicked(String key, String path, boolean canceled);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,6 +47,64 @@ public class PlunderActivity extends SDLActivity {
         } catch (Exception e) {
             startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
         }
+    }
+
+    /**
+     * Opens Android's folder picker. `key` comes back with the result
+     * (nativeFolderPicked), so the caller knows what the folder is for.
+     */
+    public static boolean pickFolder(String key) {
+        final SDLActivity activity = (SDLActivity) mSingleton;
+        if (activity == null) return false;
+        pickKey = key;
+        activity.runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                activity.startActivityForResult(intent, PICK_FOLDER);
+            } catch (Exception e) {
+                Log.e(TAG, "pickFolder failed", e);
+                nativeFolderPicked(pickKey, "", false);
+            }
+        });
+        return true;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_FOLDER) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                nativeFolderPicked(pickKey, "", true);
+            } else {
+                String path = treeUriToPath(data.getData());
+                nativeFolderPicked(pickKey, path == null ? "" : path, false);
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    /**
+     * A folder chosen in the picker as a file path Plunder can write to (it has
+     * All files access): "primary:Games/ROMs" -> /storage/emulated/0/Games/ROMs,
+     * "9C33-6BBD:ROMs" -> /storage/9C33-6BBD/ROMs. Null for folders that aren't on
+     * the device's storage (cloud drives, ...).
+     */
+    static String treeUriToPath(Uri uri) {
+        if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) return null;
+        String docId;
+        try {
+            docId = DocumentsContract.getTreeDocumentId(uri);
+        } catch (Exception e) {
+            return null;
+        }
+        int colon = docId.indexOf(':');
+        if (colon < 0) return null;
+        String volume = docId.substring(0, colon);
+        String relative = docId.substring(colon + 1);
+        String base = "primary".equalsIgnoreCase(volume)
+            ? Environment.getExternalStorageDirectory().getPath()
+            : "/storage/" + volume;
+        return relative.isEmpty() ? base : base + "/" + relative;
     }
 
     /** Opens the system install dialog for a downloaded Plunder.apk. */

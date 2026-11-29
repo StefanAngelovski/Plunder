@@ -5,6 +5,7 @@
 #include "../../scraper/Archive/include/ArchiveAccount.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
+#include "../../utils/include/Touch.h"
 
 #include <thread>
 
@@ -36,6 +37,17 @@ void ArchiveLoginScreen::startLogin() {
         status->message = ok ? "Logged in. Login-only games and ROM packs now show up." : error;
     }).detach();
     password_.clear();   // not kept in memory either
+}
+
+void ArchiveLoginScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (keyboardOpen_ || id < 0 || id >= rowCount()) return;
+    focus_ = id;
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = BUTTON_A;
+    ev.cbutton.state = SDL_PRESSED;
+    handleInput(ev, menuSystem);
 }
 
 void ArchiveLoginScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
@@ -114,6 +126,7 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
             DrawText(r, label, i == 0 ? "Email" : "Password", x + 32, field.y + (kFieldH - TextHeight(label)) / 2,
                      focused ? t.textPrimary : t.textSecondary);
             FillRoundedRect(r, field, 12, focused ? Lighten(t.backgroundDark, 0.06f) : WithAlpha(t.backgroundDark, 170));
+            if (!keyboardOpen_) Touch::AddItem(field, i);
             if (focused) DrawFocusRing(r, field, 12, t.accentPrimary, 2, 2);
             const std::string& value = i == 0 ? email_ : password_;
             std::string shown = value;
@@ -131,6 +144,7 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (!keyboardOpen_) {
         bool focused = focus_ == buttonRow && !busy;
         FillRoundedRect(r, button, 14, focused ? t.accentPrimary : WithAlpha(t.accentPrimary, 50));
+        Touch::AddItem(button, buttonRow);
         if (focused) DrawFocusRing(r, button, 14, t.accentPrimary, 3, 3);
         RenderTextCenteredInBox(r, GetFont(18, true), loggedIn ? "Log out" : (busy ? "Logging in..." : "Log in"), button,
                                 Color(focused ? t.backgroundDark : t.textPrimary));

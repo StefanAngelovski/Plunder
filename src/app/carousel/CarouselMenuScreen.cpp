@@ -1,3 +1,4 @@
+#include "../../utils/include/Touch.h"
 #include "include/CarouselMenuScreen.h"
 #include "../../utils/include/Theme.h"
 
@@ -59,6 +60,24 @@ void CarouselMenuScreen::addItem(const std::string& label, const std::string& im
         else if (label == "Internet Archive") img = "images/consoles/archive.png";
     }
     items.push_back({label, img, action});
+}
+
+namespace {
+// Presses A on a screen (after a tap moved its focus).
+void sendA(Screen& screen, MenuSystem& menuSystem) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = BUTTON_A;
+    ev.cbutton.state = SDL_PRESSED;
+    screen.handleInput(ev, menuSystem);
+}
+}  // namespace
+
+void CarouselMenuScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (id < 0 || id >= (int)items.size()) return;
+    selectedIndex = id;
+    sendA(*this, menuSystem);   // through handleInput, so subclasses (Themes) act as on A
 }
 
 void CarouselMenuScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
@@ -215,6 +234,7 @@ void CarouselMenuScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         if (x > SCREEN_W + 40 || x + size < -40) continue;
         Uint8 alpha = (Uint8)(255 * std::max(0.35f, 1.0f - 0.28f * std::max(0.0f, dist - 0.5f)));
         renderCard(renderer, i, SDL_Rect{x, centerY - size / 2, size, size}, focusT, alpha);
+        Touch::AddItem(SDL_Rect{x, centerY - size / 2, size, size + 70}, i);   // card + its label
     }
 
     // Position dots

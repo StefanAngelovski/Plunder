@@ -1,4 +1,6 @@
 #include "include/OnscreenKeyboard.h"
+#include "../../platform/Platform.h"
+#include "../../utils/include/Touch.h"
 #include "../../utils/include/Theme.h"
 
 OnscreenKeyboard::OnscreenKeyboard()
@@ -64,8 +66,51 @@ void OnscreenKeyboard::updateRows() {
     }
 }
 
+namespace {
+// Removes the last UTF-8 character (typed text can be non-ASCII on Android).
+void popUtf8(std::string& text) {
+    while (!text.empty()) {
+        unsigned char c = (unsigned char)text.back();
+        text.pop_back();
+        if ((c & 0xC0) != 0x80) break;
+    }
+}
+
+bool g_panelDrawn = false;   // a system-keyboard panel was drawn this frame
+
+void closeSystemKeyboard(bool& show) {
+    show = false;
+    if (SDL_IsTextInputActive()) SDL_StopTextInput();
+}
+}  // namespace
+
+// Android: the system keyboard does the typing; this panel just says so, and
+// tapping it brings the keyboard back if it was dismissed.
+void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, int y, int w) {
+    using namespace UiUtils;
+    const ThemeColors& t = Theme::getInstance().colors();
+    if (!SDL_IsTextInputActive()) SDL_StartTextInput();
+    g_panelDrawn = true;
+    SDL_Rect panel{x - 16, y - 16, w + 32, 96};
+    FillRoundedRect(renderer, panel, 18, Darken(t.cardBackground, 0.25f));
+    StrokeRoundedRect(renderer, panel, 18, 1, WithAlpha(t.textPrimary, 22));
+    DrawText(renderer, GetFont(18, true), "Type with the Android keyboard", panel.x + 22, panel.y + 18, t.textPrimary);
+    DrawText(renderer, GetFont(15), "Keyboard hidden? Tap here to show it.", panel.x + 22, panel.y + 52, t.textSecondary);
+    SDL_Rect done{panel.x + panel.w - 22 - 130, panel.y + (panel.h - 48) / 2, 130, 48};
+    FillRoundedRect(renderer, done, 12, t.accentPrimary);
+    RenderTextCenteredInBox(renderer, GetFont(17, true), "Done", done, Color(t.backgroundDark));
+    Touch::AddButton(panel, BUTTON_A);   // show the keyboard again
+    Touch::AddButton(done, BUTTON_B);    // finish
+}
+
+void OnscreenKeyboard::EndFrame() {
+    if (!g_panelDrawn && SDL_IsTextInputActive()) SDL_StopTextInput();
+    g_panelDrawn = false;
+}
+
 void OnscreenKeyboard::render(SDL_Renderer* renderer, TTF_Font* font, int x, int y, int w, int h) {
-    (void)font; (void)w; (void)h;
+    (void)font; (void)h;
+    if (Platform::UseSystemKeyboard()) { renderSystemKeyboardPanel(renderer, x, y, w); return; }
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
     const int keyW = 64, keyH = 50, spacing = 8;
@@ -114,6 +159,28 @@ void OnscreenKeyboard::render(SDL_Renderer* renderer, TTF_Font* font, int x, int
 }
 
 bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& showOnscreenKeyboard) {
+    if (Platform::UseSystemKeyboard()) {
+        switch (e.type) {
+            case SDL_TEXTINPUT:
+                text += e.text.text;
+                return true;
+            case SDL_KEYDOWN:
+                switch (e.key.keysym.sym) {
+                    case SDLK_BACKSPACE: popUtf8(text); return true;
+                    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_ESCAPE: case SDLK_AC_BACK:
+                        closeSystemKeyboard(showOnscreenKeyboard);
+                        return true;
+                    default: return true;
+                }
+            case SDL_CONTROLLERBUTTONDOWN:
+                if (e.cbutton.button == BUTTON_B) closeSystemKeyboard(showOnscreenKeyboard);
+                else if (e.cbutton.button == BUTTON_A) { SDL_StopTextInput(); SDL_StartTextInput(); }   // show it again
+                else if (e.cbutton.button == BUTTON_X) popUtf8(text);
+                return true;
+            default:
+                return false;
+        }
+    }
     const auto& oskRows = currentRows;
     if (e.type == SDL_CONTROLLERBUTTONDOWN) {
         // Close keyboard

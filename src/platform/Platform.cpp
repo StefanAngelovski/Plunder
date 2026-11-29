@@ -16,6 +16,7 @@
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <jni.h>
+#include <mutex>
 #include <thread>
 #include <json-c/json.h>
 #include <fstream>
@@ -92,6 +93,14 @@ const std::vector<std::string> kRomRoots = {"/mnt/SDCARD/Roms", "/mnt/SDCARD/ROM
 }  // namespace
 
 const char* Name() { return kName; }
+
+bool UseSystemKeyboard() {
+#if defined(PLUNDER_PLATFORM_ANDROID)
+    return true;
+#else
+    return false;
+#endif
+}
 
 unsigned WindowFlags() {
 #if defined(PLUNDER_PLATFORM_ANDROID)
@@ -367,6 +376,42 @@ void Init() {
     Http::SetCaBundle(AppPath("res/cacert.pem"));
 }
 
+namespace {
+std::mutex g_pickMutex;
+bool g_pickReady = false, g_pickCanceled = false;
+std::string g_pickKey, g_pickPath;
+
+std::string fromJava(JNIEnv* env, jstring s) {
+    if (!s) return "";
+    const char* chars = env->GetStringUTFChars(s, nullptr);
+    std::string out = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(s, chars);
+    return out;
+}
+}  // namespace
+
+bool CanPickFolder() { return true; }
+
+void PickFolder(const std::string& key) {
+    if (!callActivity("pickFolder", "(Ljava/lang/String;)Z", key)) {
+        std::lock_guard<std::mutex> lock(g_pickMutex);
+        g_pickReady = true;
+        g_pickCanceled = false;
+        g_pickKey = key;
+        g_pickPath.clear();
+    }
+}
+
+bool TakePickedFolder(std::string& key, std::string& path, bool& canceled) {
+    std::lock_guard<std::mutex> lock(g_pickMutex);
+    if (!g_pickReady) return false;
+    g_pickReady = false;
+    key = g_pickKey;
+    path = g_pickPath;
+    canceled = g_pickCanceled;
+    return true;
+}
+
 void InstallUpdate(const std::string& path) {
     if (!callActivity("installApk", "(Ljava/lang/String;)Z", path)) SDL_Log("[Platform] installApk failed for %s", path.c_str());
 }
@@ -374,6 +419,10 @@ void InstallUpdate(const std::string& path) {
 #else
 
 void Init() {}
+
+bool CanPickFolder() { return false; }
+void PickFolder(const std::string&) {}
+bool TakePickedFolder(std::string&, std::string&, bool&) { return false; }
 
 void InstallUpdate(const std::string&) {
     // launch.sh unpacks the staged zip (see UpdateChecker::writeUpdateMarker) on the next start.
@@ -383,3 +432,15 @@ void InstallUpdate(const std::string&) {
 #endif
 
 }  // namespace Platform
+
+#if defined(PLUNDER_PLATFORM_ANDROID)
+// PlunderActivity.nativeFolderPicked (Java, UI thread).
+extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeFolderPicked(
+        JNIEnv* env, jclass, jstring key, jstring path, jboolean canceled) {
+    std::lock_guard<std::mutex> lock(Platform::g_pickMutex);
+    Platform::g_pickKey = Platform::fromJava(env, key);
+    Platform::g_pickPath = Platform::fromJava(env, path);
+    Platform::g_pickCanceled = canceled;
+    Platform::g_pickReady = true;
+}
+#endif

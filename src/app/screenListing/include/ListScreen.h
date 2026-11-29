@@ -41,8 +41,18 @@ private:
     std::vector<ListItem> items;
     std::vector<SDL_Texture*> textures;
     int selectedIndex = 0;
-    int scrollOffset = 0;
-    float scrollOffsetAnim = 0.0f; // For smooth vertical transition
+    // Vertical scroll, in rows: the top of the view (fractional while scrolling).
+    // D-pad moves ease scrollPos to scrollTarget (selection centred); the stick
+    // and finger drags move scrollPos directly and keep the selection in view.
+    float scrollPos = 0.0f;
+    float scrollTarget = 0.0f;
+    float maxScroll = 0.0f;      // last row fully visible (set by render)
+    float rowStepPx = 1.0f;      // one row in pixels (set by render)
+    float visibleRowsF = 1.0f;   // rows that fit in the view (set by render)
+    Uint32 lastScrollTick = 0, lastStickTick = 0;
+    void centerOnSelection();
+    void keepSelectionVisible();
+    void scrollRows(float rows);
     PaginationInfo pagination;
     std::function<void(int)> onPageChange;
 
@@ -85,8 +95,6 @@ private:
     std::vector<std::thread> loaderThreads;
     void queueInitialDownloads();
 
-    int lastAxisValue = 0;
-    Uint32 lastAxisTime = 0;
     int currentGridColumns = GRID_COLUMNS;
     int currentVisibleRows = VISIBLE_ROWS;
 
@@ -120,6 +128,8 @@ public:
     ~ListScreen();
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+    void handleTap(int id, MenuSystem& menuSystem) override;
+    bool scrollBy(int dyPixels) override;
 
     // Add a getter for the selected texture
     SDL_Texture* getSelectedTexture() const { return (selectedIndex >= 0 && selectedIndex < textures.size()) ? textures[selectedIndex] : nullptr; }

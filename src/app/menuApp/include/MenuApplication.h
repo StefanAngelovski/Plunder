@@ -64,6 +64,13 @@ private:
     std::shared_ptr<SiteScraper> currentScraper() const;
     int findSiteIndexById(const std::string& id) const;
     void processEvent(const SDL_Event& e);
+    // Touch / mouse: taps hit Touch targets, drags and swipes become D-pad presses.
+    bool handleTouch(const SDL_Event& e);
+    void pressButton(int button);
+    bool touchDown_ = false;
+    bool touchDragged_ = false;
+    int touchStartX_ = 0, touchStartY_ = 0, touchStepY_ = 0;
+    Uint32 touchStartTime_ = 0;
     void handleConsolesLoaded(std::vector<ListItem>* consolesPtr);
     void handleGamesLoaded(GameListData* gameData);
     void handleGameDetailsLoaded(struct DetailsWithTexture* detailsWithTex);

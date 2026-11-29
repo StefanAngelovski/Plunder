@@ -6,6 +6,7 @@
 #include "../../platform/Platform.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
+#include "../../utils/include/Touch.h"
 
 using namespace UiUtils;
 
@@ -62,7 +63,16 @@ void RomFoldersScreen::finishEditing() {
         return;
     }
     // Typing the usual folder (or clearing the field) means "no custom folder".
-    std::string saved = (path.empty() || path == usual) ? "" : path;
+    (void)c;
+    applyFolder(focus_, path);
+}
+
+// Saves a folder for the focused console (picked or typed).
+void RomFoldersScreen::applyFolder(int index, const std::string& folder) {
+    const ConsoleInfo& c = AllConsoles()[index];
+    std::string path = folder;
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    std::string saved = (path.empty() || path == usual_[index]) ? "" : path;
     if (!Platform::SetCustomRomDir(c.id, saved)) {
         message_ = "Couldn't save the setting.";
         messageError_ = true;
@@ -74,12 +84,38 @@ void RomFoldersScreen::finishEditing() {
                              : c.name + " games will be saved in " + saved;
 }
 
+void RomFoldersScreen::pollPicker() {
+    std::string key, path;
+    bool canceled = false;
+    if (!Platform::TakePickedFolder(key, path, canceled)) return;
+    const auto& consoles = AllConsoles();
+    for (int i = 0; i < (int)consoles.size(); ++i) {
+        if (consoles[i].id != key) continue;
+        if (canceled) return;
+        if (path.empty()) {
+            message_ = "Choose a folder on this device (internal storage or SD card), not a cloud drive.";
+            messageError_ = true;
+            return;
+        }
+        focus_ = i;
+        applyFolder(i, path);
+        return;
+    }
+}
+
 void RomFoldersScreen::resetFocused() {
     const ConsoleInfo& c = AllConsoles()[focus_];
     if (custom_[focus_].empty()) return;
     messageError_ = !Platform::SetCustomRomDir(c.id, "");
     reload();
     message_ = messageError_ ? "Couldn't save the setting." : c.name + " games go to the usual folder again.";
+}
+
+void RomFoldersScreen::handleTap(int id, MenuSystem&) {
+    if (editing_ || id < 0 || id >= (int)AllConsoles().size()) return;
+    focus_ = id;
+    if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[id].id);
+    else startEditing();
 }
 
 void RomFoldersScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
@@ -96,7 +132,14 @@ void RomFoldersScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         case BUTTON_DPAD_UP: focus_ = (focus_ + count - 1) % count; break;
         case BUTTON_RIGHTSHOULDER: focus_ = std::min(count - 1, focus_ + kVisibleRows); break;
         case BUTTON_LEFTSHOULDER: focus_ = std::max(0, focus_ - kVisibleRows); break;
-        case BUTTON_A: startEditing(); return;
+        case BUTTON_A:
+            // Android: the system folder picker; elsewhere: type the path.
+            if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[focus_].id);
+            else startEditing();
+            return;
+        case BUTTON_X:
+            if (Platform::CanPickFolder()) startEditing();   // type the path instead
+            return;
         case BUTTON_Y: resetFocused(); break;
         default: return;
     }
@@ -105,6 +148,7 @@ void RomFoldersScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
 }
 
 void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
+    pollPicker();
     const ThemeColors& t = Theme::getInstance().colors();
     const auto& consoles = AllConsoles();
     DrawBackground(r);
@@ -124,6 +168,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         const bool focused = idx == focus_;
         FillRoundedRect(r, row, 12, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
         if (focused) DrawFocusRing(r, row, 12, t.accentPrimary, 2, 2);
+        if (!editing_) Touch::AddItem(row, idx);
 
         const std::string& customDir = custom_[idx];
         const std::string& dir = customDir.empty() ? usual_[idx] : customDir;
@@ -172,6 +217,9 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         keyboard_.render(r, GetFont(20), px + 44, field.y + field.h + 18, pw - 88, py + ph - (field.y + field.h + 18) - 16);
         DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
     } else {
-        DrawHints(r, {{"DPAD", "Move"}, {"A", "Change"}, {"Y", "Use usual"}, {"B", "Back"}});
+        if (Platform::CanPickFolder())
+            DrawHints(r, {{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Use usual"}, {"B", "Back"}});
+        else
+            DrawHints(r, {{"DPAD", "Move"}, {"A", "Change"}, {"Y", "Use usual"}, {"B", "Back"}});
     }
 }

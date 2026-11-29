@@ -78,6 +78,7 @@ public:
     // Screen interface
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+    void handleTap(int id, MenuSystem& menuSystem) override;
     bool update();
 
     // Getter for items

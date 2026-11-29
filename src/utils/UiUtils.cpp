@@ -1,4 +1,6 @@
 #include "include/UiUtils.h"
+#include "include/Touch.h"
+#include "../app/ControllerButtons.h"
 #include "include/Theme.h"
 
 #include <algorithm>
@@ -494,9 +496,15 @@ void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& hints) {
     int x = SCREEN_W - MARGIN_X - total;
     int textH = TextHeight(f);
     for (const auto& h : hints) {
+        const int start = x;
         drawHintIcon(renderer, h.button, x, cy);
         x += hintIconWidth(h.button) + 9;
-        x += DrawText(renderer, f, h.label, x, cy - textH / 2, t.textSecondary) + 26;
+        x += DrawText(renderer, f, h.label, x, cy - textH / 2, t.textSecondary);
+        // Tapping a hint presses its button (touch screens).
+        int button = h.button == "A" ? BUTTON_A : h.button == "B" ? BUTTON_B : h.button == "X" ? BUTTON_X
+                   : h.button == "Y" ? BUTTON_Y : -1;
+        if (button >= 0) Touch::AddButton(SDL_Rect{start - 10, SCREEN_H - FOOTER_H, x - start + 20, FOOTER_H}, button);
+        x += 26;
     }
 }
 

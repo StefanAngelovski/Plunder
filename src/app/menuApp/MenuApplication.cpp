@@ -1,6 +1,8 @@
 #include "include/MenuApplication.h"
 #include "../ControllerButtons.h"
 #include "../../platform/Platform.h"
+#include "../../utils/include/Touch.h"
+#include <cstdlib>
 #include "../../utils/include/Theme.h"
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
@@ -106,9 +108,80 @@ void MenuApplication::processEvent(const SDL_Event& e) {
             default: break;
         }
     }
+    if (handleTouch(e)) return;
     SDL_Event pad;
-    if (KeyToControllerEvent(e, pad)) { menuSystem->handleInput(pad); return; }
+    // Keys drive the gamepad actions, except while text is typed with the system keyboard.
+    if (!SDL_IsTextInputActive() && KeyToControllerEvent(e, pad)) { menuSystem->handleInput(pad); return; }
     menuSystem->handleInput(e);
+}
+
+void MenuApplication::pressButton(int button) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = (Uint8)button;
+    ev.cbutton.state = SDL_PRESSED;
+    ev.cbutton.timestamp = SDL_GetTicks();
+    menuSystem->handleInput(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONUP;
+    ev.cbutton.state = SDL_RELEASED;
+    menuSystem->handleInput(ev);
+}
+
+// Finger (or mouse): SDL turns touches into mouse events in the UI's 1280x720 coordinates.
+//   tap                 -> the tapped item (Screen::handleTap) or footer hint (its button)
+//   drag up / down      -> D-pad down / up, one step per 90 px moved (scrolls lists)
+//   flick left / right  -> D-pad right / left
+bool MenuApplication::handleTouch(const SDL_Event& e) {
+    constexpr int kTapSlop = 24, kStepY = 90, kSwipeX = 70;
+    switch (e.type) {
+        case SDL_MOUSEBUTTONDOWN:
+            if (e.button.button != SDL_BUTTON_LEFT) return true;
+            touchDown_ = true;
+            touchDragged_ = false;
+            touchStartX_ = e.button.x;
+            touchStartY_ = touchStepY_ = e.button.y;
+            touchStartTime_ = SDL_GetTicks();
+            return true;
+        case SDL_MOUSEMOTION:
+            if (!touchDown_) return true;
+            if (std::abs(e.motion.x - touchStartX_) > kTapSlop || std::abs(e.motion.y - touchStartY_) > kTapSlop) touchDragged_ = true;
+            // Vertical drags scroll as the finger moves (only when mostly vertical):
+            // screens that scroll by pixels follow the finger, others get D-pad steps.
+            if (touchDragged_ && std::abs(e.motion.y - touchStartY_) > std::abs(e.motion.x - touchStartX_)) {
+                auto screen = menuSystem->getCurrentScreen();
+                if (screen && screen->scrollBy(e.motion.y - touchStepY_)) {
+                    touchStepY_ = e.motion.y;
+                } else {
+                    while (e.motion.y - touchStepY_ <= -kStepY) { pressButton(BUTTON_DPAD_DOWN); touchStepY_ -= kStepY; }
+                    while (e.motion.y - touchStepY_ >= kStepY) { pressButton(BUTTON_DPAD_UP); touchStepY_ += kStepY; }
+                }
+            }
+            return true;
+        case SDL_MOUSEBUTTONUP: {
+            if (e.button.button != SDL_BUTTON_LEFT || !touchDown_) return true;
+            touchDown_ = false;
+            const int dx = e.button.x - touchStartX_, dy = e.button.y - touchStartY_;
+            if (!touchDragged_ && SDL_GetTicks() - touchStartTime_ < 800) {
+                Touch::Hit hit = Touch::HitTest(e.button.x, e.button.y);
+                if (hit.kind == Touch::Hit::Button) pressButton(hit.value);
+                else if (hit.kind == Touch::Hit::Item) {
+                    if (auto screen = menuSystem->getCurrentScreen()) screen->handleTap(hit.value, *menuSystem);
+                }
+            } else if (std::abs(dx) > kSwipeX && std::abs(dx) > std::abs(dy)) {
+                int steps = std::max(1, std::abs(dx) / 260);   // long swipes move further
+                for (int i = 0; i < steps; ++i) pressButton(dx < 0 ? BUTTON_DPAD_RIGHT : BUTTON_DPAD_LEFT);
+            }
+            return true;
+        }
+        case SDL_MOUSEWHEEL: {
+            auto screen = menuSystem->getCurrentScreen();
+            if (!screen || !screen->scrollBy(e.wheel.y * 80)) pressButton(e.wheel.y > 0 ? BUTTON_DPAD_UP : BUTTON_DPAD_DOWN);
+            return true;
+        }
+        default:
+            return false;
+    }
 }
 
 void MenuApplication::handleConsolesLoaded(std::vector<ListItem>* consolesPtr) {
@@ -213,6 +286,9 @@ void MenuApplication::updateCurrentScreenAnimations(bool& needsRedraw) {
         needsRedraw = true;
     } else if (auto carouselScreen = std::dynamic_pointer_cast<CarouselMenuScreen>(currentScreen)) {
         if (carouselScreen->update()) needsRedraw = true;
+    } else {
+        currentScreen->tick();
+        needsRedraw = true;
     }
 }
 

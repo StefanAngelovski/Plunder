@@ -5,6 +5,8 @@
 //  - Asynchronous image downloading & texture creation
 //
 
+#include <cmath>
+#include "../../utils/include/Touch.h"
 #include "include/ListScreen.h"
 #include <set>
 #include <sys/stat.h>  
@@ -80,8 +82,7 @@ void ListScreen::applyNewResult(const std::vector<ListItem>& newItems, const Pag
         items = newItems;
         pagination = newPagination;
         selectedIndex = 0;
-        scrollOffset = 0;
-        scrollOffsetAnim = 0.0f;
+        scrollPos = scrollTarget = 0.0f;
         textures.assign(items.size(), nullptr);
         for (size_t i = 0; i < items.size(); ++i) {
             auto it = textureByUrl.find(items[i].imagePath);
@@ -296,10 +297,20 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     else DrawHeader(renderer, title, romSite, pill);
 
     // ---- Smooth scroll -----------------------------------------------------------
-    scrollOffsetAnim += (scrollOffset - scrollOffsetAnim) * 0.3f;
-    if (std::fabs(scrollOffsetAnim - scrollOffset) < 0.01f) scrollOffsetAnim = (float)scrollOffset;
-    const int scrollBase = (int)std::floor(scrollOffsetAnim);
-    const float scrollFrac = scrollOffsetAnim - scrollBase;
+    rowStepPx = (float)rowStep;
+    visibleRowsF = (float)(contentBottom - contentTop + gapY) / (float)rowStep;
+    maxScroll = std::max(0.0f, (float)totalRows - visibleRowsF);
+    {
+        Uint32 now = SDL_GetTicks();
+        float dt = lastScrollTick ? std::min(0.1f, (now - lastScrollTick) / 1000.0f) : 0.0f;
+        lastScrollTick = now;
+        scrollTarget = std::max(0.0f, std::min(scrollTarget, maxScroll));
+        scrollPos += (scrollTarget - scrollPos) * (1.0f - std::exp(-dt * 14.0f));
+        if (std::fabs(scrollTarget - scrollPos) < 0.002f) scrollPos = scrollTarget;
+        scrollPos = std::max(0.0f, std::min(scrollPos, maxScroll));
+    }
+    const int scrollBase = (int)std::floor(scrollPos);
+    const float scrollFrac = scrollPos - scrollBase;
 
     // Queue cover downloads for visible + next rows (never load synchronously here).
     for (int row = 0; row < visibleRows + 2; ++row) {
@@ -338,6 +349,8 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             FillRoundedRect(renderer, card, radius, fill);
             StrokeRoundedRect(renderer, card, radius, 1, WithAlpha(t.textPrimary, 18));
             if (sel) DrawFocusRing(renderer, card, radius, t.accentPrimary, 3, 3);
+            if (!(filterForm && filterForm->visible()) && card.y + cardH / 2 > contentTop && card.y + cardH / 2 < contentBottom)
+                Touch::AddItem(card, index);
 
             const std::string label = items[index].label.empty() ? "(No title)" : items[index].label;
             if (imageMode) {
@@ -419,8 +432,8 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
     SDL_RenderSetClipRect(renderer, nullptr);
     // Soft edges where rows scroll under the header / footer.
-    if (scrollOffsetAnim > 0.01f) DrawEdgeFade(renderer, contentTop - 16, 22, false);
-    if (totalRows > scrollBase + visibleRows) DrawEdgeFade(renderer, contentBottom - 26, 34, true);
+    if (scrollPos > 0.01f) DrawEdgeFade(renderer, contentTop - 16, 22, false);
+    if (scrollPos < maxScroll - 0.01f) DrawEdgeFade(renderer, contentBottom - 26, 34, true);
 
     // ---- Empty state ---------------------------------------------------------------
     if (items.empty()) {
@@ -435,8 +448,8 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // ---- Scrollbar ---------------------------------------------------------------------
     if (totalRows > visibleRows) {
         int barH = visibleRows * rowStep - gapY;
-        float pos = scrollOffsetAnim / std::max(1, totalRows - visibleRows);
-        DrawScrollbar(renderer, SCREEN_W - 22, contentTop, barH, (float)visibleRows / totalRows, pos);
+        float pos = maxScroll > 0.0f ? scrollPos / maxScroll : 0.0f;
+        DrawScrollbar(renderer, SCREEN_W - 22, contentTop, barH, visibleRowsF / totalRows, pos);
     }
 
     bool modalVisible = filterForm && filterForm->visible();
@@ -483,90 +496,83 @@ void ListScreen::appendItems(const std::vector<ListItem>& newItems, const Pagina
     }
     // Remember previous size and selection
     size_t prevSize = items.size();
-    int prevScrollOffset = scrollOffset;
-    int prevGridColumns = currentGridColumns > 0 ? currentGridColumns : 3;
-    int prevVisibleRows = currentVisibleRows > 0 ? currentVisibleRows : 2;
 
     // Append new items and textures
     items.insert(items.end(), newItems.begin(), newItems.end());
     textures.resize(items.size(), nullptr);
     pagination = newPagination;
 
-    // Always advance scrollOffset by one page (prevVisibleRows) after appending, so the first new row appears after the last visible row
-    if (prevSize > 0 && newItems.size() > 0) {
-        scrollOffset = prevScrollOffset + prevVisibleRows;
-    }
-    // Clamp scrollOffset to max possible value
-    int totalRows = (int)((items.size() + prevGridColumns - 1) / prevGridColumns);
-    int maxScrollOffset = std::max(0, totalRows - prevVisibleRows);
-    if (scrollOffset > maxScrollOffset) scrollOffset = maxScrollOffset;
-    if (scrollOffset < 0) scrollOffset = 0;
+    (void)prevSize;   // the view stays where it is; the new rows appear below
     // Clamp selectedIndex to last real item
     if (selectedIndex >= (int)items.size()) selectedIndex = (int)items.size() - 1;
 }
 
-// --- Fast analog stick scroll state ---
-static Uint32 axisHeldStart = 0;
-static Uint32 lastAxisTime = 0;
-static int lastAxisValue = 0;
+// --- Scrolling ------------------------------------------------------------------------------
+// D-pad: ease the view so the selected row sits in the middle.
+void ListScreen::centerOnSelection() {
+    if (currentGridColumns <= 0 || items.empty()) return;
+    float row = (float)(selectedIndex / currentGridColumns);
+    scrollTarget = std::max(0.0f, std::min(row - (visibleRowsF - 1.0f) / 2.0f, maxScroll));
+}
 
-// Handle continuous analog stick scrolling with acceleration.
-void ListScreen::updateAnalogScroll() {
-    // Poll the left stick Y axis for continuous scrolling
-    SDL_GameController* controller = SDL_GameControllerFromInstanceID(0); // 0 = first controller
-    int value = 0;
-    if (controller) {
-        value = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY);
-    }
-    Uint32 now = SDL_GetTicks();
-    const int deadzone = 8000;
-    const Uint32 initialDelay = 180; // ms before repeat starts
-    const Uint32 repeatDelay = 40;   // ms between repeats
-    const Uint32 accelDelay = 600;   // ms after which to accelerate
-    int scrollAmount = 1;
-    if (abs(value) > deadzone) {
-        if (axisHeldStart == 0) {
-            axisHeldStart = now;
-            lastAxisTime = now - initialDelay; // allow immediate scroll
-        }
-        if (now - axisHeldStart > accelDelay) {
-            scrollAmount = 3;
-        }
-        if (now - lastAxisTime >= ((axisHeldStart == lastAxisTime) ? initialDelay : repeatDelay)) {
-            for (int i = 0; i < scrollAmount; ++i) {
-                if (value > 0) {
-                    // Scroll down
-                    if (selectedIndex + currentGridColumns < items.size()) {
-                        selectedIndex += currentGridColumns;
-                        if (selectedIndex >= (scrollOffset + currentVisibleRows) * currentGridColumns) {
-                            scrollOffset++;
-                        }
-                    } else if (pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages && onPageChange) {
-                        if (!loadingMore) {
-                            loadingMore = true;
-                            onPageChange(pagination.currentPage + 1);
-                        }
-                    }
-                } else if (value < 0) {
-                    // Scroll up
-                    if (selectedIndex - currentGridColumns >= 0) {
-                        selectedIndex -= currentGridColumns;
-                        if (selectedIndex < scrollOffset * currentGridColumns) {
-                            scrollOffset--;
-                        }
-                    }
-                }
-            }
-            lastAxisTime = now;
-        }
-        lastAxisValue = value;
-    } else {
-        lastAxisValue = 0;
-        axisHeldStart = 0;
+// Stick / finger scrolling: the selection follows into the visible rows.
+void ListScreen::keepSelectionVisible() {
+    if (currentGridColumns <= 0 || items.empty()) return;
+    int col = selectedIndex % currentGridColumns;
+    int row = selectedIndex / currentGridColumns;
+    int first = (int)std::ceil(scrollPos - 0.2f);
+    int last = std::max(first, (int)std::floor(scrollPos + visibleRowsF - 0.8f));
+    int target = std::min(std::max(row, first), last);
+    if (target != row) selectedIndex = std::min((int)items.size() - 1, target * currentGridColumns + col);
+}
+
+void ListScreen::scrollRows(float rows) {
+    scrollPos = std::max(0.0f, std::min(scrollPos + rows, maxScroll));
+    scrollTarget = scrollPos;
+    keepSelectionVisible();
+    // At the bottom: load the next page (it appears below).
+    if (rows > 0 && scrollPos >= maxScroll - 0.01f && pagination.totalPages > 1 &&
+        pagination.currentPage < pagination.totalPages && onPageChange && !loadingMore) {
+        loadingMore = true;
+        onPageChange(pagination.currentPage + 1);
     }
 }
 
+bool ListScreen::scrollBy(int dyPixels) {
+    if (filterForm && filterForm->visible()) return false;
+    scrollRows(-(float)dyPixels / rowStepPx);
+    return true;
+}
+
+// Analog stick: smooth scrolling, faster the further it's pushed (all OSes).
+void ListScreen::updateAnalogScroll() {
+    Uint32 now = SDL_GetTicks();
+    float dt = lastStickTick ? std::min(0.1f, (now - lastStickTick) / 1000.0f) : 0.0f;
+    lastStickTick = now;
+    if (filterForm && filterForm->visible()) return;
+    float amount = StickScrollAmount(FirstController());
+    if (amount != 0.0f) scrollRows(amount * 16.0f * dt);   // up to 16 rows per second
+}
+
 // --- Input Handling -----------------------------------------------------------------------
+namespace {
+// Presses A on a screen (after a tap moved its focus).
+void sendA(Screen& screen, MenuSystem& menuSystem) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = BUTTON_A;
+    ev.cbutton.state = SDL_PRESSED;
+    screen.handleInput(ev, menuSystem);
+}
+}  // namespace
+
+void ListScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (id < 0 || id >= (int)items.size()) return;
+    selectedIndex = id;
+    sendA(*this, menuSystem);
+}
+
 void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     if (global && global->handleInput(e)) return;
     // Search & filter dialog: gets all input while open; Y opens it on game lists.
@@ -584,18 +590,14 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                 if (selectedIndex - currentGridColumns >= 0) {
                     selectedIndex -= currentGridColumns;
                     if (moveSound) { Mix_PlayChannel(-1, moveSound, 0); }
-                    if (selectedIndex < scrollOffset * currentGridColumns) {
-                        scrollOffset--;
-                    }
+                    centerOnSelection();
                 }
                 break;
             case BUTTON_DPAD_DOWN:
                 if (selectedIndex + currentGridColumns < items.size()) {
                     selectedIndex += currentGridColumns;
                     if (moveSound) { Mix_PlayChannel(-1, moveSound, 0); }
-                    if (selectedIndex >= (scrollOffset + currentVisibleRows) * currentGridColumns) {
-                        scrollOffset++;
-                    }
+                    centerOnSelection();
                 } else if (pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages && onPageChange) {
                     if (!loadingMore) {
                         loadingMore = true;
@@ -623,7 +625,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                         if (!scraper) return;
                         auto result = scraper->fetchGames(pagination.baseUrl, targetPage);
                         items = result.first; pagination = result.second;
-                        selectedIndex = 0; scrollOffset = 0; textures.clear(); textures.resize(items.size(), nullptr);
+                        selectedIndex = 0; scrollPos = scrollTarget = 0.0f; textures.clear(); textures.resize(items.size(), nullptr);
                     }
                     return;
                 }
@@ -634,7 +636,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                     int newIndex = (pagination.currentPage) * itemsPerPage;
                     if (newIndex >= items.size()) newIndex = items.size() - 1;
                     selectedIndex = newIndex;
-                    scrollOffset = (selectedIndex / currentGridColumns);
+                    centerOnSelection();
                     onPageChange(pagination.currentPage + 1);
                 }
                 break;
@@ -651,35 +653,6 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                 }
                 break;
         }
-    } else if (e.type == SDL_CONTROLLERAXISMOTION) {
-        if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            int value = e.caxis.value;
-            const int DEADZONE = 8000;
-            if (abs(value) > DEADZONE) {
-                if (lastAxisValue == 0) {
-                    if (value > 0) {
-                        if (selectedIndex + currentGridColumns < items.size()) {
-                            selectedIndex += currentGridColumns;
-                            if (selectedIndex >= (scrollOffset + currentVisibleRows) * currentGridColumns) {
-                                scrollOffset++;
-                            }
-                        } else if (pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages && onPageChange) {
-                            onPageChange(pagination.currentPage + 1);
-                        }
-                    } else {
-                        if (selectedIndex - currentGridColumns >= 0) {
-                            selectedIndex -= currentGridColumns;
-                            if (selectedIndex < scrollOffset * currentGridColumns) {
-                                scrollOffset--;
-                            }
-                        }
-                    }
-                    lastAxisTime = SDL_GetTicks();
-                }
-                lastAxisValue = value;
-            } else {
-                lastAxisValue = 0;
-            }
-        }
+
     }
 }

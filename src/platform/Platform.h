@@ -26,6 +26,18 @@ void Init();
 // SDL_CreateWindow flags: fullscreen (Android's status and navigation bars hidden) on Android.
 unsigned WindowFlags();
 
+// Text is typed with the OS's own keyboard (Android) instead of Plunder's
+// gamepad keyboard (OnscreenKeyboard).
+bool UseSystemKeyboard();
+
+// Folder picker of the OS (Android). PickFolder opens it; the result arrives
+// later through TakePickedFolder (poll it, e.g. every frame): true once, with
+// the `key` given to PickFolder, the chosen path ("" if canceled or not a
+// local folder) and whether the user canceled.
+bool CanPickFolder();
+void PickFolder(const std::string& key);
+bool TakePickedFolder(std::string& key, std::string& path, bool& canceled);
+
 // "Trimui", "Knulli" or "Android".
 const char* Name();
 

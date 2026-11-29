@@ -1,3 +1,5 @@
+#include <cmath>
+#include "../../utils/include/Touch.h"
 #include "include/GameDetailsScreen.h"
 #include "../../scraper/engine/Url.h"
 #include <algorithm>
@@ -152,6 +154,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         }
         SDL_Color fg = !available ? t.textSecondary : (buttonFocused ? t.backgroundDark : t.textPrimary);
         RenderTextCenteredInBox(renderer, GetFont(19, true), available ? "Download" : "Unavailable", btn, Color(fg));
+        Touch::AddItem(btn, 0);
     } else {
         std::string progressText = downloadManager.getProgressText();
         bool unzipping = progressText.find("Unzipping") != std::string::npos;
@@ -178,6 +181,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         FillRoundedRect(renderer, cancel, 12, cancelFocused ? red : WithAlpha(red, 36));
         if (cancelFocused) DrawFocusRing(renderer, cancel, 12, red, 3, 3);
         RenderTextCenteredInBox(renderer, GetFont(17, true), "Cancel", cancel, Color(cancelFocused ? SDL_Color{255, 255, 255, 255} : red));
+        Touch::AddItem(cancel, 1);
     }
 
     // ---- Right column: facts + about ------------------------------------------------
@@ -224,16 +228,29 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         }
         aboutBox.h = std::min(aboutBox.h, (int)aboutWrapped.size() * lineH + 2 * padY);  // shrink to fit short text
         FillRoundedRect(renderer, aboutBox, 16, WithAlpha(t.cardBackground, 160));
-        int maxVisible = std::max(1, (aboutBox.h - 2 * padY) / lineH);
+        const int viewH = aboutBox.h - 2 * padY;
+        int maxVisible = std::max(1, viewH / lineH);
         aboutMaxVisibleLines = maxVisible;
         aboutTotalLines = (int)aboutWrapped.size();
-        int maxOffset = std::max(0, aboutTotalLines - maxVisible);
-        aboutScrollOffset = std::max(0, std::min(aboutScrollOffset, maxOffset));
-        int end = std::min(aboutTotalLines, aboutScrollOffset + maxVisible);
-        for (int i = aboutScrollOffset; i < end; ++i)
-            DrawText(renderer, bodyFont, aboutWrapped[i], aboutBox.x + padX, aboutBox.y + padY + (i - aboutScrollOffset) * lineH, Mix(t.textSecondary, t.textPrimary, 0.55f));
-        if (aboutTotalLines > maxVisible)
-            DrawScrollbar(renderer, aboutBox.x + aboutBox.w - 16, aboutBox.y + padY, maxVisible * lineH, (float)maxVisible / aboutTotalLines, (float)aboutScrollOffset / maxOffset);
+        // Smooth pixel scrolling (finger, stick) that eases to the D-pad's target.
+        aboutMaxScrollPx = (float)std::max(0, aboutTotalLines * lineH - viewH);
+        {
+            Uint32 now = SDL_GetTicks();
+            float dt = aboutLastTick ? std::min(0.1f, (now - aboutLastTick) / 1000.0f) : 0.0f;
+            aboutLastTick = now;
+            aboutScrollTargetPx = std::max(0.0f, std::min(aboutScrollTargetPx, aboutMaxScrollPx));
+            aboutScrollPx += (aboutScrollTargetPx - aboutScrollPx) * (1.0f - std::exp(-dt * 16.0f));
+            if (std::fabs(aboutScrollTargetPx - aboutScrollPx) < 0.5f) aboutScrollPx = aboutScrollTargetPx;
+        }
+        aboutScrollOffset = (int)std::ceil(aboutScrollPx / lineH);
+        SDL_Rect textClip{aboutBox.x, aboutBox.y + padY / 2, aboutBox.w, aboutBox.h - padY};
+        SDL_RenderSetClipRect(renderer, &textClip);
+        const int firstLine = std::max(0, (int)(aboutScrollPx / lineH));
+        for (int i = firstLine; i < aboutTotalLines && i <= firstLine + maxVisible + 1; ++i)
+            DrawText(renderer, bodyFont, aboutWrapped[i], aboutBox.x + padX, aboutBox.y + padY + i * lineH - (int)aboutScrollPx, Mix(t.textSecondary, t.textPrimary, 0.55f));
+        SDL_RenderSetClipRect(renderer, nullptr);
+        if (aboutMaxScrollPx > 0.0f)
+            DrawScrollbar(renderer, aboutBox.x + aboutBox.w - 16, aboutBox.y + padY, viewH, (float)viewH / (aboutTotalLines * lineH), aboutScrollPx / aboutMaxScrollPx);
     } else {
         aboutMaxVisibleLines = 0;
         aboutTotalLines = 0;
@@ -250,7 +267,27 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         DrawHints(renderer, {{"DPAD", "Scroll, down to Download"}, {"B", "Back"}});
     }
 
-    if (showDownloadPopup) RenderDownloadPopup(renderer, downloadPopupMessage);
+    if (showDownloadPopup) {
+        RenderDownloadPopup(renderer, downloadPopupMessage);
+        Touch::Block();
+        Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 2);   // tap anywhere closes it
+    }
+}
+
+void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (id == 2) { showDownloadPopup = false; return; }
+    if (id == 1) {
+        if (downloadManager.isDownloading()) downloadManager.setButtonFocus(1);
+        else return;
+    } else {
+        buttonFocused = true;
+    }
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = BUTTON_A;
+    ev.cbutton.state = SDL_PRESSED;
+    handleInput(ev, menuSystem);
 }
 
 void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
@@ -337,45 +374,38 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             }).detach();
             return;
         }
-        // Focus/unfocus download button
+        // Down scrolls the About text; at its end it moves on to the Download button.
+        // Up leaves the button, then scrolls back up.
+        (void)totalLines;
         if (e.cbutton.button == BUTTON_DPAD_DOWN) {
-            if (!buttonFocused) { buttonFocused = true; buttonFocusStart = SDL_GetTicks(); }
+            if (!buttonFocused && aboutScrollTargetPx < aboutMaxScrollPx - 0.5f) {
+                aboutScrollTargetPx = std::min(aboutMaxScrollPx, aboutScrollTargetPx + 3 * kAboutLineH);
+            } else if (!buttonFocused) {
+                buttonFocused = true;
+                buttonFocusStart = SDL_GetTicks();
+            }
         } else if (e.cbutton.button == BUTTON_DPAD_UP) {
-            if (buttonFocused) { buttonFocused = false; }
-        }
-        // Scroll about text (only if not focused on button)
-        if (!buttonFocused) {
-            if (e.cbutton.button == BUTTON_DPAD_DOWN) {
-                if (aboutScrollOffset + aboutMaxVisibleLines < totalLines) {
-                    aboutScrollOffset++;
-                }
-            }
-            if (e.cbutton.button == BUTTON_DPAD_UP) {
-                if (aboutScrollOffset > 0) {
-                    aboutScrollOffset--;
-                }
-            }
-        }
-    } else if (e.type == SDL_CONTROLLERAXISMOTION) {
-        if (!buttonFocused && e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            int value = e.caxis.value;
-            const int DEADZONE = 8000;
-            static Uint32 lastAxisTime = 0;
-            static int lastAxisValue = 0;
-            Uint32 now = SDL_GetTicks();
-            if (abs(value) > DEADZONE) {
-                if (lastAxisValue == 0 || now - lastAxisTime > 120) {
-                    if (value > 0 && aboutScrollOffset + aboutMaxVisibleLines < totalLines) {
-                        aboutScrollOffset++;
-                    } else if (value < 0 && aboutScrollOffset > 0) {
-                        aboutScrollOffset--;
-                    }
-                    lastAxisTime = now;
-                }
-                lastAxisValue = value;
-            } else {
-                lastAxisValue = 0;
-            }
+            if (buttonFocused) buttonFocused = false;
+            else aboutScrollTargetPx = std::max(0.0f, aboutScrollTargetPx - 3 * kAboutLineH);
         }
     }
+}
+
+// Finger drag over the page scrolls the About text with the finger.
+bool GameDetailsScreen::scrollBy(int dyPixels) {
+    if (aboutMaxScrollPx <= 0.0f) return true;   // nothing to scroll (and no D-pad fallback)
+    aboutScrollPx = std::max(0.0f, std::min(aboutScrollPx - (float)dyPixels, aboutMaxScrollPx));
+    aboutScrollTargetPx = aboutScrollPx;
+    return true;
+}
+
+// Analog stick: smooth scrolling of the About text.
+void GameDetailsScreen::tick() {
+    Uint32 now = SDL_GetTicks();
+    float dt = aboutStickTick ? std::min(0.1f, (now - aboutStickTick) / 1000.0f) : 0.0f;
+    aboutStickTick = now;
+    float amount = StickScrollAmount(FirstController());
+    if (amount == 0.0f || aboutMaxScrollPx <= 0.0f) return;
+    aboutScrollPx = std::max(0.0f, std::min(aboutScrollPx + amount * 900.0f * dt, aboutMaxScrollPx));   // up to 900 px/s
+    aboutScrollTargetPx = aboutScrollPx;
 }

@@ -51,11 +51,19 @@ class GameDetailsScreen : public Screen {
 
         void render(SDL_Renderer* renderer, TTF_Font* font) override;
         void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+        void handleTap(int id, MenuSystem& menuSystem) override;
+        bool scrollBy(int dyPixels) override;
+        void tick() override;
 
     private:
         GameDetails details;
         SDL_Texture* iconTexture = nullptr;
-        int aboutScrollOffset = 0;
+        int aboutScrollOffset = 0;      // first fully visible line (for the D-pad)
+        float aboutScrollPx = 0.0f;     // smooth scroll position of the About text, in pixels
+        float aboutScrollTargetPx = 0.0f;
+        float aboutMaxScrollPx = 0.0f;
+        Uint32 aboutLastTick = 0, aboutStickTick = 0;
+        static constexpr int kAboutLineH = 27;
         int aboutMaxVisibleLines = 0;
         int aboutTotalLines = 0;
         int aboutWrapWidth = -1;            // width aboutWrapped was computed for

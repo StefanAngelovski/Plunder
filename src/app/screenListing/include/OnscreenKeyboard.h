@@ -24,12 +24,16 @@ public:
     void setMode(Mode mode);
     Mode getMode() const;
     void resetPosition();
+    // End of a frame (MenuSystem::render): hides the system keyboard if no
+    // keyboard was drawn this frame (its screen closed it some other way).
+    static void EndFrame();
     void setRows(const std::vector<std::string>& rows);
     const std::vector<std::string>& getRows() const;
     int getRow() const;
     int getCol() const;
 
 private:
+    void renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, int y, int w);
     Mode mode;
     bool caps;
     int row, col;
