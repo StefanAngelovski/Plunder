@@ -1,7 +1,9 @@
 #include "Http.h"
 
+#include <chrono>
 #include <cstdio>
 #include <mutex>
+#include <thread>
 
 #include <curl/curl.h>
 
@@ -142,6 +144,11 @@ Result Download(const Request& request, const std::string& path,
         if (error) *error = code == CURLE_OK ? "write error" : describe(code, h);
         if (code == CURLE_OK || !transient(code) || attempt == attempts) return Result::Failed;
         std::fprintf(stderr, "[Http] %s: %s, retrying (%d/%d)\n", r.url.c_str(), describe(code, h).c_str(), attempt, attempts - 1);
+        // Give a hiccup (DNS, Wi-Fi waking up) a moment to pass: 1 s, then 2 s.
+        for (int ms = 0; ms < 1000 * attempt; ms += 100) {
+            if (progress && !progress(0, 0)) return Result::Canceled;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
     }
     return Result::Failed;
 }
