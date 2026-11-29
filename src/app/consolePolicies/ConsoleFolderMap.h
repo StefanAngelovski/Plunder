@@ -148,6 +148,24 @@ static const std::unordered_map<std::string, std::string> SCRAPED_TO_FOLDER = {
     {"Atari 7800 ROMs", "ATARI7800"},
     {"Wonderswan Color ROMs", "WSC"},
     {"Wonderswan ROMs", "WS"},
+
+    // Internet Archive consoles (src/scraper/Archive/ArchiveScraper.cpp)
+    {"Game Boy", "GB"},
+    {"Game Boy Color", "GBC"},
+    {"Game Boy Advance", "GBA"},
+    {"NES / Famicom", "FC"},
+    {"SNES / Super Famicom", "SFC"},
+    {"Mega Drive / Genesis", "MD"},
+    {"Master System", "MS"},
+    {"Game Gear", "GG"},
+    {"SG-1000", "SG1000"},
+    {"PlayStation", "PS"},
+    {"PC Engine / TurboGrafx-16", "PCE"},
+    {"WonderSwan", "WS"},
+    {"WonderSwan Color", "WSC"},
+    {"ColecoVision", "COLECO"},
+    {"Odyssey 2 / Videopac", "VIDEOPAC"},
+    {"Vectrex", "VECTREX"},
 };
 
 // Helper: strip trailing bracketed numbers, e.g. "Gameboy Color (GBC) (1094)" -> "Gameboy Color (GBC)"

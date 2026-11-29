@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "../../model/FilterField.h"
+
 // Describes a ROM site as data: where its pages are and where each value sits
 // on them (CSS selectors). DefinedScraper turns a definition into a scraper,
 // so adding or fixing a site means editing a definition, not parsing code.
@@ -47,10 +49,6 @@ struct DownloadRules {
 };
 
 // Search & filter for one console's games (the Y dialog on a game list).
-struct FilterField {
-    std::string label;                  // "Region"
-    std::vector<std::string> options;   // options[0] is the default ("any")
-};
 struct FilterRules {
     std::vector<FilterField> fields;    // dropdowns under the search box
     // URL listing a console's games that match `search` and the chosen options

@@ -14,6 +14,13 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ## Unreleased
 
+### Improvements in this update
+- New ROM site: Internet Archive. Browse console games from archive.org (Game Boy, SNES, Mega Drive, PlayStation, Atari and more), sort by most downloaded, title or newest, and download straight into the right ROM folder.
+- ROM packs: browse archive.org's ROM sets, open one to see its files, and download a single game or a whole console set. Big zips can be opened too, so you can take one game out of a set without downloading all of it.
+- Internet Archive login (Settings > Internet Archive) unlocks login-only games and ROM packs. Plunder keeps only the login session, never your password, and sends it only to archive.org.
+- Downloaded files keep their real names ("Super Mario World (USA).sfc" instead of "Super%20Mario%20World%20(USA).sfc").
+- A failed download no longer saves the site's error page as if it were the game.
+
 ## v2.5.0
 
 ### Improvements in this update

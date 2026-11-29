@@ -56,6 +56,7 @@ void CarouselMenuScreen::addItem(const std::string& label, const std::string& im
         else if (label == "Search") img = "images/mainmenu/search.png";
         else if (label == "Hexrom") img = "images/consoles/hexrom.png";
         else if (label == "Romspedia") img = "images/consoles/romspedia.png";
+        else if (label == "Internet Archive") img = "images/consoles/archive.png";
     }
     items.push_back({label, img, action});
 }

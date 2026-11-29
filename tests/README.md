@@ -2,8 +2,8 @@
 
 `tests/run.sh` builds `ScraperTests.cpp` natively and runs every site
 definition (`src/scraper/*/…Scraper.cpp`) against saved copies of real pages in
-`fixtures/`. It needs g++, gcc and the SDL2 + SDL2_ttf headers
-(`libsdl2-dev libsdl2-ttf-dev`). CI runs it on every push
+`fixtures/`. It needs g++, gcc and the SDL2, SDL2_ttf and json-c headers
+(`libsdl2-dev libsdl2-ttf-dev libjson-c-dev`). CI runs it on every push
 (`.github/workflows/tests.yml`).
 
 Each expected value was checked against the saved page itself, not against
@@ -34,3 +34,8 @@ what an earlier scraper returned.
 | `romspedia/details_emerald.html` | https://www.romspedia.com/roms/gameboy-advance/pokemon-emerald-usa |
 | `romspedia/download_emerald.html` | https://www.romspedia.com/roms/gameboy-advance/pokemon-emerald-usa/download |
 | `github/releases.html` | https://github.com/StefanAngelovski/Plunder/releases/ |
+| `archive/search_gba.json` | https://archive.org/advancedsearch.php?q=(emulator:(gba)) AND mediatype:software AND NOT access-restricted-item:true&fl[]=identifier&fl[]=title&fl[]=emulator&fl[]=item_size&rows=48&page=1&sort[]=downloads desc&output=json |
+| `archive/item_game.json` | https://archive.org/metadata/pokemon-fire-red-version_202308 |
+| `archive/item_pack_neogeo.json` | https://archive.org/metadata/neo-geo-aes-romset |
+| `archive/item_pack_1g1r.json` | https://archive.org/metadata/hearto-1g1r-collection (login-only pack) |
+| `archive/zip_listing.html` | https://archive.org/download/cylums-sega-genesis-rom-collection/Cylum%27s%20Sega%20Genesis%20ROM%20Collection%20%2802-16-2021%29.zip/ (first 40 rows kept) |

@@ -6,7 +6,7 @@
 #include <SDL2/SDL.h>
 
 #include "OnscreenKeyboard.h"
-#include "../../../scraper/engine/SiteDefinition.h"
+#include "../../../model/FilterField.h"
 
 // The "Search & filter" dialog on a game list (Y). Built from a site's
 // FilterRules: a search box (on-screen keyboard) plus one dropdown per field.

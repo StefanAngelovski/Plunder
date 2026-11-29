@@ -2,6 +2,7 @@
 #include "../../utils/include/Theme.h"
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
+#include "../settingsScreen/include/ArchiveLoginScreen.h"
 #include <regex>
 
 // ===================== Internal helper structs & constants ===================== //
@@ -121,7 +122,8 @@ void MenuApplication::handleConsolesLoaded(std::vector<ListItem>* consolesPtr) {
         nullptr,
         PaginationInfo()
     );
-    if (!Catalog::Consoles(currentSite).empty()) listScreen->setSourceNote(Catalog::AgeText());
+    auto scraper = currentScraper();
+    if (scraper && scraper->browseFromCatalog() && !Catalog::Consoles(currentSite).empty()) listScreen->setSourceNote(Catalog::AgeText());
     menuSystem->popScreen();
     menuSystem->pushScreen(listScreen);
     delete consolesPtr;
@@ -160,6 +162,12 @@ void MenuApplication::handleGamesLoaded(GameListData* gameData) {
         gameData->pagination
     );
     newListScreen->onItemSelected2 = [this, newListScreen](const ListItem& game, int index) {
+        auto scraper = currentScraper();
+        if (scraper && scraper->opensList(game.downloadUrl)) {   // a ROM pack (or a zip in one): list its files
+            menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading files..."));
+            fetchGamesAsync(game.downloadUrl, 1, false, game.label);
+            return;
+        }
         SDL_Texture* iconTexture = index >= 0 ? newListScreen->getTextureAt(index) : nullptr;
         menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading game details..."));
         fetchGameDetailsAsync(game, iconTexture, currentConsoleName);
@@ -207,7 +215,8 @@ void MenuApplication::fetchConsolesAsync() {
         auto scraper = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].scraper : nullptr;
         std::string siteId = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].id : "";
         // Catalog first (instant); live scraping if the catalog doesn't cover this site.
-        auto consoles = Catalog::Consoles(siteId);
+        std::vector<ListItem> consoles;
+        if (scraper && scraper->browseFromCatalog()) consoles = Catalog::Consoles(siteId);
         if (consoles.empty() && scraper) consoles = scraper->fetchConsoles();
         SDL_Event event; SDL_zero(event);
         event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles);
@@ -216,11 +225,12 @@ void MenuApplication::fetchConsolesAsync() {
 }
 
 
-void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool showLoadingScreen) {
-    std::thread([this, baseUrl, page]() {
+void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool showLoadingScreen, const std::string& title) {
+    std::thread([this, baseUrl, page, title]() {
         GameListData* gameData = new GameListData();
         std::vector<ListItem> catalogGames;
-        if (page == 1 && Catalog::Games(currentSite, baseUrl, catalogGames)) {
+        auto site = currentScraper();
+        if (page == 1 && site && site->browseFromCatalog() && Catalog::Games(currentSite, baseUrl, catalogGames)) {
             // Whole console from the catalog: every game at once, no paging.
             gameData->games = std::move(catalogGames);
             gameData->pagination.currentPage = 1;
@@ -234,7 +244,7 @@ void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool
             gameData->pagination = result.second;
         }
         // Console label without its trailing game count, e.g. "GBA ROMs (1963)" -> "GBA ROMs"
-        gameData->title = std::regex_replace(currentConsoleName, std::regex(R"(\s*\(\d+\)\s*$)"), "");
+        gameData->title = std::regex_replace(title.empty() ? currentConsoleName : title, std::regex(R"(\s*\(\d+\)\s*$)"), "");
         if (gameData->title.empty()) gameData->title = "Games";
         gameData->baseUrl = baseUrl;
         gameData->consoleName = currentConsoleName; // Use member variable for persistence
@@ -252,9 +262,12 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
         auto scraper = currentScraper();
         std::cout << "[MenuApplication] Current scraper available: " << (scraper != nullptr) << std::endl;
         GameDetails details = scraper ? scraper->fetchGameDetails(game.downloadUrl) : GameDetails{};
-        // Unknown console (e.g. a live search result): use the one on the game's page.
-        if (!consoleName.empty()) details.consoleName = consoleName;
-        details.mappedFolder = getFolderForScrapedConsole(details.consoleName);
+        // The ROM folder comes from the list's console, unless the site already
+        // resolved it (Internet Archive knows each game's console itself).
+        if (details.mappedFolder.empty()) {
+            if (!consoleName.empty()) details.consoleName = consoleName;
+            details.mappedFolder = getFolderForScrapedConsole(details.consoleName);
+        }
         SDL_Event event; SDL_zero(event);
         event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture};
         SDL_PushEvent(&event);
@@ -376,7 +389,8 @@ void MenuApplication::setupScreens() {
         };
         menuSystem->pushScreen(std::make_shared<SettingsScreen>(
             [this]() { menuSystem->popScreen(); },
-            showThemes
+            showThemes,
+            [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); }
         ));
     });
     carousel->addItem("Exit", "", [this]() { running = false; });

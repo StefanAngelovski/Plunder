@@ -1,4 +1,6 @@
 #include "include/GameDetailsScreen.h"
+#include "../../scraper/engine/Url.h"
+#include <algorithm>
 #include "../../utils/include/Theme.h"
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
@@ -301,7 +303,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             const std::string url = details.downloadUrl; // Should already be a direct link supplied by scraper
             if (url.empty()) {
                 showDownloadPopup = true;
-                downloadPopupMessage = "No download link available.";
+                downloadPopupMessage = details.downloadNote.empty() ? "No download link available." : details.downloadNote;
                 return;
             }
             // Debug planned destination BEFORE starting download
@@ -315,7 +317,10 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             size_t slash = url.find_last_of('/');
             if (slash != std::string::npos && slash + 1 < url.size()) filename = url.substr(slash + 1);
             size_t q = filename.find('?'); if (q != std::string::npos) filename = filename.substr(0, q);
-            if (filename.empty()) filename = "download.bin";
+            // "Super%20Mario%20World%20(USA).sfc" -> "Super Mario World (USA).sfc" (no path separators)
+            filename = Url::Decode(filename);
+            std::replace(filename.begin(), filename.end(), '/', '_');
+            if (filename.empty() || filename == "." || filename == "..") filename = "download.bin";
             mkdir("downloads", 0755);
             std::string downloadOutPath = std::string("downloads/") + filename;
             

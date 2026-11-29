@@ -22,6 +22,7 @@ struct GameDetails {
     std::string fileSize;
     std::string about;
     std::string downloadUrl;
+    std::string downloadNote;  // why there is no downloadUrl (shown when Download is pressed)
     std::string language; 
     std::string consoleName; 
     std::string mappedFolder; // persistent resolved folder mapping for console

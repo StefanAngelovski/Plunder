@@ -1,5 +1,6 @@
 #include "include/DownloadManager.h"
 #include "../../utils/include/Process.h"
+#include "../../scraper/Archive/include/ArchiveAccount.h"
 
 DownloadManager::DownloadManager() {
     // Initialize state
@@ -55,19 +56,24 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
     if (size > 0) downloadTotalBytes = size;
     
     std::string referer = "https://hexrom.com/";
+    const std::string cookies = ArchiveAccount::CookieFileFor(url);   // Internet Archive login, archive.org only
     
     // Fork & exec curl so we can poll file size
     pid_t pid = fork();
     if (pid == 0) {
         // Child
-        execlp("curl", "curl",
-               "--globoff", "-L", "--retry", "2",
-               "--cacert", "/etc/ssl/certs/ca-certificates.crt",
-               "-A", "Mozilla/5.0 (X11; Linux x86_64)",
-               "-e", referer.c_str(),
-               "-o", outPath.c_str(),
-               url.c_str(),
-               (char*)nullptr);
+        // -f: an HTTP error (e.g. 401 for a login-only file) fails instead of
+        // saving the error page as if it were the game.
+        std::vector<std::string> args = {"curl", "--globoff", "-f", "-L", "--retry", "2",
+                                         "--cacert", "/etc/ssl/certs/ca-certificates.crt",
+                                         "-A", "Mozilla/5.0 (X11; Linux x86_64)", "-e", referer, "-o", outPath};
+        if (!cookies.empty()) { args.push_back("-b"); args.push_back(cookies); }
+        args.push_back("--");
+        args.push_back(url);
+        std::vector<char*> argv;
+        for (auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+        argv.push_back(nullptr);
+        execvp("curl", argv.data());
         _exit(127);
     } else if (pid < 0) {
         downloadProgressText = "Failed to fork.";
@@ -259,7 +265,12 @@ std::string DownloadManager::humanReadableSize(long bytes) {
 // Static utility methods for scraping
 long DownloadManager::getRemoteFileSize(const std::string& url) {
     std::string headers;
-    if (Process::Run({"curl", "--globoff", "--cacert", "/etc/ssl/certs/ca-certificates.crt", "-sI", "--", url}, &headers) != 0) return -1;
+    std::vector<std::string> args = {"curl", "--globoff", "--cacert", "/etc/ssl/certs/ca-certificates.crt", "-sIL"};
+    const std::string cookies = ArchiveAccount::CookieFileFor(url);
+    if (!cookies.empty()) { args.push_back("-b"); args.push_back(cookies); }
+    args.push_back("--");
+    args.push_back(url);
+    if (Process::Run(args, &headers) != 0) return -1;
     std::istringstream lines(headers);
     long size = -1;
     for (std::string line; std::getline(lines, line);) {
@@ -276,7 +287,7 @@ long DownloadManager::getRemoteFileSize(const std::string& url) {
             } catch (...) {
                 size = -1;
             }
-            break;
+            // No break: after redirects (-L) the last response is the file's.
         }
     }
     return size;

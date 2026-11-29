@@ -1,7 +1,7 @@
 // Plunder catalog crawler.
 //
 // Builds catalog.tsv: every console and every game listing from the supported
-// ROM sites, using the exact scraper code the app uses (so parsing matches).
+// ROM sites (Internet Archive: free items only; ROM packs are left out), using the exact scraper code the app uses (so parsing matches).
 // Run by .github/workflows/catalog.yml; the app downloads the result.
 //
 //   crawler OUT.tsv [--previous OLD.tsv] [--jobs N] [--max-pages N] [--only TEXT]
@@ -16,8 +16,7 @@
 // previous catalog (site blocked us, network trouble), its previous entries
 // are kept instead, so one bad run never wipes data.
 
-#include "scraper/Hexrom/include/HexromScraper.h"
-#include "scraper/Romspedia/include/RomspediaScraper.h"
+#include "scraper/Sites.h"
 
 #include <atomic>
 #include <chrono>
@@ -131,10 +130,8 @@ int main(int argc, char** argv) {
     Previous prev = previousPath.empty() ? Previous{} : loadPrevious(previousPath);
     std::fprintf(stderr, "previous catalog: %zu consoles\n", prev.size());
 
-    std::vector<Site> sites = {
-        {"Hexrom", std::make_shared<HexromScraper>()},
-        {"Romspedia", std::make_shared<RomspediaScraper>()},
-    };
+    std::vector<Site> sites;
+    for (const std::string& id : Sites::Ids()) sites.push_back({id, Sites::Create(id)});
 
     auto started = std::chrono::steady_clock::now();
     std::ostringstream body;
@@ -160,9 +157,16 @@ int main(int argc, char** argv) {
             std::string label = clean(c.label), url = clean(c.downloadUrl);
             if (url.empty()) continue;
             if (!only.empty() && label.find(only) == std::string::npos) continue;
+            if (site.scraper->listsCollections(url)) continue;   // e.g. Internet Archive's ROM packs: not games
             auto t0 = std::chrono::steady_clock::now();
             int pages = 0;
-            std::vector<Game> games = crawlConsole(*site.scraper, url, jobs, maxPages, pages);
+            // Sites with a bulk API (Internet Archive) list a console in one go; others page by page.
+            std::vector<Game> games;
+            for (auto& it : site.scraper->fetchAllGames(url)) {
+                std::string key = clean(it.downloadUrl);
+                if (!key.empty()) games.push_back({clean(it.label), key, clean(it.imagePath)});
+            }
+            if (games.empty()) games = crawlConsole(*site.scraper, url, jobs, maxPages, pages);
             double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             auto old = prev.find({site.id, url});
             bool useOld = old != prev.end() && games.size() < old->second.size() / 2;

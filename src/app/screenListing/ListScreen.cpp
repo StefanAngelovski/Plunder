@@ -47,7 +47,7 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
             applyNewResult(results, PaginationInfo(), true);
         });
     } else if ((scraper = Sites::Create(romSite))) {
-        filterForm = std::make_unique<FilterForm>(scraper->definition().filters.fields,
+        filterForm = std::make_unique<FilterForm>(scraper->filterFields(),
             [this](const std::string& search, const std::vector<int>& choices) { runSiteFilter(search, choices); });
     }
     textures.resize(items.size(), nullptr);
@@ -108,7 +108,7 @@ void ListScreen::runSiteFilter(const std::string& search, const std::vector<int>
     filterSearch = search;
     filterChoices = choices;
     filterActive = false;
-    if (!siteOnlyChoices && !consoleUrl.empty()) {
+    if (!siteOnlyChoices && !consoleUrl.empty() && (!scraper || scraper->browseFromCatalog())) {
         std::vector<ListItem> results;
         bool covered = hasSearch ? Catalog::Search(romSite, consoleUrl, search, results)
                                  : Catalog::Games(romSite, consoleUrl, results);

@@ -1,12 +1,13 @@
 #include "include/SettingsScreen.h"
 #include "../../Version.h"
 #include "../../utils/include/Theme.h"
+#include "../../scraper/Archive/include/ArchiveAccount.h"
 
 #define CONFIG_PATH "/mnt/SDCARD/Apps/Plunder/config.json"
 #define CACHE_PATH "/mnt/SDCARD/Apps/Plunder/cache/"
 
-SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes)
-    : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes) {
+SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes, std::function<void()> onArchiveAccount)
+    : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes), onArchiveCallback(onArchiveAccount) {
     setSubtitle("Plunder");
     introDisabled = isIntroDisabled();
     updateCheckboxLabel();
@@ -48,6 +49,10 @@ void SettingsScreen::updateCheckboxLabel() {
     // Add Themes button
     addItem("Themes", "images/settingsmenu/themes.png", [this]() {
         if (onThemesCallback) onThemesCallback();
+    });
+    // Internet Archive login (for login-only ROM packs)
+    addItem("Internet Archive", "images/settingsmenu/account.png", [this]() {
+        if (onArchiveCallback) onArchiveCallback();
     });
     // Add Back button
     addItem("Back", "images/settingsmenu/back.png", [this]() {
@@ -200,6 +205,12 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
                 cacheClearedFlash = false;
             }
         }
+    } else if (label == "Internet Archive") {
+        std::string name = ArchiveAccount::ScreenName();
+        bool loggedIn = ArchiveAccount::IsLoggedIn();
+        d.badge = loggedIn ? "On" : "Off";
+        d.badgeOn = loggedIn;
+        d.sublabel = loggedIn ? "Logged in" + (name.empty() ? std::string() : " as " + name) : "Log in for ROM packs";
     } else if (label == "Themes") {
         std::string id = Theme::getInstance().getCurrentThemeId();
         if (!id.empty()) id[0] = (char)std::toupper((unsigned char)id[0]);

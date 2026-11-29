@@ -9,8 +9,10 @@ namespace HttpUtils {
 namespace {
 const char* kCaBundle = "/etc/ssl/certs/ca-certificates.crt";
 
-bool fetchTo(const std::string& url, std::string* body, const std::string* outPath, int timeoutSecs) {
+bool fetchTo(const std::string& url, std::string* body, const std::string* outPath, int timeoutSecs,
+             const std::string& cookieFile = "") {
     std::vector<std::string> curl = {"curl", "--globoff", "--cacert", kCaBundle, "-fsSL"};
+    if (!cookieFile.empty()) { curl.push_back("-b"); curl.push_back(cookieFile); }
     if (timeoutSecs > 0) { curl.push_back("--max-time"); curl.push_back(std::to_string(timeoutSecs)); }
     if (outPath) { curl.push_back("-o"); curl.push_back(*outPath); }
     curl.push_back("--");
@@ -20,14 +22,23 @@ bool fetchTo(const std::string& url, std::string* body, const std::string* outPa
     // Fallback: wget (some firmwares ship an older curl without our CA bundle).
     if (body) body->clear();
     std::vector<std::string> wget = {"wget", "-q", "--timeout=" + std::to_string(timeoutSecs > 0 ? timeoutSecs : 60),
-                                     "-O", outPath ? *outPath : "-", "--", url};
+                                     "-O", outPath ? *outPath : "-"};
+    if (!cookieFile.empty()) { wget.push_back("--load-cookies"); wget.push_back(cookieFile); }
+    wget.push_back("--");
+    wget.push_back(url);
     return Process::Run(wget, body) == 0 && (outPath || !body->empty());
 }
 }  // namespace
 
-std::string fetchWebContent(const std::string& url) {
+std::string fetchWebContent(const std::string& url, const std::string& cookieFile) {
     std::string body;
-    fetchTo(url, &body, nullptr, 15);
+    fetchTo(url, &body, nullptr, 15, cookieFile);
+    return body;
+}
+
+std::string postForm(const std::string& url, const std::string& formFile) {
+    std::string body;
+    Process::Run({"curl", "--globoff", "--cacert", kCaBundle, "-sS", "--max-time", "20", "--data", "@" + formFile, "--", url}, &body);
     return body;
 }
 

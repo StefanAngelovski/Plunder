@@ -19,4 +19,14 @@ namespace Url {
     // non-ASCII...) while keeping reserved characters and existing %XX escapes.
     // Romspedia serves download links with raw spaces, which curl rejects.
     std::string EncodeUnsafe(const std::string& url);
+
+    // Percent-encode a file path for a URL: everything but unreserved
+    // characters and '/' ("ROMs/Game Boy (USA).zip" -> "ROMs/Game%20Boy%20%28USA%29.zip").
+    std::string EncodePath(const std::string& path);
+
+    // Undo percent-encoding; with `plusIsSpace`, '+' becomes a space (query strings).
+    std::string Decode(const std::string& text, bool plusIsSpace = false);
+
+    // Decoded value of a query parameter ("…?query=a+b&sort=x", "query" -> "a b"); empty if absent.
+    std::string QueryParam(const std::string& url, const std::string& name);
 }

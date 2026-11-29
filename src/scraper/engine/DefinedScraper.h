@@ -22,12 +22,13 @@ public:
     GameDetails fetchGameDetails(const std::string& gameUrl) override;
 
     // A console's games matching a search and filter choices (see FilterRules).
+    std::vector<FilterField> filterFields() const override { return def_.filters.fields; }
     std::pair<std::vector<ListItem>, PaginationInfo> filterGames(const std::string& consoleUrl, const std::string& search,
-                                                                 const std::vector<int>& choices, int page = 1);
+                                                                 const std::vector<int>& choices, int page = 1) override;
 
     // The site's own search (first page). ListItem::console holds each game's
     // console label when the site shows it.
-    std::vector<ListItem> search(const std::string& query);
+    std::vector<ListItem> search(const std::string& query) override;
     std::string fetchDownloadLink(const std::string& gameUrl);
 
     // Parsing only

@@ -1,7 +1,6 @@
 #include "include/LiveSearch.h"
 
-#include "../scraper/Hexrom/include/HexromScraper.h"
-#include "../scraper/Romspedia/include/RomspediaScraper.h"
+#include "../scraper/Sites.h"
 
 #include <future>
 #include <set>
@@ -10,7 +9,7 @@ namespace LiveSearch {
 
 namespace {
 // One site's own search, as global-search results (console read from each card).
-std::vector<Catalog::GlobalResult> searchSite(DefinedScraper* scraper, const std::string& query) {
+std::vector<Catalog::GlobalResult> searchSite(std::shared_ptr<SiteScraper> scraper, const std::string& query) {
     std::vector<Catalog::GlobalResult> out;
     for (const ListItem& item : scraper->search(query)) {
         if (item.console.empty()) continue;   // emulators, blog posts
@@ -27,12 +26,12 @@ std::vector<Catalog::GlobalResult> searchSite(DefinedScraper* scraper, const std
 }  // namespace
 
 std::vector<Catalog::GlobalResult> SearchAllSites(const std::string& query) {
-    HexromScraper hexrom;
-    RomspediaScraper romspedia;
-    auto a = std::async(std::launch::async, searchSite, &hexrom, query);
-    auto b = std::async(std::launch::async, searchSite, &romspedia, query);
-    std::vector<Catalog::GlobalResult> found = a.get();
-    for (auto& r : b.get()) found.push_back(std::move(r));
+    std::vector<std::future<std::vector<Catalog::GlobalResult>>> searches;
+    for (const std::string& id : Sites::Ids())
+        if (auto scraper = Sites::Create(id)) searches.push_back(std::async(std::launch::async, searchSite, scraper, query));
+    std::vector<Catalog::GlobalResult> found;
+    for (auto& s : searches)
+        for (auto& r : s.get()) found.push_back(std::move(r));
 
     // Same rules as browsing: only consoles the app supports (the catalog's consoles).
     std::set<std::string> supported;

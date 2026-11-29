@@ -59,4 +59,44 @@ std::string EncodeUnsafe(const std::string& url) {
     return out;
 }
 
+std::string EncodePath(const std::string& path) {
+    std::string out;
+    char buf[4];
+    for (unsigned char c : path) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') out += (char)c;
+        else { std::snprintf(buf, sizeof buf, "%%%02X", c); out += buf; }
+    }
+    return out;
+}
+
+std::string Decode(const std::string& text, bool plusIsSpace) {
+    std::string out;
+    for (size_t i = 0; i < text.size(); ++i) {
+        char c = text[i];
+        if (c == '%' && i + 2 < text.size() && std::isxdigit((unsigned char)text[i + 1]) && std::isxdigit((unsigned char)text[i + 2])) {
+            out += (char)std::stoi(text.substr(i + 1, 2), nullptr, 16);
+            i += 2;
+        } else {
+            out += (plusIsSpace && c == '+') ? ' ' : c;
+        }
+    }
+    return out;
+}
+
+std::string QueryParam(const std::string& url, const std::string& name) {
+    size_t q = url.find('?');
+    if (q == std::string::npos) return "";
+    std::string query = url.substr(q + 1);
+    size_t start = 0;
+    while (start <= query.size()) {
+        size_t end = query.find('&', start);
+        if (end == std::string::npos) end = query.size();
+        std::string pair = query.substr(start, end - start);
+        size_t eq = pair.find('=');
+        if (pair.substr(0, eq) == name) return eq == std::string::npos ? "" : Decode(pair.substr(eq + 1), true);
+        start = end + 1;
+    }
+    return "";
+}
+
 }  // namespace Url

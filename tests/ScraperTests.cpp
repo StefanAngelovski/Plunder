@@ -6,6 +6,8 @@
 #include "scraper/Hexrom/include/HexromScraper.h"
 #include "scraper/Romspedia/include/RomspediaScraper.h"
 #include "scraper/GithubReleases/include/GitHubReleasesScraper.h"
+#include "scraper/Archive/include/ArchiveScraper.h"
+#include "scraper/Archive/include/ArchiveAccount.h"
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
 
@@ -199,12 +201,131 @@ int main() {
         checkEq(Url::FromAttribute("https://static.x.com\t\t\t/webp/a.webp", false), "https://static.x.com/webp/a.webp", "tabs removed");
         checkEq(Url::EncodeUnsafe("https://x/a b%20c.zip"), "https://x/a%20b%20c.zip", "spaces encoded, escapes kept");
         checkEq(Url::EncodeQuery("zelda & link"), "zelda+%26+link", "query encoding");
+        checkEq(Url::EncodePath("ROMs/Game Boy (USA).zip"), "ROMs/Game%20Boy%20%28USA%29.zip", "path encoding keeps /");
+        checkEq(Url::Decode("Super%20Mario%20World.sfc"), "Super Mario World.sfc", "decode");
+        checkEq(Url::Decode("a+b", true), "a b", "decode query plus");
+        checkEq(Url::QueryParam("https://x/search?query=emulator%3A%28gba%29&sort=-downloads", "query"), "emulator:(gba)", "query param");
+        checkEq(Url::QueryParam("https://x/search?query=a&sort=-downloads", "sort"), "-downloads", "second param");
+        checkEq(Url::QueryParam("https://x/search?query=a", "text"), "", "missing param");
     });
     test("blacklist", [&] {
         checkEq(Blacklist::Normalize("GBA ROMs (1963)"), "gba", "normalize");
         checkEq(Blacklist::Normalize("PS2 ROMs &amp; ISOs (124)"), Blacklist::Normalize("PS2 ROMs & ISOs (124)"), "entities don't matter");
         check(Blacklist::Contains("Romspedia", "PS2 ROMs", false), "Romspedia section");
         check(!Blacklist::Contains("Romspedia", "GBA ROMs", false), "GBA allowed");
+    });
+
+
+    // ---- Internet Archive (JSON API) ---------------------------------------------------
+    ArchiveScraper archive;
+    const std::string ia = "https://archive.org";
+    test("archive: console search results", [&] {
+        auto parsed = archive.parseSearch(fixture("archive/search_gba.json"), false);
+        checkCount(parsed.first.size(), 48, "one page of games");
+        check(parsed.second == 494, "total matches", std::to_string(parsed.second));
+        if (parsed.first.empty()) return;
+        const ListItem& g = parsed.first[0];
+        checkEq(g.label, "Pok\xC3\xA9mon FireRed Version", "title keeps accents");
+        checkEq(g.downloadUrl, ia + "/details/pokemon-fire-red-version_202308", "game url");
+        checkEq(g.imagePath, ia + "/services/img/pokemon-fire-red-version_202308", "cover");
+        checkEq(g.console, "Game Boy Advance", "console label from the emulator tag");
+    });
+    test("archive: one game", [&] {
+        ArchiveScraper::Item item;
+        check(ArchiveScraper::ParseItem(fixture("archive/item_game.json"), item), "item parsed");
+        checkCount(item.files.size(), 1, "only the ROM is kept (screenshot, metadata dropped)");
+        GameDetails d = ArchiveScraper::ItemDetails(item, false);
+        checkEq(d.title, "Pok\xC3\xA9mon FireRed Version", "title");
+        checkEq(d.downloadUrl, ia + "/download/pokemon-fire-red-version_202308/PokemonFireRedVersion.gba", "download url");
+        checkEq(d.mappedFolder, "GBA", "folder from the emulator tag");
+        checkEq(d.fileSize, "16 MB", "size");
+        checkEq(d.releaseDate, "2004", "year");
+        check(d.downloadNote.empty(), "free item: nothing blocks the download");
+        checkPrefix(d.about, "Pok\xC3\xA9mon FireRed takes the player into the world of Kanto on a mission to catch all of the 350",
+                    "HTML description: line breaks inside a paragraph become spaces");
+    });
+    test("archive: rom pack (free, one file per game)", [&] {
+        ArchiveScraper::Item item;
+        check(ArchiveScraper::ParseItem(fixture("archive/item_pack_neogeo.json"), item), "item parsed");
+        auto entries = ArchiveScraper::PackEntries(item);
+        checkCount(entries.size(), 119, "game files");
+        if (entries.empty()) return;
+        checkEq(entries[0].label, "2020bb · 4.3 MB", "sorted by name, size shown");
+        checkEq(entries[0].downloadUrl, ia + "/download/neo-geo-aes-romset/2020bb.zip", "file url");
+        check(!archive.opensList(entries[0].downloadUrl), "a game file opens its details");
+        GameDetails d = ArchiveScraper::FileDetails(item, "kof2003.zip", 85700000, ia + "/download/neo-geo-aes-romset/kof2003.zip", false);
+        checkEq(d.mappedFolder, "NEOGEO", "console from the pack title");
+        checkEq(d.downloadUrl, ia + "/download/neo-geo-aes-romset/kof2003.zip", "download url");
+    });
+    test("archive: rom pack (login-only, one zip per console)", [&] {
+        ArchiveScraper::Item item;
+        check(ArchiveScraper::ParseItem(fixture("archive/item_pack_1g1r.json"), item), "item parsed");
+        check(item.restricted, "login-only");
+        auto entries = ArchiveScraper::PackEntries(item);
+        checkCount(entries.size(), 64, "console zips");
+        const ListItem* gba = nullptr;
+        for (const auto& e : entries) if (e.label.find("Nintendo - Game Boy Advance") == 0) gba = &e;
+        check(gba != nullptr, "GBA zip listed");
+        if (gba) {
+            checkEq(gba->label, "Nintendo - Game Boy Advance · 7.5 GB · open zip", "big zip can be opened");
+            checkEq(gba->downloadUrl, ia + "/download/hearto-1g1r-collection/hearto_1g1r_collection/Nintendo%20-%20Game%20Boy%20Advance.zip/", "zip contents url");
+            check(archive.opensList(gba->downloadUrl), "opens a list");
+        }
+        const std::string zip = "hearto_1g1r_collection/Nintendo - Game Boy Advance.zip";
+        GameDetails out = ArchiveScraper::FileDetails(item, zip, 1, ia + "/download/x", false);
+        check(out.downloadUrl.empty() && out.downloadNote.find("Log in") == 0, "logged out: login needed", out.downloadNote);
+        GameDetails in = ArchiveScraper::FileDetails(item, zip, 1, ia + "/download/x", true);
+        checkEq(in.downloadUrl, ia + "/download/x", "logged in: downloadable");
+        checkEq(in.mappedFolder, "GBA", "console from the zip name");
+        GameDetails member = ArchiveScraper::FileDetails(item, zip + "/Metroid Fusion (USA).zip", 1, ia + "/download/y", true);
+        checkEq(member.mappedFolder, "GBA", "file inside the GBA zip");
+        checkEq(member.title, "Metroid Fusion (USA)", "title from the file name");
+        GameDetails zeebo = ArchiveScraper::FileDetails(item, "hearto_1g1r_collection/Zeebo - Zeebo.zip", 1, ia + "/download/z", true);
+        check(zeebo.downloadUrl.empty() && !zeebo.downloadNote.empty(), "unknown console: not downloaded", zeebo.downloadNote);
+    });
+    test("archive: files inside a zip", [&] {
+        auto members = ArchiveScraper::ParseZipListing(fixture("archive/zip_listing.html"));
+        checkCount(members.size(), 38, "games (the two .txt files skipped)");
+        if (members.empty()) return;
+        checkEq(members[0].first.name, "688 Attack Sub.zip", "name");
+        check(members[0].first.size == 625851, "size");
+        checkEq(members[0].second, ia + "/download/cylums-sega-genesis-rom-collection/Cylum%27s%20Sega%20Genesis%20ROM%20Collection%20%2802-16-2021%29.zip/688%20Attack%20Sub.zip", "member url");
+    });
+    test("archive: console guessing", [&] {
+        checkEq(ArchiveScraper::GuessFolder("Pokemon Emerald.gba", "", ""), "GBA", "extension");
+        checkEq(ArchiveScraper::GuessFolder("ROMs/Nintendo - Super Nintendo Entertainment System.zip", "", ""), "SFC", "No-Intro name");
+        checkEq(ArchiveScraper::GuessFolder("Nintendo - Game Boy.zip", "", ""), "GB", "Game Boy (not Color/Advance)");
+        checkEq(ArchiveScraper::GuessFolder("Riven.pbp", "Cylum's PlayStation ROM Collection", ""), "PS", "extension wins");
+        checkEq(ArchiveScraper::GuessFolder("Some Game.chd", "Cylum's PlayStation ROM Collection", ""), "PS", "pack title");
+        checkEq(ArchiveScraper::GuessFolder("Game.iso", "Redump - Sony Playstation 2 - USA", ""), "", "PS2 isn't playable");
+        checkEq(ArchiveScraper::GuessFolder("Atari - 2600.zip", "", ""), "ATARI2600", "Atari 2600");
+        checkEq(ArchiveScraper::GuessFolder("Sega - Mega Drive - Genesis.zip", "", ""), "MD", "Mega Drive");
+        checkEq(ArchiveScraper::GuessFolder("game.bin", "", "snes"), "SFC", "emulator tag");
+        checkEq(ArchiveScraper::GuessFolder("Project EGG.zip", "1g1r", ""), "", "unknown");
+    });
+    test("archive: urls and filters", [&] {
+        check(archive.listsCollections(ia + "/search?query=" + Url::EncodeQuery("x")) == false, "a console isn't a pack list");
+        check(!archive.opensList(ia + "/details/abc"), "a game page isn't a list");
+        check(archive.opensList(ia + "/download/abc/?text=zelda"), "a filtered pack list is a list");
+        checkEq(ArchiveScraper::FolderForEmulator("megadriv"), "MD", "megadriv tag");
+        checkEq(ArchiveScraper::FolderForEmulator("genesis"), "MD", "genesis tag");
+        checkEq(ArchiveScraper::FolderForEmulator("dosbox"), "", "PC games aren't listed");
+    });
+    test("archive: login responses", [&] {
+        std::string cookies, name, error;
+        check(!ArchiveAccount::ParseLoginResponse(R"({"success":false,"values":{"reason":"account_not_found"},"version":1})", cookies, name, error),
+              "unknown account fails");
+        checkEq(error, "No Internet Archive account uses that email.", "message");
+        error.clear();
+        check(ArchiveAccount::ParseLoginResponse(
+                  R"({"success":true,"values":{"cookies":{"logged-in-user":"me%40x.com; expires=Sat, 01-Jan-2028 00:00:00 GMT; path=/; domain=.archive.org","logged-in-sig":"abc123"},"screenname":"Me","s3":{"access":"a","secret":"b"}},"version":1})",
+                  cookies, name, error), "success parsed", error);
+        checkEq(name, "Me", "screen name");
+        check(cookies.find(".archive.org\tTRUE\t/\tTRUE\t0\tlogged-in-user\tme%40x.com\n") != std::string::npos, "user cookie, attributes dropped", cookies);
+        check(cookies.find("logged-in-sig\tabc123\n") != std::string::npos, "signature cookie");
+        check(cookies.find("secret") == std::string::npos && cookies.find("\tb\n") == std::string::npos, "S3 keys not stored");
+        checkEq(ArchiveAccount::CookieFileFor("https://hexrom.com/x"), "", "never sent to other sites");
+        checkEq(ArchiveAccount::CookieFileFor("https://evilarchive.org/x"), "", "look-alike host");
     });
 
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);

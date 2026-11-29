@@ -24,7 +24,7 @@
 #include "../../../model/ListItem.h"
 #include "../../../model/PaginationInfo.h"
 #include "../../../utils/include/HttpUtils.h"   
-#include "../../../scraper/engine/DefinedScraper.h"
+#include "../../../scraper/SiteScraper.h"
 #include "FilterForm.h"
 #include "../../../utils/include/StringUtils.h"
 #include "../../../utils/include/UiUtils.h"
@@ -96,7 +96,7 @@ private:
 
     // The site this list belongs to (null for global search), and its
     // search & filter dialog (Y) with the last search/choices applied.
-    std::shared_ptr<DefinedScraper> scraper;
+    std::shared_ptr<SiteScraper> scraper;
     std::unique_ptr<FilterForm> filterForm;
     std::string filterSearch;
     std::vector<int> filterChoices;
