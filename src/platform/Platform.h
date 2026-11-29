@@ -9,13 +9,24 @@
 //                      ROMs in /mnt/SDCARD/Roms/<GBA|SFC|MD...>
 //   knulli             Knulli: app in /userdata/roms/ports/Plunder (started by
 //                      ports/Plunder.sh), ROMs in /userdata/roms/<gba|snes|megadrive...>
+//   android            APK (android/): app files in the app's private storage, ROMs in
+//                      a shared folder (default /storage/emulated/0/ROMs/<gba|snes...>,
+//                      ES-DE folder names)
 //
 // Internally a console is identified by its Trimui stock folder name ("GBA",
 // "SFC", "MD"; see consolePolicies/ConsoleFolderMap.h). RomFolder() turns that
 // into the folder name used on this OS.
 namespace Platform {
 
-// "Trimui" or "Knulli".
+// Call first thing in main(). On Android: unpacks the app's files (images,
+// fonts, ...) from the APK on first start or after an update and makes the
+// app folder the working directory, so relative paths work as on the devices.
+void Init();
+
+// SDL_CreateWindow flags: fullscreen (Android's status and navigation bars hidden) on Android.
+unsigned WindowFlags();
+
+// "Trimui", "Knulli" or "Android".
 const char* Name();
 
 // Folder the app runs from (holds the binary, config.json, images/, cache/...).
@@ -36,5 +47,10 @@ const char* ReleaseAsset();
 
 // Called after a ROM was added, so the OS's game list picks it up.
 void RomsChanged();
+
+// Installs a downloaded update (the release asset at `path`). Linux: quits, and
+// launch.sh applies the zip on the next start. Android: opens the system's
+// install dialog for the APK.
+void InstallUpdate(const std::string& path);
 
 }  // namespace Platform

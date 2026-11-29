@@ -1,0 +1,70 @@
+apply plugin: 'com.android.application'
+
+// Version from src/Version.h ("2.7.0" -> versionCode 20700).
+def plunderVersionName = (file('../../src/Version.h').text =~ /PLUNDER_VERSION "([^"]+)"/)[0][1]
+def parts = plunderVersionName.tokenize('.-')
+def plunderVersionCode = parts[0].toInteger() * 10000 + parts[1].toInteger() * 100 + parts[2].toInteger()
+
+// Release signing from the environment (android/build.sh; CI secrets). Without
+// it, release builds use the debug key (fine for testing, not for updates).
+def keystore = System.getenv('PLUNDER_KEYSTORE')
+
+android {
+    namespace 'io.github.stefanangelovski.plunder'
+    compileSdkVersion 34
+    ndkVersion System.getenv('PLUNDER_NDK_VERSION') ?: '27.3.13750724'
+
+    defaultConfig {
+        applicationId 'io.github.stefanangelovski.plunder'
+        minSdkVersion 26
+        targetSdkVersion 34
+        versionCode plunderVersionCode
+        versionName plunderVersionName
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', "-DPLUNDER_DEPS=${System.getenv('PLUNDER_DEPS') ?: '/deps'}"
+                abiFilters 'arm64-v8a'
+            }
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('PLUNDER_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PLUNDER_KEY_ALIAS') ?: 'plunder'
+                keyPassword System.getenv('PLUNDER_KEY_PASSWORD') ?: System.getenv('PLUNDER_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'jni/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main {
+            // SDL's Java side, from the same SDL source the native code is built from.
+            java.srcDirs += ["${System.getenv('PLUNDER_DEPS') ?: '/deps'}/src/SDL2/android-project/app/src/main/java"]
+            // Images, fonts, sounds... staged by android/build.sh.
+            assets.srcDirs = ['build/plunder-assets']
+            res.srcDirs += ['build/plunder-res']
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

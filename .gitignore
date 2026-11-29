@@ -35,3 +35,9 @@
 
 build/
 .vscode/
+
+# Android
+android/.gradle/
+android/local.properties
+*.keystore
+*.jks

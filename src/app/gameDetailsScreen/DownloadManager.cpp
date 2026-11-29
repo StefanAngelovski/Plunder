@@ -4,6 +4,8 @@
 #include "../../scraper/Archive/include/ArchiveAccount.h"
 #include "../../platform/Platform.h"
 
+#include <cerrno>
+
 namespace {
 // Deletes a folder and everything in it (a failed extraction's temp folder).
 void removeTree(const std::string& path) {
@@ -19,6 +21,20 @@ void removeTree(const std::string& path) {
         closedir(d);
     }
     rmdir(path.c_str());
+}
+// rename(), or copy + delete when the two paths are on different filesystems
+// (Android: the app's private folder vs. shared storage).
+bool moveFile(const std::string& from, const std::string& to) {
+    if (rename(from.c_str(), to.c_str()) == 0) return true;
+    if (errno != EXDEV) return false;
+    std::ifstream in(from, std::ios::binary);
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    if (!in || !out) return false;
+    out << in.rdbuf();
+    out.close();
+    if (!out || in.bad()) { std::remove(to.c_str()); return false; }
+    std::remove(from.c_str());
+    return true;
 }
 }  // namespace
 
@@ -160,7 +176,7 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                         printf("[Download] Extracted contents to %s (removed zip)\n", baseDir.c_str());
                     } else {
                         // Extraction failed -> attempt plain move of zip
-                        if (rename(outPath.c_str(), newPath.c_str()) == 0) {
+                        if (moveFile(outPath, newPath)) {
                             downloadOutPath = newPath;
                             downloadProgressText = std::string("Saved to ") + newPath + " (zip kept)";
                             printf("[Download] Extraction failed; moved zip to %s\n", newPath.c_str());
@@ -171,7 +187,7 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                     }
                 } else {
                     // Just move the zip or non-zip file
-                    if (rename(outPath.c_str(), newPath.c_str()) == 0) {
+                    if (moveFile(outPath, newPath)) {
                         downloadOutPath = newPath;
                         downloadProgressText = std::string("Saved to ") + newPath;
                         printf("[Download] Moved file to %s\n", newPath.c_str());

@@ -30,9 +30,13 @@ void SettingsScreen::updateCheckboxLabel() {
         } else if (state == UpdateState::UpdateAvailable) {
             downloadAndInstallUpdate();
         } else if (state == UpdateState::ReadyToInstall) {
-            // Exit app - launch.sh will handle the update
-            std::cerr << "[SettingsScreen] Update ready, exiting to apply..." << std::endl;
-            exit(0);
+            std::cerr << "[SettingsScreen] Update ready, installing..." << std::endl;
+            std::string path;
+            {
+                std::lock_guard<std::mutex> lock(updateMutex);
+                path = stagedUpdatePath;
+            }
+            Platform::InstallUpdate(path);   // Linux: exits, launch.sh applies it; Android: install dialog
         }
     });
     // Add Disable Intro toggle
@@ -159,6 +163,10 @@ void SettingsScreen::downloadAndInstallUpdate() {
         
         if (success) {
             if (UpdateChecker::writeUpdateMarker(outputPath, version)) {
+                {
+                    std::lock_guard<std::mutex> lock(updateMutex);
+                    stagedUpdatePath = outputPath;
+                }
                 updateState = UpdateState::ReadyToInstall;
                 std::cerr << "[SettingsScreen] Update downloaded and ready to install" << std::endl;
             } else {

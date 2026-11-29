@@ -1,4 +1,6 @@
 #include "include/MenuApplication.h"
+#include "../ControllerButtons.h"
+#include "../../platform/Platform.h"
 #include "../../utils/include/Theme.h"
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
@@ -28,8 +30,12 @@ bool MenuApplication::initialize() {
     } 
     // Smooth (linear) scaling for cover art and icons.
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-    window = SDL_CreateWindow("Trimui ROM Downloader", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
+    // Landscape only (Android; ignored elsewhere).
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, Platform::WindowFlags());
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    // The UI is laid out for 1280x720; screens of another size (Android) get it scaled to fit.
+    if (renderer) SDL_RenderSetLogicalSize(renderer, 1280, 720);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     font = UiUtils::GetFont(20);
     if (!window || !renderer) {
@@ -100,6 +106,8 @@ void MenuApplication::processEvent(const SDL_Event& e) {
             default: break;
         }
     }
+    SDL_Event pad;
+    if (KeyToControllerEvent(e, pad)) { menuSystem->handleInput(pad); return; }
     menuSystem->handleInput(e);
 }
 

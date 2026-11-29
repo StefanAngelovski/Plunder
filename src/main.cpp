@@ -1,4 +1,6 @@
 #include "app/menuApp/include/MenuApplication.h"
+#include "platform/Platform.h"
+#include <SDL2/SDL.h>   // on Android, SDL renames main() to SDL_main
 #include <sys/stat.h>
 #include <cstdlib>
 #include <iostream>
@@ -6,6 +8,8 @@
 #include <unistd.h>
 
 int main(int argc, char* argv[]) {
+    (void)argc; (void)argv;
+    Platform::Init();
     MenuApplication app;
     if (!app.initialize()) return 1;
     app.run();

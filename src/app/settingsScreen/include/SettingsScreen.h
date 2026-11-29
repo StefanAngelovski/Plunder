@@ -65,6 +65,7 @@ private:
     std::atomic<UpdateState> updateState{UpdateState::Idle};
     UpdateInfo updateInfo;
     std::mutex updateMutex;
+    std::string stagedUpdatePath;   // downloaded release asset, ready to install (guarded by updateMutex)
     std::string updateStatusText;
     std::atomic<long> downloadProgress{0};
     std::atomic<long> downloadTotal{0};

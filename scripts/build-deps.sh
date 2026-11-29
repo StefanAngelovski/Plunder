@@ -17,7 +17,7 @@ set -euo pipefail
 
 PREFIX=${1:?usage: build-deps.sh <prefix> <host triple> <openssl target>}
 HOST=${2:?host triple, e.g. aarch64-linux-gnu}
-OPENSSL_TARGET=${3:?openssl target, e.g. linux-aarch64}
+OPENSSL_TARGET=${3:?openssl target, e.g. linux-aarch64 (may include -D flags)}
 : "${CC:?set CC}" "${AR:?set AR}" "${RANLIB:?set RANLIB}"
 JOBS=$(nproc 2>/dev/null || echo 2)
 
@@ -62,13 +62,17 @@ fetch "https://github.com/tukaani-project/xz/releases/download/v$XZ/xz-$XZ.tar.g
 
 echo "== OpenSSL $OPENSSL"
 fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL/openssl-$OPENSSL.tar.gz" "$OPENSSL_SHA"
-(cd "openssl-$OPENSSL" && ./Configure "$OPENSSL_TARGET" no-shared no-tests no-docs no-apps no-module \
+# $OPENSSL_TARGET may carry flags ("android-arm64 -D__ANDROID_API__=26"): split on purpose.
+# shellcheck disable=SC2086
+(cd "openssl-$OPENSSL" && ./Configure $OPENSSL_TARGET no-shared no-tests no-docs no-apps no-module \
         --prefix="$PREFIX" --libdir=lib > /dev/null &&
     make -j"$JOBS" build_libs > /dev/null && make install_dev > /dev/null)
 
 echo "== curl $CURL"
 fetch "https://curl.se/download/curl-$CURL.tar.xz" "$CURL_SHA"
-(cd "curl-$CURL" && LIBS="-ldl -lpthread" ./configure --host="$HOST" --prefix="$PREFIX" --enable-static --disable-shared \
+# Static OpenSSL needs libdl (and on glibc libpthread; Android has threads in libc).
+case "$HOST" in *android*) SSL_LIBS="-ldl" ;; *) SSL_LIBS="-ldl -lpthread" ;; esac
+(cd "curl-$CURL" && LIBS="$SSL_LIBS" ./configure --host="$HOST" --prefix="$PREFIX" --enable-static --disable-shared \
         --with-openssl="$PREFIX" --with-zlib="$PREFIX" \
         --without-libpsl --without-brotli --without-zstd --without-nghttp2 --without-libidn2 --without-libssh2 \
         --disable-ldap --disable-ldaps --disable-rtsp --disable-dict --disable-telnet --disable-tftp --disable-pop3 \
@@ -78,7 +82,13 @@ fetch "https://curl.se/download/curl-$CURL.tar.xz" "$CURL_SHA"
 
 echo "== libarchive $LIBARCHIVE"
 fetch "https://github.com/libarchive/libarchive/releases/download/v$LIBARCHIVE/libarchive-$LIBARCHIVE.tar.xz" "$LIBARCHIVE_SHA"
-(cd "libarchive-$LIBARCHIVE" && ./configure --host="$HOST" --prefix="$PREFIX" --enable-static --disable-shared \
+# Android: archive.h includes android_lf.h (large-file shims) from contrib/; the app needs it too.
+case "$HOST" in *android*)
+    cp "libarchive-$LIBARCHIVE/contrib/android/include/android_lf.h" "$PREFIX/include/"
+    LA_CPPFLAGS="$CPPFLAGS -I$PWD/libarchive-$LIBARCHIVE/contrib/android/include" ;;
+  *) LA_CPPFLAGS="$CPPFLAGS" ;;
+esac
+(cd "libarchive-$LIBARCHIVE" && CPPFLAGS="$LA_CPPFLAGS" ./configure --host="$HOST" --prefix="$PREFIX" --enable-static --disable-shared \
         --disable-bsdtar --disable-bsdcpio --disable-bsdcat --disable-bsdunzip --disable-acl --disable-xattr \
         --with-zlib --with-bz2lib --with-lzma \
         --without-openssl --without-nettle --without-mbedtls --without-xml2 --without-expat \
