@@ -59,7 +59,6 @@ android {
             java.srcDirs += ["${System.getenv('PLUNDER_DEPS') ?: '/deps'}/src/SDL2/android-project/app/src/main/java"]
             // Images, fonts, sounds... staged by android/build.sh.
             assets.srcDirs = ['build/plunder-assets']
-            res.srcDirs += ['build/plunder-res']
         }
     }
 

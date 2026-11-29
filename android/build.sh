@@ -12,12 +12,11 @@ deps=${PLUNDER_DEPS:-/deps}
 
 # --- Files the app reads at runtime, unpacked on the device by Platform::Init ---
 assets="$app/build/plunder-assets"
-rm -rf "$assets" "$app/build/plunder-res"
-mkdir -p "$assets/res" "$app/build/plunder-res/mipmap"
+rm -rf "$assets"
+mkdir -p "$assets/res"
 cp "$root/res/blacklist.txt" "$root/res/InterVariable.ttf" "$assets/res/"
 cp "$deps/cacert.pem" "$assets/res/cacert.pem"
 cp -r "$root/src/images" "$root/src/sounds" "$assets/"
-cp "$root/res/icon.png" "$app/build/plunder-res/mipmap/ic_launcher.png"
 # assets.list: a build id, then every file. A new build id makes the app unpack again.
 {
     echo "build $(date -u +%Y%m%d%H%M%S)-$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo local)"
