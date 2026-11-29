@@ -13,6 +13,8 @@ RUN apt update && apt install -y \
     libssl-dev \
     file \
     curl \
+    xz-utils \
+    perl \
     libcurl4-openssl-dev \
     libwebp-dev
 
@@ -48,6 +50,13 @@ RUN wget -q https://storage.googleapis.com/downloads.webmproject.org/releases/we
     rm -rf libwebp-${LIBWEBP_VERSION} libwebp-${LIBWEBP_VERSION}.tar.gz
 
 ENV PATH="/sdk/aarch64-linux-gnu-7.5.0-linaro/bin:$PATH"
+
+# libcurl + OpenSSL (all HTTP) and libarchive + zlib/bzip2/xz (extracting
+# downloads), built for the Trimui and linked statically: the app no longer
+# runs curl/wget/7z/unzip, and the same pinned versions are used on every OS.
+COPY scripts/build-deps.sh /tmp/build-deps.sh
+RUN CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib \
+    /tmp/build-deps.sh /sdk/deps aarch64-linux-gnu linux-aarch64 && rm /tmp/build-deps.sh
 
 ENV SYSROOT="/sdk/usr"
 ENV SDL_DIR="/sdk/SDL2-2.26.1"

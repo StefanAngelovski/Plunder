@@ -1,7 +1,7 @@
 #include "include/UpdateChecker.h"
 #include "../platform/Platform.h"
+#include "../net/Http.h"
 #include "include/HttpUtils.h"
-#include "include/Process.h"
 #include "../Version.h"
 #include <iostream>
 #include <fstream>
@@ -174,20 +174,19 @@ UpdateInfo UpdateChecker::checkForUpdates() {
     // Fetch latest release info from GitHub API
     std::string apiUrl = PLUNDER_GITHUB_API_URL;
     
-    // GitHub API request (curl run directly, no shell)
-    std::string json;
-    int status = Process::Run({"curl", "--globoff", "--cacert", "/etc/ssl/certs/ca-certificates.crt",
-                               "-H", "Accept: application/vnd.github.v3+json", "-H", "User-Agent: Plunder-Updater",
-                               "--max-time", "15", "-fsSL", "--", apiUrl}, &json);
-    if (status < 0) {
-        info.errorMessage = "Failed to execute curl";
-        return info;
-    }
-    if (status != 0) {
+    // GitHub API request
+    Http::Request request;
+    request.url = apiUrl;
+    request.headers = {"Accept: application/vnd.github.v3+json"};
+    request.userAgent = "Plunder-Updater";
+    request.timeoutSeconds = 15;
+    Http::Response response = Http::Fetch(request);
+    if (!response.ok) {
         info.errorMessage = "Failed to connect to GitHub API";
-        std::cerr << "[UpdateChecker] API request failed with status: " << status << std::endl;
+        std::cerr << "[UpdateChecker] API request failed: " << response.error << std::endl;
         return info;
     }
+    std::string json = response.body;
     
     if (json.empty()) {
         info.errorMessage = "Empty response from GitHub API";
@@ -266,53 +265,21 @@ bool UpdateChecker::downloadUpdate(const std::string& url,
     std::string stagingDir = getUpdateStagingDir();
     mkdir(stagingDir.c_str(), 0755);
     
-    // Fork and exec curl for download with progress tracking
-    pid_t pid = fork();
-    if (pid == 0) {
-        // Child process
-        execlp("curl", "curl",
-               "--globoff", "-L",
-               "--cacert", "/etc/ssl/certs/ca-certificates.crt",
-               "-H", "Accept: application/octet-stream",
-               "-H", "User-Agent: Plunder-Updater",
-               "-o", outputPath.c_str(),
-               url.c_str(),
-               (char*)nullptr);
-        _exit(127);
-    } else if (pid < 0) {
-        std::cerr << "[UpdateChecker] Failed to fork for download" << std::endl;
+    Http::Request request;
+    request.url = url;
+    request.headers = {"Accept: application/octet-stream"};
+    request.userAgent = "Plunder-Updater";
+    std::string error;
+    Http::Result result = Http::Download(request, outputPath, [&](long long now, long long total) {
+        if (progressCallback) progressCallback((long)now, (long)total);
+        return true;
+    }, &error);
+    if (result != Http::Result::Ok) {
+        std::cerr << "[UpdateChecker] Download failed: " << error << std::endl;
         return false;
     }
-    
-    // Parent: poll file size for progress
-    long lastSize = 0;
-    while (true) {
-        int status = 0;
-        pid_t r = waitpid(pid, &status, WNOHANG);
-        
-        struct stat st{};
-        if (stat(outputPath.c_str(), &st) == 0) {
-            if (progressCallback && st.st_size != lastSize) {
-                progressCallback(st.st_size, 0); // Total unknown during download
-                lastSize = st.st_size;
-            }
-        }
-        
-        if (r == pid) {
-            // Process finished
-            if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-                std::cerr << "[UpdateChecker] Download completed successfully" << std::endl;
-                return true;
-            } else {
-                std::cerr << "[UpdateChecker] Download failed with status: " << status << std::endl;
-                return false;
-            }
-        }
-        
-        usleep(100000); // 100ms
-    }
-    
-    return false;
+    std::cerr << "[UpdateChecker] Download completed successfully" << std::endl;
+    return true;
 }
 
 bool UpdateChecker::writeUpdateMarker(const std::string& zipPath, const std::string& version) {

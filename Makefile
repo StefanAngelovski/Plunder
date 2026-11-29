@@ -28,15 +28,19 @@ SYSROOT_DIR = /sdk/usr
 SDL_DIR = /sdk/SDL2-2.26.1
 # libwebp decoder built by the Dockerfile; linked statically (no runtime dependency)
 WEBP_DIR = /sdk/webp
+# libcurl, OpenSSL, libarchive, zlib, bzip2, liblzma: built by scripts/build-deps.sh (Dockerfile), linked statically
+DEPS_DIR = /sdk/deps
+DEPS_LIBS = $(DEPS_DIR)/lib/libarchive.a $(DEPS_DIR)/lib/libcurl.a $(DEPS_DIR)/lib/libssl.a $(DEPS_DIR)/lib/libcrypto.a \
+            $(DEPS_DIR)/lib/liblzma.a $(DEPS_DIR)/lib/libbz2.a $(DEPS_DIR)/lib/libz.a -ldl
 
 # Compiler Setup
 CXX = $(TOOLCHAIN_DIR)/bin/aarch64-linux-gnu-g++
 CC = $(TOOLCHAIN_DIR)/bin/aarch64-linux-gnu-gcc
 CFLAGS = -O2
 # -O2: optimised build so the app runs as fast as possible on the handheld
-CXXFLAGS = -O2 -I$(SDL_DIR)/include -I$(SYSROOT_DIR)/include -I$(WEBP_DIR)/include -I.
-LDFLAGS = -L$(SYSROOT_DIR)/lib -L$(SYSROOT_DIR)/lib/mali -Wl,-rpath-link=$(SYSROOT_DIR)/lib/mali
-LIBS = $(WEBP_DIR)/lib/libwebpdecoder.a -lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -lmad -lfreetype -lz -lbz2 -lGLESv2 -lEGL -lIMGegl -lsrv_um -lusc -lglslcompiler -lm -lpthread $(JSONC_LIB)
+CXXFLAGS = -O2 -I$(DEPS_DIR)/include -I$(SDL_DIR)/include -I$(SYSROOT_DIR)/include -I$(WEBP_DIR)/include -I.
+LDFLAGS = -L$(SYSROOT_DIR)/lib -L$(SYSROOT_DIR)/lib/mali -Wl,-rpath-link=$(SYSROOT_DIR)/lib -Wl,-rpath-link=$(SYSROOT_DIR)/lib/mali
+LIBS = $(WEBP_DIR)/lib/libwebpdecoder.a $(DEPS_LIBS) -lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -lmad -lfreetype -lGLESv2 -lEGL -lIMGegl -lsrv_um -lusc -lglslcompiler -lm -lpthread $(JSONC_LIB)
 
 SRC = $(shell find src -name '*.cpp')
 # C sources: src/scraper/engine/htmlq.c, which compiles the vendored lexbor HTML parser.

@@ -5,6 +5,7 @@
 
 #include <json-c/json.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -88,16 +89,11 @@ bool ParseLoginResponse(const std::string& json, std::string& cookieFile, std::s
 
 bool LogIn(const std::string& email, const std::string& password, std::string& error) {
     if (email.empty() || password.empty()) { error = "Enter your email and password."; return false; }
-    // The form goes through a private temp file so the password never appears
-    // in a process's command line.
-    char formPath[] = "/tmp/plunder-ia-XXXXXX";
-    int fd = mkstemp(formPath);
-    if (fd < 0) { error = "Couldn't create a temporary file."; return false; }
+    // Sent from inside the app (libcurl): the password never appears in a
+    // command line or a file.
     std::string form = "email=" + Url::EncodeQuery(email) + "&password=" + Url::EncodeQuery(password);
-    bool written = write(fd, form.data(), form.size()) == (ssize_t)form.size();
-    close(fd);
-    std::string response = written ? HttpUtils::postForm(kLoginUrl, formPath) : "";
-    std::remove(formPath);
+    std::string response = HttpUtils::postForm(kLoginUrl, form);
+    std::fill(form.begin(), form.end(), '\0');
 
     std::string cookies, name;
     if (!ParseLoginResponse(response, cookies, name, error)) return false;

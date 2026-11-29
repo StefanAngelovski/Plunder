@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the catalog crawler natively (needs g++, gcc, SDL2 + SDL2_ttf and json-c headers).
+# Builds the catalog crawler natively (needs g++, gcc, SDL2 + SDL2_ttf, json-c and libcurl headers).
 #   tools/catalog/build.sh [output path]   (default: build/crawler)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -13,6 +13,6 @@ g++ -O2 -std=c++17 -Isrc $(sdl2-config --cflags) \
     tools/catalog/crawler.cpp tools/catalog/stubs.cpp \
     src/scraper/Sites.cpp src/scraper/Hexrom/*.cpp src/scraper/Romspedia/*.cpp src/scraper/Archive/*.cpp \
     src/scraper/engine/*.cpp \
-    src/utils/HttpUtils.cpp src/utils/Process.cpp src/utils/StringUtils.cpp \
-    "$htmlq_obj" -o "$out" -lpthread -ljson-c
+    src/utils/HttpUtils.cpp src/net/Http.cpp src/utils/StringUtils.cpp \
+    "$htmlq_obj" -o "$out" -lpthread -ljson-c -lcurl
 echo "built $out"

@@ -39,7 +39,6 @@ public:
     long getTotalBytes() const { return downloadTotalBytes; }
     std::string getProgressText() const { return downloadProgressText; }
     std::string getOutputPath() const { return downloadOutPath; }
-    pid_t getDownloadPid() const { return downloadPid; }
     
     // Focus management for UI
     int getButtonFocus() const { return downloadButtonFocus; }
@@ -61,7 +60,6 @@ private:
     std::atomic<long> downloadCurrentBytes{0};
     std::atomic<long> downloadTotalBytes{0};
     std::string downloadProgressText;
-    pid_t downloadPid = -1;
     std::string downloadOutPath;
     int downloadButtonFocus = 0; // 0 = progress bar, 1 = cancel button
 };

@@ -56,7 +56,7 @@ build() {
     if (cd "$WORK" && make CXX=g++ CC=gcc CFLAGS="-O1 -g" \
             CXXFLAGS="-I. -O1 -g $(sdl2-config --cflags)" \
             LDFLAGS="" \
-            LIBS="-lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -ljson-c -lwebp -lz -lpthread -lm") \
+            LIBS="-lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -ljson-c -lcurl -larchive -lwebp -lz -lpthread -lm") \
             > "$LOGS/build.log" 2>&1; then
         # Keep the app's own state (theme config, image cache) across rebuilds.
         rsync -a --exclude config.json --exclude cache "$WORK/build/Plunder/" "$APP/"

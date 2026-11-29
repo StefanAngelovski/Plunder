@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and runs the scraper tests natively. Run from anywhere.
-# Needs g++, gcc and the SDL2, SDL2_ttf and json-c development headers.
+# Needs g++, gcc and the SDL2, SDL2_ttf, json-c and libcurl development headers.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/build/tests"
@@ -13,6 +13,6 @@ g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
     src/scraper/engine/*.cpp src/scraper/Hexrom/HexromScraper.cpp src/scraper/Romspedia/RomspediaScraper.cpp \
     src/scraper/Archive/*.cpp \
     src/scraper/GithubReleases/GitHubReleasesScraper.cpp \
-    src/utils/HttpUtils.cpp src/utils/Process.cpp \
-    "$out/htmlq.o" -o "$out/scraper_tests" -ljson-c
+    src/utils/HttpUtils.cpp src/net/Http.cpp \
+    "$out/htmlq.o" -o "$out/scraper_tests" -ljson-c -lcurl
 "$out/scraper_tests"   # run from the repo root: fixtures and res/blacklist.txt are relative

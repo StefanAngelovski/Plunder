@@ -1,7 +1,26 @@
 #include "include/DownloadManager.h"
-#include "../../utils/include/Process.h"
+#include "../../net/Http.h"
+#include "../../utils/include/Archive.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
 #include "../../platform/Platform.h"
+
+namespace {
+// Deletes a folder and everything in it (a failed extraction's temp folder).
+void removeTree(const std::string& path) {
+    if (DIR* d = opendir(path.c_str())) {
+        while (dirent* de = readdir(d)) {
+            std::string name = de->d_name;
+            if (name == "." || name == "..") continue;
+            std::string child = path + "/" + name;
+            struct stat st{};
+            if (lstat(child.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) removeTree(child);
+            else std::remove(child.c_str());
+        }
+        closedir(d);
+    }
+    rmdir(path.c_str());
+}
+}  // namespace
 
 DownloadManager::DownloadManager() {
     // Initialize state
@@ -9,7 +28,6 @@ DownloadManager::DownloadManager() {
     downloadCancelRequested = false;
     downloadCurrentBytes = 0;
     downloadTotalBytes = 0;
-    downloadPid = -1;
     downloadButtonFocus = 0;
 }
 
@@ -36,10 +54,6 @@ void DownloadManager::startDownload(const std::string& url, const std::string& o
 void DownloadManager::cancelDownload() {
     downloadCancelRequested = true;
     downloadInProgress = false;
-    if (downloadPid > 0) {
-        kill(downloadPid, SIGTERM);
-        downloadPid = -1;
-    }
     downloadProgressText = "Download canceled.";
     downloadTotalBytes = 0;
     downloadCurrentBytes = 0;
@@ -56,73 +70,35 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
     long size = getRemoteFileSize(url);
     if (size > 0) downloadTotalBytes = size;
     
-    std::string referer = "https://hexrom.com/";
-    const std::string cookies = ArchiveAccount::CookieFileFor(url);   // Internet Archive login, archive.org only
-    
-    // Fork & exec curl so we can poll file size
-    pid_t pid = fork();
-    if (pid == 0) {
-        // Child
-        // -f: an HTTP error (e.g. 401 for a login-only file) fails instead of
-        // saving the error page as if it were the game.
-        std::vector<std::string> args = {"curl", "--globoff", "-f", "-L", "--retry", "2",
-                                         "--cacert", "/etc/ssl/certs/ca-certificates.crt",
-                                         "-A", "Mozilla/5.0 (X11; Linux x86_64)", "-e", referer, "-o", outPath};
-        if (!cookies.empty()) { args.push_back("-b"); args.push_back(cookies); }
-        args.push_back("--");
-        args.push_back(url);
-        std::vector<char*> argv;
-        for (auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
-        argv.push_back(nullptr);
-        execvp("curl", argv.data());
-        _exit(127);
-    } else if (pid < 0) {
-        downloadProgressText = "Failed to fork.";
-        downloadInProgress = false;
-        return;
-    }
-    
-    downloadPid = pid;
-    
-    // Parent: poll
-    while (true) {
-        if (downloadCancelRequested) {
-            kill(pid, SIGTERM);
+    Http::Request request;
+    request.url = url;
+    request.referer = "https://hexrom.com/";
+    request.userAgent = "Mozilla/5.0 (X11; Linux x86_64)";
+    request.cookieFile = ArchiveAccount::CookieFileFor(url);   // Internet Archive login, archive.org only
+
+    std::string error;
+    Http::Result result = Http::Download(request, outPath, [this](long long now, long long total) {
+        if (downloadCancelRequested) return false;
+        if (total > 0) downloadTotalBytes = (long)total;
+        downloadCurrentBytes = (long)now;
+        if (downloadTotalBytes > 0) {
+            double pct = 100.0 * (double)now / (double)downloadTotalBytes;
+            downloadProgressText = humanReadableSize((long)now) + " / " + humanReadableSize(downloadTotalBytes) +
+                                   " (" + std::to_string((int)std::round(pct)) + "%)";
+        } else {
+            downloadProgressText = humanReadableSize((long)now);
         }
-        
-        int status = 0;
-        pid_t r = waitpid(pid, &status, WNOHANG);
-        
-        struct stat st{};
-        if (stat(outPath.c_str(), &st) == 0) {
-            downloadCurrentBytes = st.st_size;
-            if (downloadTotalBytes > 0) {
-                double pct = downloadTotalBytes > 0 ? (double)downloadCurrentBytes / (double)downloadTotalBytes * 100.0 : 0.0;
-                downloadProgressText = humanReadableSize(downloadCurrentBytes) + " / " + humanReadableSize(downloadTotalBytes) + " (" + std::to_string((int)std::round(pct)) + "%)";
-            } else {
-                downloadProgressText = humanReadableSize(downloadCurrentBytes);
-            }
-        }
-        
-        if (r == pid) break; // finished
-        if (downloadCancelRequested) {
-            downloadProgressText = "Download canceled.";
-            break;
-        }
-        
-        SDL_Delay(200); // sleep a bit
-    }
-    
-    // Finalize
-    if (downloadCancelRequested) {
+        return true;
+    }, &error);
+
+    if (result == Http::Result::Canceled || downloadCancelRequested) {
         std::remove(outPath.c_str());
-        if (downloadPid > 0) { 
-            kill(downloadPid, SIGTERM); 
-        }
+        downloadProgressText = "Download canceled.";
         downloadInProgress = false;
         return;
     }
-    
+    if (result == Http::Result::Failed) printf("[Download] %s failed: %s\n", url.c_str(), error.c_str());
+
     struct stat stFinal{};
     if (stat(outPath.c_str(), &stFinal) == 0 && stFinal.st_size > 0) {
         downloadCurrentBytes = stFinal.st_size;
@@ -151,36 +127,16 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                 if (unzip) {
                     // Create temp extraction dir
                     std::string tmpDir = baseDir + "/.__extract_tmp";
+                    removeTree(tmpDir);   // leftovers from an interrupted extraction
                     mkdir(tmpDir.c_str(), 0755);
-                    
-                    // Use bundled 7z binary (supports ZIP, RAR, 7z, and more)
-                    std::string bundled7z = Platform::AppPath("bin/7z");
-                    int ret = -1;
                     
                     // Show extraction message in UI
                     downloadProgressText = "Extracting...";
-                    
-                    // Try bundled 7z first (handles ZIP, RAR, 7z, etc.)
-                    struct stat st7z;
-                    if (stat(bundled7z.c_str(), &st7z) == 0) {
-                        ret = Process::Run({bundled7z, "x", "-y", outPath, "-o" + tmpDir}, nullptr, true);
-                        printf("[Download] Bundled 7z extraction: ret=%d\n", ret);
-                    }
-                    
-                    // Fallback to system 7z if bundled not found
+                    std::string extractError;
+                    int ret = Archive::Extract(outPath, tmpDir, &extractError) ? 0 : 1;
                     if (ret != 0) {
-                        if (Process::Exists("7z")) {
-                            ret = Process::Run({"7z", "x", "-y", outPath, "-o" + tmpDir}, nullptr, true);
-                            printf("[Download] System 7z extraction: ret=%d\n", ret);
-                        } else if (Process::Exists("unzip")) {
-                            // Last resort: unzip (ZIP only)
-                            ret = Process::Run({"unzip", "-o", outPath, "-d", tmpDir}, nullptr, true);
-                            printf("[Download] Fallback unzip extraction: ret=%d\n", ret);
-                        }
-                    }
-                    
-                    if (ret != 0) {
-                        printf("[Download] Extraction failed: ret=%d (keeping archive)\n", ret);
+                        printf("[Download] Extraction failed: %s (keeping archive)\n", extractError.c_str());
+                        removeTree(tmpDir);
                     }
                     
                     if (ret == 0) {
@@ -198,8 +154,8 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                         }
                         // Delete original zip
                         std::remove(outPath.c_str());
-                        // Remove temp dir
-                        rmdir(tmpDir.c_str());
+                        // Remove temp dir (and anything that couldn't be moved)
+                        removeTree(tmpDir);
                         downloadProgressText = std::string("Extracted to ") + baseDir;
                         printf("[Download] Extracted contents to %s (removed zip)\n", baseDir.c_str());
                     } else {
@@ -260,31 +216,9 @@ std::string DownloadManager::humanReadableSize(long bytes) {
 
 // Static utility methods for scraping
 long DownloadManager::getRemoteFileSize(const std::string& url) {
-    std::string headers;
-    std::vector<std::string> args = {"curl", "--globoff", "--cacert", "/etc/ssl/certs/ca-certificates.crt", "-sIL"};
-    const std::string cookies = ArchiveAccount::CookieFileFor(url);
-    if (!cookies.empty()) { args.push_back("-b"); args.push_back(cookies); }
-    args.push_back("--");
-    args.push_back(url);
-    if (Process::Run(args, &headers) != 0) return -1;
-    std::istringstream lines(headers);
-    long size = -1;
-    for (std::string line; std::getline(lines, line);) {
-        // Make case-insensitive and trim whitespace
-        std::string lowerLine = line;
-        std::transform(lowerLine.begin(), lowerLine.end(), lowerLine.begin(), ::tolower);
-        size_t pos = lowerLine.find("content-length:");
-        if (pos != std::string::npos) {
-            std::string val = line.substr(pos + 15);
-            val.erase(0, val.find_first_not_of(" \t\r\n"));
-            val.erase(val.find_last_not_of(" \t\r\n") + 1);
-            try {
-                size = std::stol(val);
-            } catch (...) {
-                size = -1;
-            }
-            // No break: after redirects (-L) the last response is the file's.
-        }
-    }
-    return size;
+    Http::Request request;
+    request.url = url;
+    request.cookieFile = ArchiveAccount::CookieFileFor(url);
+    request.timeoutSeconds = 20;
+    return (long)Http::RemoteSize(request);
 }
