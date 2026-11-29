@@ -38,9 +38,17 @@ std::string AppPath(const std::string& relative);
 // Folder name for a console on this OS ("GBA" -> "gba" on Knulli); "" if this
 // OS has no folder for it.
 std::string RomFolder(const std::string& consoleId);
-// Existing folder to save a console's ROMs in, searched under this OS's ROM
-// roots; "" if there is none (nothing to put the game in).
+// Folder to save a console's ROMs in, "" if there is none (nothing to put the
+// game in). The user's own folder for the console if set (created if needed),
+// else this OS's usual one.
 std::string RomDir(const std::string& consoleId);
+
+// This OS's usual folder for a console (may not exist yet); "" if it has none.
+std::string DefaultRomDir(const std::string& consoleId);
+// The user's own folder for a console ("rom_folders" in config.json); "" if not set.
+std::string CustomRomDir(const std::string& consoleId);
+// Sets (or with "" clears) the user's folder for a console. False if config.json can't be written.
+bool SetCustomRomDir(const std::string& consoleId, const std::string& path);
 
 // Name of this OS's build in a GitHub release ("Plunder.zip", "Plunder_Knulli.zip").
 const char* ReleaseAsset();

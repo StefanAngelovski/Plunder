@@ -5,6 +5,7 @@
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
+#include "../settingsScreen/include/RomFoldersScreen.h"
 #include <regex>
 
 // ===================== Internal helper structs & constants ===================== //
@@ -398,7 +399,8 @@ void MenuApplication::setupScreens() {
         menuSystem->pushScreen(std::make_shared<SettingsScreen>(
             [this]() { menuSystem->popScreen(); },
             showThemes,
-            [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); }
+            [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); },
+            [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); }
         ));
     });
     carousel->addItem("Exit", "", [this]() { running = false; });

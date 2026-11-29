@@ -7,8 +7,10 @@
 #define CONFIG_PATH (Platform::AppPath("config.json").c_str())  // valid until the end of the statement
 #define CACHE_PATH (Platform::AppPath("cache/").c_str())
 
-SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes, std::function<void()> onArchiveAccount)
-    : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes), onArchiveCallback(onArchiveAccount) {
+SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes, std::function<void()> onArchiveAccount,
+                               std::function<void()> onRomFolders)
+    : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes), onArchiveCallback(onArchiveAccount),
+      onRomFoldersCallback(onRomFolders) {
     setSubtitle("Plunder");
     introDisabled = isIntroDisabled();
     updateCheckboxLabel();
@@ -54,6 +56,10 @@ void SettingsScreen::updateCheckboxLabel() {
     // Add Themes button
     addItem("Themes", "images/settingsmenu/themes.png", [this]() {
         if (onThemesCallback) onThemesCallback();
+    });
+    // Where each console's games are saved
+    addItem("ROM Folders", "images/settingsmenu/folders.png", [this]() {
+        if (onRomFoldersCallback) onRomFoldersCallback();
     });
     // Internet Archive login (for login-only ROM packs)
     addItem("Internet Archive", "images/settingsmenu/account.png", [this]() {
@@ -214,6 +220,8 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
                 cacheClearedFlash = false;
             }
         }
+    } else if (label == "ROM Folders") {
+        d.sublabel = "Where each console's games are saved";
     } else if (label == "Internet Archive") {
         std::string name = ArchiveAccount::ScreenName();
         bool loggedIn = ArchiveAccount::IsLoggedIn();

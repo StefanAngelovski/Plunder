@@ -8,9 +8,12 @@
 #include <unordered_map>
 
 #include <SDL2/SDL.h>
+#include <json-c/json.h>
 
 #if defined(PLUNDER_PLATFORM_ANDROID)
 #include <SDL2/SDL_system.h>
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <jni.h>
 #include <thread>
@@ -132,8 +135,18 @@ std::string RomFolder(const std::string& consoleId) {
 #endif
 }
 
-#if defined(PLUNDER_PLATFORM_ANDROID)
 namespace {
+void makeDirs(const std::string& path) {
+    for (size_t i = 1; i <= path.size(); ++i)
+        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0775);
+}
+
+std::string trimSlashes(std::string path) {
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    return path;
+}
+
+#if defined(PLUNDER_PLATFORM_ANDROID)
 // ROM root: "rom_folder" in config.json, else /storage/emulated/0/ROMs.
 std::string romRoot() {
     std::string root = kDefaultRomRoot;
@@ -143,26 +156,71 @@ std::string romRoot() {
             root = json_object_get_string(v);
         json_object_put(cfg);
     }
-    while (root.size() > 1 && root.back() == '/') root.pop_back();
-    return root;
+    return trimSlashes(root);
 }
-
-void makeDirs(const std::string& path) {
-    for (size_t i = 1; i <= path.size(); ++i)
-        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0775);
-}
-}  // namespace
 #endif
+}  // namespace
 
-std::string RomDir(const std::string& consoleId) {
+std::string DefaultRomDir(const std::string& consoleId) {
     std::string folder = RomFolder(consoleId);
     if (folder.empty()) return "";
 #if defined(PLUNDER_PLATFORM_ANDROID)
+    return romRoot() + "/" + folder;
+#else
+    for (const auto& root : kRomRoots) {
+        std::string dir = root + "/" + folder;
+        if (isDir(dir)) return dir;
+    }
+    return kRomRoots.front() + "/" + folder;
+#endif
+}
+
+std::string CustomRomDir(const std::string& consoleId) {
+    std::string path;
+    if (json_object* cfg = json_object_from_file(AppPath("config.json").c_str())) {
+        json_object *folders = nullptr, *v = nullptr;
+        if (json_object_object_get_ex(cfg, "rom_folders", &folders) && json_object_is_type(folders, json_type_object) &&
+            json_object_object_get_ex(folders, consoleId.c_str(), &v))
+            path = json_object_get_string(v);
+        json_object_put(cfg);
+    }
+    return trimSlashes(path);
+}
+
+bool SetCustomRomDir(const std::string& consoleId, const std::string& path) {
+    json_object* cfg = json_object_from_file(AppPath("config.json").c_str());
+    if (!cfg || !json_object_is_type(cfg, json_type_object)) {
+        if (cfg) json_object_put(cfg);
+        cfg = json_object_new_object();
+    }
+    json_object* folders = nullptr;
+    if (!json_object_object_get_ex(cfg, "rom_folders", &folders) || !json_object_is_type(folders, json_type_object)) {
+        folders = json_object_new_object();
+        json_object_object_add(cfg, "rom_folders", folders);
+    }
+    std::string clean = trimSlashes(path);
+    if (clean.empty()) json_object_object_del(folders, consoleId.c_str());
+    else json_object_object_add(folders, consoleId.c_str(), json_object_new_string(clean.c_str()));
+    bool ok = json_object_to_file_ext(AppPath("config.json").c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;
+    json_object_put(cfg);
+    return ok;
+}
+
+std::string RomDir(const std::string& consoleId) {
+    std::string custom = CustomRomDir(consoleId);
+    if (!custom.empty()) {
+        makeDirs(custom);
+        return isDir(custom) ? custom : "";
+    }
+#if defined(PLUNDER_PLATFORM_ANDROID)
     // No preinstalled folders on Android: create the console's folder on first use.
-    std::string dir = romRoot() + "/" + folder;
+    std::string dir = DefaultRomDir(consoleId);
+    if (dir.empty()) return "";
     makeDirs(dir);
     return isDir(dir) ? dir : "";
 #else
+    std::string folder = RomFolder(consoleId);
+    if (folder.empty()) return "";
     for (const auto& root : kRomRoots) {
         std::string dir = root + "/" + folder;
         if (isDir(dir)) return dir;
@@ -182,20 +240,58 @@ void RomsChanged() {
 #if defined(PLUNDER_PLATFORM_ANDROID)
 
 namespace {
-// Copies one file out of the APK's assets into the app folder.
+// The APK's assets, read through Android's asset manager. (SDL_RWFromFile is no
+// good here: for a relative path it prefers the app folder, i.e. the very
+// copy being replaced.)
+AAssetManager* assetManager() {
+    static AAssetManager* manager = [] () -> AAssetManager* {
+        JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+        jobject activity = (jobject)SDL_AndroidGetActivity();
+        if (!env || !activity) return nullptr;
+        jclass cls = env->GetObjectClass(activity);
+        jmethodID getAssets = env->GetMethodID(cls, "getAssets", "()Landroid/content/res/AssetManager;");
+        jobject assets = getAssets ? env->CallObjectMethod(activity, getAssets) : nullptr;
+        AAssetManager* m = nullptr;
+        if (assets) {
+            jobject global = env->NewGlobalRef(assets);   // keeps the manager alive for the process
+            m = AAssetManager_fromJava(env, global);
+            env->DeleteLocalRef(assets);
+        }
+        env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return m;
+    }();
+    return manager;
+}
+
+bool readAsset(const std::string& name, std::string& out) {
+    AAssetManager* m = assetManager();
+    AAsset* asset = m ? AAssetManager_open(m, name.c_str(), AASSET_MODE_STREAMING) : nullptr;
+    if (!asset) return false;
+    out.clear();
+    char buf[65536];
+    int n;
+    while ((n = AAsset_read(asset, buf, sizeof(buf))) > 0) out.append(buf, (size_t)n);
+    bool ok = n == 0 && (off_t)out.size() == AAsset_getLength(asset);
+    AAsset_close(asset);
+    return ok;
+}
+
+// Copies one file out of the APK's assets into the app folder (via a temp file,
+// so an interrupted copy never leaves a broken file behind).
 bool extractAsset(const std::string& name) {
-    SDL_RWops* in = SDL_RWFromFile(name.c_str(), "rb");
-    if (!in) return false;
+    std::string data;
+    if (!readAsset(name, data)) return false;
     std::string out = AppPath(name);
     size_t slash = out.find_last_of('/');
     if (slash != std::string::npos) makeDirs(out.substr(0, slash));
-    FILE* f = std::fopen(out.c_str(), "wb");
-    bool ok = f != nullptr;
-    char buf[65536];
-    size_t n;
-    while (ok && (n = SDL_RWread(in, buf, 1, sizeof(buf))) > 0) ok = std::fwrite(buf, 1, n, f) == n;
-    if (f) ok = std::fclose(f) == 0 && ok;
-    SDL_RWclose(in);
+    std::string tmp = out + ".tmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    ok = std::fclose(f) == 0 && ok;
+    if (ok) ok = std::rename(tmp.c_str(), out.c_str()) == 0;
+    if (!ok) std::remove(tmp.c_str());
     return ok;
 }
 
@@ -247,14 +343,8 @@ void Init() {
     redirectOutputToLogcat();
     // assets.list (written by android/build.sh): first line identifies the
     // build, then one file per line. Unpack again whenever the build changes.
-    SDL_RWops* list = SDL_RWFromFile("assets.list", "rb");
     std::string index;
-    if (list) {
-        char buf[4096];
-        size_t n;
-        while ((n = SDL_RWread(list, buf, 1, sizeof(buf))) > 0) index.append(buf, n);
-        SDL_RWclose(list);
-    }
+    if (!readAsset("assets.list", index)) SDL_Log("[Platform] assets.list missing from the APK");
     std::string stamp = index.substr(0, index.find('\n'));
     std::string stampPath = AppPath(".assets_build");
     std::string current;
@@ -262,13 +352,16 @@ void Init() {
     if (!index.empty() && current != stamp) {
         size_t start = index.find('\n');
         bool ok = true;
+        int unpacked = 0;
         while (start != std::string::npos && start + 1 < index.size()) {
             size_t end = index.find('\n', start + 1);
             std::string name = index.substr(start + 1, end == std::string::npos ? std::string::npos : end - start - 1);
             if (!name.empty() && !extractAsset(name)) { SDL_Log("[Platform] couldn't unpack %s", name.c_str()); ok = false; }
+            else if (!name.empty()) ++unpacked;
             start = end;
         }
         if (ok) std::ofstream(stampPath) << stamp << "\n";
+        SDL_Log("[Platform] unpacked %d files for %s%s", unpacked, stamp.c_str(), ok ? "" : " (some failed, will retry)");
     }
     if (chdir(AppDir().c_str()) != 0) SDL_Log("[Platform] chdir %s failed", AppDir().c_str());
     Http::SetCaBundle(AppPath("res/cacert.pem"));
