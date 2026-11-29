@@ -86,13 +86,20 @@ bool CarouselMenuScreen::update() {
     Uint32 now = SDL_GetTicks();
     if (lastTick == 0) { lastTick = now; animSelectedIndex = (float)selectedIndex; }
     float dt = (now - lastTick) / 1000.0f;
-    if (dt > 0.05f) dt = 0.05f;
+    if (dt > 0.25f) dt = 0.25f;
     lastTick = now;
 
-    float target = (float)selectedIndex;
-    float force = (target - animSelectedIndex) * springK - animVelocity * damping;
-    animVelocity += force * dt;
-    animSelectedIndex += animVelocity * dt;
+    // Integrate the spring in small fixed steps: one big step (a slow frame)
+    // makes this stiff spring overshoot back and forth instead of settling.
+    const float target = (float)selectedIndex;
+    const float step = 1.0f / 240.0f;
+    while (dt > 0.0f) {
+        float h = dt < step ? dt : step;
+        float force = (target - animSelectedIndex) * springK - animVelocity * damping;
+        animVelocity += force * h;
+        animSelectedIndex += animVelocity * h;
+        dt -= h;
+    }
     if (std::fabs(target - animSelectedIndex) < 0.001f && std::fabs(animVelocity) < 0.001f) {
         animSelectedIndex = target;
         animVelocity = 0.0f;

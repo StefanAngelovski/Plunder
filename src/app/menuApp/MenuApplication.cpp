@@ -86,8 +86,7 @@ void MenuApplication::run() {
     Uint32 now = SDL_GetTicks();
     const Uint32 frameDelay = 16; // fixed ~60 FPS
     if (needsRedraw || now - lastFrame >= frameDelay) {
-            menuSystem->render();
-            SDL_RenderPresent(renderer);
+            menuSystem->render();   // draws and presents the frame
             lastFrame = now;
             needsRedraw = false;
         }
