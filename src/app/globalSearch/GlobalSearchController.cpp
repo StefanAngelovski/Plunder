@@ -1,4 +1,5 @@
 #include "include/GlobalSearchController.h"
+#include "../../utils/include/Touch.h"
 
 #include "../../catalog/include/LiveSearch.h"
 #include "../../utils/include/Theme.h"
@@ -253,6 +254,8 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
     bool typing = mode_ == Mode::Typing;
     FillRoundedRect(r, bar, 14, typing ? Lighten(t.backgroundDark, 0.07f) : WithAlpha(t.cardBackground, 220));
     if (typing) DrawFocusRing(r, bar, 14, t.accentPrimary, 2, 2);
+    // Tapping the bar types: brings the keyboard back (A while typing), or starts typing (Y).
+    Touch::AddButton(bar, typing ? BUTTON_A : BUTTON_Y);
     drawMagnifier(r, bar.x + 26, bar.y + bar.h / 2, typing ? t.accentPrimary : t.textSecondary);
 
     // Active filter pills on the right

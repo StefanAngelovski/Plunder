@@ -101,12 +101,38 @@ void CarouselMenuScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem)
     }
 }
 
+// Finger drags move the carousel with the finger; letting go lands on the
+// nearest card, further along for a fast flick.
+bool CarouselMenuScreen::dragX(int dxPixels) {
+    if (items.empty()) return false;
+    dragging = true;
+    animVelocity = 0.0f;
+    const float maxIndex = (float)items.size() - 1.0f;
+    animSelectedIndex = std::max(-0.4f, std::min(animSelectedIndex - (float)dxPixels / kCardStep, maxIndex + 0.4f));
+    return true;
+}
+
+void CarouselMenuScreen::dragXEnd(float vx) {
+    dragging = false;
+    if (items.empty()) return;
+    float velocity = -vx / kCardStep;                       // cards per second
+    velocity = std::max(-20.0f, std::min(velocity, 20.0f));
+    float projected = animSelectedIndex + velocity * 0.22f;  // where the flick would carry it
+    int target = (int)std::lround(projected);
+    target = std::max(0, std::min(target, (int)items.size() - 1));
+    if (target != selectedIndex && moveSound) Mix_PlayChannel(-1, moveSound, 0);
+    selectedIndex = target;
+    animVelocity = velocity * 0.5f;                         // keep some of the motion, the spring settles it
+    lastTick = SDL_GetTicks();
+}
+
 bool CarouselMenuScreen::update() {
     Uint32 now = SDL_GetTicks();
     if (lastTick == 0) { lastTick = now; animSelectedIndex = (float)selectedIndex; }
     float dt = (now - lastTick) / 1000.0f;
     if (dt > 0.25f) dt = 0.25f;
     lastTick = now;
+    if (dragging) return true;   // the finger positions it
 
     // Integrate the spring in small fixed steps: one big step (a slow frame)
     // makes this stiff spring overshoot back and forth instead of settling.
@@ -215,7 +241,7 @@ void CarouselMenuScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const int centerX = SCREEN_W / 2;
     const int centerY = 352;
     const int baseSize = 196, focusSize = 252;
-    const int step = focusSize + 52;
+    const int step = kCardStep;
 
     int n = (int)items.size();
     // Draw far items first so the focused card ends up on top.

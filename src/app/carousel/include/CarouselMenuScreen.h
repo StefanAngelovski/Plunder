@@ -32,6 +32,9 @@ struct CarouselItemDecor {
     std::vector<SDL_Color> swatches;    // theme preview: bg, card, accent, text
 };
 
+// Distance between card centres (UI pixels).
+constexpr int kCardStep = 252 + 52;
+
 class CarouselMenuScreen : public Screen {
 
 private:
@@ -40,6 +43,7 @@ private:
     // Animation state
     float animSelectedIndex = 0.0f; // interpolated position
     float animVelocity = 0.0f;      // for spring effect
+    bool dragging = false;          // a finger is moving the carousel
     Uint32 lastTick = 0;            // timing
     float springK = 280.0f;         // stiffness
     float damping = 36.0f;          // damping tuned to prevent excessive overshoot
@@ -80,6 +84,8 @@ public:
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
     void handleTap(int id, MenuSystem& menuSystem) override;
     bool update();
+    bool dragX(int dxPixels) override;
+    void dragXEnd(float vx) override;
 
     // Getter for items
     const std::vector<CarouselMenuItem>& getItems() const { return items; }

@@ -109,6 +109,13 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         }
     }
     if (handleTouch(e)) return;
+    // The gamepad's Back/Select button (the RP5's Back key) works as B.
+    if ((e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
+        SDL_Event b = e;
+        b.cbutton.button = BUTTON_B;
+        menuSystem->handleInput(b);
+        return;
+    }
     SDL_Event pad;
     // Keys drive the gamepad actions, except while text is typed with the system keyboard.
     if (!SDL_IsTextInputActive() && KeyToControllerEvent(e, pad)) { menuSystem->handleInput(pad); return; }
@@ -139,13 +146,29 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             if (e.button.button != SDL_BUTTON_LEFT) return true;
             touchDown_ = true;
             touchDragged_ = false;
-            touchStartX_ = e.button.x;
+            touchStartX_ = touchLastX_ = e.button.x;
             touchStartY_ = touchStepY_ = e.button.y;
-            touchStartTime_ = SDL_GetTicks();
+            touchStartTime_ = touchLastTime_ = SDL_GetTicks();
+            touchHorizontal_ = false;
+            touchVx_ = 0.0f;
             return true;
         case SDL_MOUSEMOTION:
             if (!touchDown_) return true;
             if (std::abs(e.motion.x - touchStartX_) > kTapSlop || std::abs(e.motion.y - touchStartY_) > kTapSlop) touchDragged_ = true;
+            {
+                // Finger speed (smoothed), for flicks.
+                Uint32 now = SDL_GetTicks();
+                float dt = std::max(1u, now - touchLastTime_) / 1000.0f;
+                touchVx_ = 0.6f * touchVx_ + 0.4f * ((e.motion.x - touchLastX_) / dt);
+                touchLastTime_ = now;
+            }
+            // Sideways drags move screens that follow the finger (carousels).
+            if (touchDragged_ && (touchHorizontal_ || std::abs(e.motion.x - touchStartX_) > std::abs(e.motion.y - touchStartY_))) {
+                auto screen = menuSystem->getCurrentScreen();
+                if (screen && screen->dragX(e.motion.x - touchLastX_)) touchHorizontal_ = true;
+            }
+            touchLastX_ = e.motion.x;
+            if (touchHorizontal_) return true;
             // Vertical drags scroll as the finger moves (only when mostly vertical):
             // screens that scroll by pixels follow the finger, others get D-pad steps.
             if (touchDragged_ && std::abs(e.motion.y - touchStartY_) > std::abs(e.motion.x - touchStartX_)) {
@@ -162,6 +185,13 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             if (e.button.button != SDL_BUTTON_LEFT || !touchDown_) return true;
             touchDown_ = false;
             const int dx = e.button.x - touchStartX_, dy = e.button.y - touchStartY_;
+            if (touchHorizontal_) {
+                // Finger lifted long after it stopped moving: no flick.
+                if (SDL_GetTicks() - touchLastTime_ > 80) touchVx_ = 0.0f;
+                if (auto screen = menuSystem->getCurrentScreen()) screen->dragXEnd(touchVx_);
+                touchHorizontal_ = false;
+                return true;
+            }
             if (!touchDragged_ && SDL_GetTicks() - touchStartTime_ < 800) {
                 Touch::Hit hit = Touch::HitTest(e.button.x, e.button.y);
                 if (hit.kind == Touch::Hit::Button) pressButton(hit.value);

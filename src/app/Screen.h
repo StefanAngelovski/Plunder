@@ -14,6 +14,11 @@ public:
     // A finger dragged the content by `dyPixels` (UI pixels, + = down). False if
     // the screen doesn't scroll by pixels (the drag then becomes D-pad presses).
     virtual bool scrollBy(int dyPixels) { (void)dyPixels; return false; }
+    // Horizontal finger drag (UI pixels, + = finger moved right). False if the
+    // screen doesn't follow drags sideways (a flick then becomes D-pad presses).
+    virtual bool dragX(int dxPixels) { (void)dxPixels; return false; }
+    // The finger lifted after dragX; `vx` = its speed in UI pixels per second.
+    virtual void dragXEnd(float vx) { (void)vx; }
     // Called every frame before render (continuous input such as the analog stick).
     virtual void tick() {}
 };

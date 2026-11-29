@@ -69,7 +69,10 @@ private:
     void pressButton(int button);
     bool touchDown_ = false;
     bool touchDragged_ = false;
-    int touchStartX_ = 0, touchStartY_ = 0, touchStepY_ = 0;
+    int touchStartX_ = 0, touchStartY_ = 0, touchStepY_ = 0, touchLastX_ = 0;
+    bool touchHorizontal_ = false;   // the current drag moves a screen sideways (dragX)
+    float touchVx_ = 0.0f;           // finger speed, UI px/s
+    Uint32 touchLastTime_ = 0;
     Uint32 touchStartTime_ = 0;
     void handleConsolesLoaded(std::vector<ListItem>* consolesPtr);
     void handleGamesLoaded(GameListData* gameData);
