@@ -3,18 +3,19 @@
 **A romsite scraper and frontend for the Trimui Smart Pro handheld.**  
 
 Plunder makes it easy to browse, search, and download games directly from your device.  
-It works on both the **stock Trimui OS** and **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)**.  
+It works on the **stock Trimui OS**, **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)** and **[Knulli](https://knulli.org)**.  
 
 ---
 
 ## 🚀 Installation  
 
-1. Download the latest release from [Releases](https://github.com/StefanAngelovski/Plunder/releases).  
-2. Unzip the archive.  
-3. Place the **Plunder** folder into: /SDCARD/Apps/ 
+Download the latest release from [Releases](https://github.com/StefanAngelovski/Plunder/releases).
 
+**Stock OS / CrossMix:** unzip **Plunder.zip** and place the **Plunder** folder into `/SDCARD/Apps/`, then launch it from the app menu.
 
-4. Launch it from your Trimui Smart Pro app menu.  
+**Knulli:** unzip **Plunder_Knulli.zip** and place **Plunder.sh** and the **Plunder** folder into `/userdata/roms/ports/` (`roms/ports` on the SD card), then launch it from **Ports**. Games go into Knulli's own ROM folders (`roms/gba`, `roms/snes`, ...).
+
+To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image.
 
 ---
 
@@ -38,7 +39,7 @@ It works on both the **stock Trimui OS** and **[CrossMix OS](https://github.com/
 
 ## ✨ Features  
 
-- Works with **stock OS** and **CrossMix OS**  
+- Works with **stock OS**, **CrossMix OS** and **Knulli**  
 - Modular scraper design → easily expandable to more romsites  
 - Regex-powered scraping (with planned improvements for readability)  
 - Filtering system for faster game discovery  
@@ -54,7 +55,8 @@ It works on both the **stock Trimui OS** and **[CrossMix OS](https://github.com/
 - [ ] Improve modularity of scrapers & reduce repeated logic  
 - [ ] Replace regex-based parsing with a cleaner library  
 - [x] Fix missing images due to `SDL2_image` lacking WebP support in CrossMix
-- [ ] Support for Knulli (as well as other devices)
+- [x] Support for Knulli
+- [ ] Android
 - [ ] Global searching (search through all sources at the same time)
 - [ ] Downloading multiple games at the same time asynchronously (with a download manager)
 - [ ] Pausing downloads

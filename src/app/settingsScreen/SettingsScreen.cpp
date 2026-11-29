@@ -3,8 +3,9 @@
 #include "../../utils/include/Theme.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
 
-#define CONFIG_PATH "/mnt/SDCARD/Apps/Plunder/config.json"
-#define CACHE_PATH "/mnt/SDCARD/Apps/Plunder/cache/"
+#include "../../platform/Platform.h"
+#define CONFIG_PATH (Platform::AppPath("config.json").c_str())  // valid until the end of the statement
+#define CACHE_PATH (Platform::AppPath("cache/").c_str())
 
 SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes, std::function<void()> onArchiveAccount)
     : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes), onArchiveCallback(onArchiveAccount) {

@@ -4,7 +4,8 @@
 #include <sys/stat.h>
 #include <iostream>
 
-#define CONFIG_PATH "/mnt/SDCARD/Apps/Plunder/config.json"
+#include "../../platform/Platform.h"
+#define CONFIG_PATH (Platform::AppPath("config.json").c_str())  // valid until the end of the statement
 
 ThemesScreen::ThemesScreen(std::function<void()> onBack)
     : CarouselMenuScreen("Themes"), onBackCallback(onBack) {

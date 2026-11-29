@@ -1,6 +1,7 @@
 #include "include/DownloadManager.h"
 #include "../../utils/include/Process.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
+#include "../../platform/Platform.h"
 
 DownloadManager::DownloadManager() {
     // Initialize state
@@ -129,16 +130,8 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
         
         // Attempt relocate using persisted mappedFolder (if any)
         if (!details.mappedFolder.empty()) {
-            std::vector<std::string> roots = {"/mnt/SDCARD/Roms","/mnt/SDCARD/ROMS","Roms","ROMS","../Roms","../ROMS"};
-            std::string baseDir;
-            struct stat stDir{};
-            for (auto &r : roots) {
-                std::string candidate = r + "/" + details.mappedFolder;
-                if (stat(candidate.c_str(), &stDir) == 0 && S_ISDIR(stDir.st_mode)) { 
-                    baseDir = candidate; 
-                    break; 
-                }
-            }
+            // ROM folder on this OS ("GBA" -> /mnt/SDCARD/Roms/GBA, /userdata/roms/gba on Knulli)
+            std::string baseDir = Platform::RomDir(details.mappedFolder);
             
             if (!baseDir.empty()) {
                 std::string finalFileName = outPath.substr(outPath.find_last_of('/')+1);
@@ -161,7 +154,7 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                     mkdir(tmpDir.c_str(), 0755);
                     
                     // Use bundled 7z binary (supports ZIP, RAR, 7z, and more)
-                    std::string bundled7z = "/mnt/SDCARD/Apps/Plunder/bin/7z";
+                    std::string bundled7z = Platform::AppPath("bin/7z");
                     int ret = -1;
                     
                     // Show extraction message in UI
@@ -243,6 +236,9 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
     } else {
         downloadProgressText = "Download failed.";
     }
+    // A game landed in a ROM folder: let the OS's game list know.
+    if (downloadProgressText.rfind("Saved to ", 0) == 0 || downloadProgressText.rfind("Extracted to ", 0) == 0)
+        Platform::RomsChanged();
     
     downloadInProgress = false;
 }

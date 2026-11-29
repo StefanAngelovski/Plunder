@@ -2,10 +2,14 @@
 #
 # Every push to master runs a quick check: if a release for PLUNDER_VERSION
 # already exists, nothing happens. If the version is new, the app is built with
-# the Trimui toolchain (same Dockerfile as local builds), zipped as
-# Plunder.zip (a Plunder/ folder, ready for SDCARD/Apps/) and published as
-# vX.Y.Z with notes from the matching "## vX.Y.Z" section of CHANGELOG.md.
-# The in-app updater and Patch Notes screen read these releases.
+# the Trimui toolchain (same Dockerfile as local builds) once per OS and
+# published as vX.Y.Z with notes from the matching "## vX.Y.Z" section of
+# CHANGELOG.md:
+#   Plunder.zip         Trimui stock OS / CrossMix: a Plunder/ folder for SDCARD/Apps/
+#   Plunder_Knulli.zip  Knulli: Plunder.sh + Plunder/ for /userdata/roms/ports/
+# The in-app updater picks its own OS's zip (Platform::ReleaseAsset). Updaters
+# from before v2.7.0 take the first .zip in the release, so Plunder.zip must
+# stay the first asset: it is uploaded on its own before the others.
 name: Release
 
 on:
@@ -54,16 +58,22 @@ jobs:
         if: steps.version.outputs.exists == 'false'
         run: docker build -t plunder-build .
 
-      - name: Build Plunder
+      - name: Build Plunder (Trimui / CrossMix)
         if: steps.version.outputs.exists == 'false'
         run: docker run --rm -v "$PWD":/app -w /app plunder-build make
 
-      - name: Package Plunder.zip
+      - name: Build Plunder (Knulli)
+        if: steps.version.outputs.exists == 'false'
+        run: docker run --rm -v "$PWD":/app -w /app plunder-build make PLATFORM=knulli
+
+      - name: Package zips
         if: steps.version.outputs.exists == 'false'
         run: |
           test -x build/Plunder/Plunder
-          cd build && zip -r -q ../Plunder.zip Plunder
-          cd .. && unzip -l Plunder.zip | tail -1
+          test -x build/knulli/Plunder/Plunder && test -x build/knulli/Plunder.sh
+          (cd build && zip -r -q ../Plunder.zip Plunder)
+          (cd build/knulli && zip -r -q ../../Plunder_Knulli.zip Plunder.sh Plunder)
+          for z in Plunder.zip Plunder_Knulli.zip; do echo "$z: $(unzip -l "$z" | tail -1)"; done
 
       - name: Publish release
         if: steps.version.outputs.exists == 'false'
@@ -73,3 +83,9 @@ jobs:
             --title "Plunder $tag" \
             --notes-file release-notes.md \
             --target "$GITHUB_SHA"
+          gh release upload "$tag" Plunder_Knulli.zip
+          first=$(gh api "repos/${{ github.repository }}/releases/tags/$tag" --jq '[.assets[].name | select(endswith(".zip"))][0]')
+          if [ "$first" != "Plunder.zip" ]; then
+            echo "::error::First .zip asset is $first; updaters before v2.7.0 would install it"
+            exit 1
+          fi

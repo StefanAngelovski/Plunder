@@ -1,4 +1,5 @@
 #include "include/UpdateChecker.h"
+#include "../platform/Platform.h"
 #include "include/HttpUtils.h"
 #include "include/Process.h"
 #include "../Version.h"
@@ -57,7 +58,7 @@ static long extractJsonNumber(const std::string& json, const std::string& key) {
     return numStr.empty() ? 0 : std::stol(numStr);
 }
 
-// Find the first .zip asset in the assets array
+// Find this OS's build (Platform::ReleaseAsset(), e.g. "Plunder_Knulli.zip") in the assets array.
 static bool findZipAsset(const std::string& json, std::string& outUrl, std::string& outName, long& outSize) {
     size_t assetsPos = json.find("\"assets\"");
     if (assetsPos == std::string::npos) return false;
@@ -90,8 +91,7 @@ static bool findZipAsset(const std::string& json, std::string& outUrl, std::stri
                 std::string assetObj = json.substr(objStart, i - objStart + 1);
                 std::string name = extractJsonString(assetObj, "name");
                 
-                // Look for .zip file
-                if (name.length() > 4 && name.substr(name.length() - 4) == ".zip") {
+                if (name == Platform::ReleaseAsset()) {
                     outUrl = extractJsonString(assetObj, "browser_download_url");
                     outName = name;
                     outSize = extractJsonNumber(assetObj, "size");
@@ -106,15 +106,15 @@ static bool findZipAsset(const std::string& json, std::string& outUrl, std::stri
 }
 
 std::string UpdateChecker::getUpdateStagingDir() {
-    return "/mnt/SDCARD/Apps/Plunder/.update_staging";
+    return Platform::AppPath(".update_staging");
 }
 
 std::string UpdateChecker::getUpdateMarkerPath() {
-    return "/mnt/SDCARD/Apps/Plunder/.update_pending";
+    return Platform::AppPath(".update_pending");
 }
 
 std::string UpdateChecker::getAppInstallDir() {
-    return "/mnt/SDCARD/Apps/Plunder";
+    return Platform::AppDir();
 }
 
 int UpdateChecker::compareVersions(const std::string& v1, const std::string& v2) {
@@ -244,7 +244,7 @@ UpdateInfo UpdateChecker::checkForUpdates() {
         
         // Find downloadable asset
         if (!findZipAsset(releaseJson, info.downloadUrl, info.assetName, info.assetSize)) {
-            info.errorMessage = "No downloadable .zip asset found";
+            info.errorMessage = std::string("This release has no ") + Platform::Name() + " build yet.";
             info.updateAvailable = false;
             return info;
         }

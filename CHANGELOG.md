@@ -12,6 +12,12 @@ change the version don't release anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## v2.7.0
+
+### Improvements in this update
+- Plunder now runs on Knulli. Download Plunder_Knulli.zip, put Plunder.sh and the Plunder folder in roms/ports, and start it from Ports. Games are saved straight into Knulli's ROM folders (roms/gba, roms/snes, roms/megadrive...), and new games show up in EmulationStation as soon as you leave Plunder.
+- Each OS now updates itself with its own build from Settings > Check for Updates.
+
 ## v2.6.0
 
 ### Improvements in this update

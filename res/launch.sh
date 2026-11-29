@@ -41,6 +41,10 @@ apply_update() {
         # Check if extracted to Plunder subfolder or directly
         if [ -d "$TEMP_EXTRACT/Plunder" ]; then
             cp -rf "$TEMP_EXTRACT/Plunder/"* ./ 2>/dev/null || true
+            # Knulli build: the Ports entry sits next to the app folder
+            if [ -f "$TEMP_EXTRACT/Plunder.sh" ] && [ -f ../Plunder.sh ]; then
+                cp -f "$TEMP_EXTRACT/Plunder.sh" ../Plunder.sh 2>/dev/null && chmod +x ../Plunder.sh 2>/dev/null || true
+            fi
         else
             cp -rf "$TEMP_EXTRACT/"* ./ 2>/dev/null || true
         fi
