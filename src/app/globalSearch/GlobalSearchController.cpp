@@ -155,11 +155,10 @@ void GlobalSearchController::openPulldown() {
 }
 
 bool GlobalSearchController::handleInput(const SDL_Event& e) {
-    if (e.type != SDL_CONTROLLERBUTTONDOWN) return mode_ != Mode::Browsing;  // swallow other events while overlays are up
-    const Uint8 b = e.cbutton.button;
-
     if (mode_ == Mode::Typing) {
-        if (b == BUTTON_Y) { mode_ = Mode::Filters; focus_ = 0; pulldown_ = false; return true; }
+        // Every event goes to the keyboard: on Android, typed text arrives as
+        // text-input / key events, not gamepad buttons.
+        if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == BUTTON_Y) { mode_ = Mode::Filters; focus_ = 0; pulldown_ = false; return true; }
         std::string before = text_;
         bool open = true;
         keyboard_.handleInput(e, text_, open);
@@ -167,6 +166,8 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
         if (!open) { mode_ = Mode::Browsing; keyboardOpen_ = false; }
         return true;
     }
+    if (e.type != SDL_CONTROLLERBUTTONDOWN) return mode_ != Mode::Browsing;  // swallow other events while overlays are up
+    const Uint8 b = e.cbutton.button;
 
     if (mode_ == Mode::Filters) {
         if (pulldown_) {

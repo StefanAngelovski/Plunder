@@ -77,10 +77,25 @@ void popUtf8(std::string& text) {
 }
 
 bool g_panelDrawn = false;   // a system-keyboard panel was drawn this frame
+bool g_started = false;      // we started text input and haven't stopped it
 
 void closeSystemKeyboard(bool& show) {
     show = false;
+    g_started = false;
     if (SDL_IsTextInputActive()) SDL_StopTextInput();
+}
+
+// Android's Back key while its keyboard is up hides the keyboard and stops
+// text input without an event for the app: treat that as "done" (B), so the
+// next Back leaves the screen as usual.
+void sendDone() {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = BUTTON_B;
+    ev.cbutton.state = SDL_PRESSED;
+    ev.cbutton.timestamp = SDL_GetTicks();
+    SDL_PushEvent(&ev);
 }
 }  // namespace
 
@@ -89,7 +104,10 @@ void closeSystemKeyboard(bool& show) {
 void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, int y, int w) {
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    if (!SDL_IsTextInputActive()) SDL_StartTextInput();
+    if (!SDL_IsTextInputActive()) {
+        if (g_started) { g_started = false; sendDone(); }   // dismissed by the system (Back)
+        else { SDL_StartTextInput(); g_started = true; }
+    }
     g_panelDrawn = true;
     SDL_Rect panel{x - 16, y - 16, w + 32, 96};
     FillRoundedRect(renderer, panel, 18, Darken(t.cardBackground, 0.25f));
@@ -105,6 +123,7 @@ void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, 
 
 void OnscreenKeyboard::EndFrame() {
     if (!g_panelDrawn && SDL_IsTextInputActive()) SDL_StopTextInput();
+    if (!g_panelDrawn) g_started = false;
     g_panelDrawn = false;
 }
 
@@ -174,7 +193,7 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
                 }
             case SDL_CONTROLLERBUTTONDOWN:
                 if (e.cbutton.button == BUTTON_B) closeSystemKeyboard(showOnscreenKeyboard);
-                else if (e.cbutton.button == BUTTON_A) { SDL_StopTextInput(); SDL_StartTextInput(); }   // show it again
+                else if (e.cbutton.button == BUTTON_A) { SDL_StopTextInput(); SDL_StartTextInput(); g_started = true; }   // show it again
                 else if (e.cbutton.button == BUTTON_X) popUtf8(text);
                 return true;
             default:
