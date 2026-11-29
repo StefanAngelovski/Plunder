@@ -12,7 +12,7 @@ change the version don't release anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v2.6.0
 
 ### Improvements in this update
 - New ROM site: Internet Archive. Browse console games from archive.org (Game Boy, SNES, Mega Drive, PlayStation, Atari and more), sort by most downloaded, title or newest, and download straight into the right ROM folder.
