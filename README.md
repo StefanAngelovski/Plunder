@@ -3,7 +3,7 @@
 **A romsite scraper and frontend meant originally for the Trimui Smart Pro, now available to all handhelds running Knulli as well!**  
 
 Plunder makes it easy to browse, search, and download games directly from your device.  
-It works on the **stock Trimui OS**, **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)** and **[Knulli](https://knulli.org)**.  
+It works on the **stock Trimui OS**, **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)**, **[Knulli](https://knulli.org)** and **Android** (e.g. Retroid Pocket).  
 
 ---
 
@@ -15,7 +15,9 @@ Download the latest release from [Releases](https://github.com/StefanAngelovski/
 
 **Knulli:** unzip **Plunder_Knulli.zip** and place **Plunder.sh** and the **Plunder** folder into `/userdata/roms/ports/` (`roms/ports` on the SD card), then launch it from **Ports**. Games go into Knulli's own ROM folders (`roms/gba`, `roms/snes`, ...).
 
-To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image.
+**Android:** install **Plunder.apk** on the device, then allow **All files access** when Plunder asks. Games go to `/storage/emulated/0/ROMs/<console>` (ES-DE folder names); pick other folders per console under **Settings → ROM Folders**. Works with the built-in controls and touch.
+
+To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`).
 
 ---
 
@@ -56,7 +58,7 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 - [ ] Replace regex-based parsing with a cleaner library  
 - [x] Fix missing images due to `SDL2_image` lacking WebP support in CrossMix
 - [x] Support for Knulli
-- [ ] Android
+- [x] Android
 - [ ] Global searching (search through all sources at the same time)
 - [ ] Downloading multiple games at the same time asynchronously (with a download manager)
 - [ ] Pausing downloads

@@ -7,6 +7,10 @@
 # CHANGELOG.md:
 #   Plunder.zip         Trimui stock OS / CrossMix: a Plunder/ folder for SDCARD/Apps/
 #   Plunder_Knulli.zip  Knulli: Plunder.sh + Plunder/ for /userdata/roms/ports/
+#   Plunder.apk         Android (arm64), signed with the release key from the
+#                       PLUNDER_KEYSTORE_BASE64 / PLUNDER_KEYSTORE_PASSWORD secrets.
+#                       Every release must use the same key, or installed apps
+#                       can't update.
 # The in-app updater picks its own OS's zip (Platform::ReleaseAsset). Updaters
 # from before v2.7.0 take the first .zip in the release, so Plunder.zip must
 # stay the first asset: it is uploaded on its own before the others.
@@ -75,6 +79,35 @@ jobs:
           (cd build/knulli && zip -r -q ../../Plunder_Knulli.zip Plunder.sh Plunder)
           for z in Plunder.zip Plunder_Knulli.zip; do echo "$z: $(unzip -l "$z" | tail -1)"; done
 
+      - name: Free disk space for the Android SDK
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h / | tail -1
+
+      - name: Build Android toolchain image
+        if: steps.version.outputs.exists == 'false'
+        run: docker build -t plunder-android -f android/Dockerfile .
+
+      - name: Build Plunder.apk (signed)
+        if: steps.version.outputs.exists == 'false'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PLUNDER_KEYSTORE_BASE64 }}
+          PLUNDER_KEYSTORE_PASSWORD: ${{ secrets.PLUNDER_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$PLUNDER_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Release signing secrets are missing; refusing to publish a debug-signed APK"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/plunder.jks"
+          docker run --rm -v "$PWD":/app -v "$RUNNER_TEMP/signing":/signing:ro \
+            -e PLUNDER_KEYSTORE=/signing/plunder.jks -e PLUNDER_KEYSTORE_PASSWORD \
+            plunder-android android/build.sh
+          rm -rf "$RUNNER_TEMP/signing"
+          cp build/android/Plunder.apk Plunder.apk
+          ls -la Plunder.apk
+
       - name: Publish release
         if: steps.version.outputs.exists == 'false'
         run: |
@@ -84,6 +117,7 @@ jobs:
             --notes-file release-notes.md \
             --target "$GITHUB_SHA"
           gh release upload "$tag" Plunder_Knulli.zip
+          gh release upload "$tag" Plunder.apk
           first=$(gh api "repos/${{ github.repository }}/releases/tags/$tag" --jq '[.assets[].name | select(endswith(".zip"))][0]')
           if [ "$first" != "Plunder.zip" ]; then
             echo "::error::First .zip asset is $first; updaters before v2.7.0 would install it"

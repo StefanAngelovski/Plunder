@@ -7,18 +7,20 @@ and is what the in-app **Patch Notes** screen shows.
 **How to release:** add notes under `## Unreleased` as you work. When you're
 ready, rename that heading to `## vX.Y.Z`, set the same version in
 `src/Version.h` (`PLUNDER_VERSION`), and push to `master`. The release
-workflow builds `Plunder.zip` and publishes the release. Pushes that don't
-change the version don't release anything.
+workflow builds `Plunder.zip`, `Plunder_Knulli.zip` and `Plunder.apk` and
+publishes the release. Pushes that don't change the version don't release
+anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v2.8.0
 
 ### Improvements in this update
+- Plunder for Android: download Plunder.apk and install it on Android handhelds such as the Retroid Pocket. It works with the built-in controls and with touch (tap, swipe and drag), types with the Android keyboard, and saves games to /storage/emulated/0/ROMs/<console> (ES-DE folder names) or any folder you pick per console. Updates install from Settings > Check for Updates.
 - Downloads, pages and covers are fetched by Plunder itself instead of the system's curl/wget, with up-to-date HTTPS (TLS 1.3) on every OS. Downloads that stall for a minute stop instead of hanging, and canceling is instant.
 - Internet Archive game lists open instantly from the catalog (most downloaded first) when you're not logged in. Lists that still come from the site load the next page in the background before you reach the bottom.
 - Smooth scrolling: the analog stick now scrolls game lists and descriptions smoothly (faster the further you push it) instead of jumping two rows at a time, and moving with the D-pad keeps the selected game centred on screen.
-- ROM Folders (Settings): see where each console's games are saved and type in your own folder for any console. Y switches it back to the usual folder.
+- ROM Folders (Settings): see where each console's games are saved and choose your own folder for any console (on Android with the system folder picker). Y switches it back to the usual folder.
 - Zip, 7z and RAR files are unpacked by Plunder itself (no bundled 7z program any more), and an archive that fails to unpack no longer leaves a hidden temp folder in your ROM folder.
 - A download that drops out is retried twice, after a short pause, instead of failing at once.
 
