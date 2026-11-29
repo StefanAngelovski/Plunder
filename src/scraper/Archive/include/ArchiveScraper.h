@@ -43,7 +43,9 @@ public:
     std::vector<ListItem> search(const std::string& query) override;
     bool opensList(const std::string& url) const override;
     bool listsCollections(const std::string& consoleUrl) const override;
-    bool browseFromCatalog() const override { return false; }
+    // Logged out: console lists come from the nightly catalog (free games, most
+    // downloaded first). Logged in: live, so login-only games are listed too.
+    bool browseFromCatalog() const override;
 
     // Every game of a console in one go (IA's scrape API has no 10,000-result limit).
     std::vector<ListItem> fetchAllGames(const std::string& consoleUrl) override;

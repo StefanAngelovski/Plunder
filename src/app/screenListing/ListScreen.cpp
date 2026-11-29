@@ -312,6 +312,14 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const int scrollBase = (int)std::floor(scrollPos);
     const float scrollFrac = scrollPos - scrollBase;
 
+    // Live lists (paged by the site): fetch the next page while two screens of
+    // rows are still left below, so scrolling doesn't wait for it.
+    if (!loadingMore && onPageChange && pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages &&
+        (float)totalRows - (scrollPos + visibleRowsF) < 2.0f * visibleRowsF) {
+        loadingMore = true;
+        onPageChange(pagination.currentPage + 1);
+    }
+
     // Queue cover downloads for visible + next rows (never load synchronously here).
     for (int row = 0; row < visibleRows + 2; ++row) {
         for (int col = 0; col < gridColumns; ++col) {

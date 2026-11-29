@@ -705,22 +705,40 @@ bool ArchiveScraper::listsCollections(const std::string& consoleUrl) const {
     return Url::QueryParam(consoleUrl, "query") == kPacksQuery;
 }
 
+bool ArchiveScraper::browseFromCatalog() const { return !ArchiveAccount::IsLoggedIn(); }
+
 std::vector<ListItem> ArchiveScraper::fetchAllGames(const std::string& consoleUrl) {
     std::string query = Url::QueryParam(consoleUrl, "query");
     if (query.empty() || query == kPacksQuery) return {};
-    std::vector<ListItem> all;
+    // Games with their download counts, so the catalog lists the most downloaded
+    // first, like the app's default "Most downloaded" sort.
+    std::vector<std::pair<long long, ListItem>> all;
     std::string cursor;
     for (int round = 0; round < 50; ++round) {
-        std::string url = kBase + "/services/search/v1/scrape?fields=identifier,title,emulator&count=10000&q=" +
+        std::string url = kBase + "/services/search/v1/scrape?fields=identifier,title,emulator,downloads&count=10000&q=" +
                           Url::EncodeQuery(fullQuery(query, "", false)) + (cursor.empty() ? "" : "&cursor=" + Url::EncodeQuery(cursor));
         std::string json = fetch(url);
         auto page = parseSearch(json, false).first;
-        if (page.empty()) return round == 0 ? std::vector<ListItem>{} : all;
-        all.insert(all.end(), page.begin(), page.end());
+        if (page.empty()) break;
+        std::vector<long long> downloads;
         json_object* root = json_tokener_parse(json.c_str());
+        json_object* items = nullptr;
+        if (root && json_object_object_get_ex(root, "items", &items) && json_object_is_type(items, json_type_array)) {
+            for (size_t i = 0; i < json_object_array_length(items); ++i) {
+                json_object* d = nullptr;
+                json_object* item = json_object_array_get_idx(items, i);
+                downloads.push_back(json_object_object_get_ex(item, "downloads", &d) ? json_object_get_int64(d) : 0);
+            }
+        }
+        for (size_t i = 0; i < page.size(); ++i)
+            all.push_back({downloads.size() == page.size() ? downloads[i] : 0, page[i]});
         cursor = jsonText(root, "cursor");
         if (root) json_object_put(root);
         if (cursor.empty()) break;
     }
-    return all;
+    std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<ListItem> games;
+    games.reserve(all.size());
+    for (auto& entry : all) games.push_back(std::move(entry.second));
+    return games;
 }
