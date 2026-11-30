@@ -412,6 +412,11 @@ bool TakePickedFolder(std::string& key, std::string& path, bool& canceled) {
     return true;
 }
 
+void Quit() {
+    std::fflush(nullptr);
+    std::_Exit(0);   // no static destructors: background threads may still be running
+}
+
 void InstallUpdate(const std::string& path) {
     if (!callActivity("installApk", "(Ljava/lang/String;)Z", path)) SDL_Log("[Platform] installApk failed for %s", path.c_str());
 }
@@ -419,6 +424,8 @@ void InstallUpdate(const std::string& path) {
 #else
 
 void Init() {}
+
+void Quit() {}
 
 bool CanPickFolder() { return false; }
 void PickFolder(const std::string&) {}

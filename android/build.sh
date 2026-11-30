@@ -12,8 +12,10 @@ deps=${PLUNDER_DEPS:-/deps}
 
 # --- Files the app reads at runtime, unpacked on the device by Platform::Init ---
 assets="$app/build/plunder-assets"
-rm -rf "$assets"
-mkdir -p "$assets/res"
+rm -rf "$assets" "$app/build/plunder-res"
+mkdir -p "$assets/res" "$app/build/plunder-res/raw"
+# Intro video, played by PlunderActivity at start (res/raw/intro).
+cp "$root/src/videos/Intro.mp4" "$app/build/plunder-res/raw/intro.mp4"
 cp "$root/res/blacklist.txt" "$root/res/InterVariable.ttf" "$assets/res/"
 cp "$deps/cacert.pem" "$assets/res/cacert.pem"
 cp -r "$root/src/images" "$root/src/sounds" "$assets/"

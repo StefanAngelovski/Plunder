@@ -16,6 +16,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 ## Unreleased
 
 ### Improvements in this update
+- Android: the intro video plays at start (tap or any button skips it; Settings > Disable Intro turns it off), and choosing Exit closes Plunder completely, so the next start no longer shows oversized text and missing borders.
 - Fills screens of any shape: wide phones (like the Galaxy S25), 4:3 and square handhelds now use the whole screen instead of showing bars at the sides. Game lists show more or fewer columns to match, and dialogs and the keyboard fit narrow screens.
 
 ## v2.8.0

@@ -10,8 +10,11 @@
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
     Platform::Init();
-    MenuApplication app;
-    if (!app.initialize()) return 1;
-    app.run();
+    {
+        MenuApplication app;   // torn down (windows, fonts, audio) at the end of this block
+        if (!app.initialize()) return 1;
+        app.run();
+    }
+    Platform::Quit();
     return 0;
 }

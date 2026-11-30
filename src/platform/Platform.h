@@ -68,6 +68,10 @@ const char* ReleaseAsset();
 // Called after a ROM was added, so the OS's game list picks it up.
 void RomsChanged();
 
+// Called when main() is done. Android: ends the process, which Android would
+// otherwise keep and reuse (with this run's caches) for the next start.
+void Quit();
+
 // Installs a downloaded update (the release asset at `path`). Linux: quits, and
 // launch.sh applies the zip on the next start. Android: opens the system's
 // install dialog for the APK.
