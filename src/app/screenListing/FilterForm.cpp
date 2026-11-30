@@ -7,7 +7,9 @@
 using namespace UiUtils;
 
 namespace {
-constexpr int kWidth = 800, kRowStep = 58, kFieldH = 48, kRowsTop = 84;
+// Dialog width: 800, less on narrow screens.
+int dialogWidth() { return UiUtils::PanelWidth(800); }
+constexpr int kRowStep = 58, kFieldH = 48, kRowsTop = 84;
 
 void drawChevron(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
     for (int i = 0; i < 5; ++i) FillRoundedRect(r, SDL_Rect{cx - 5 + i, cy - 2 + i, 11 - 2 * i, 2}, 0, c);
@@ -58,13 +60,13 @@ void FilterForm::render(SDL_Renderer* r) {
     // Height fits the rows; with the keyboard open, enough room for it.
     int height = kRowsTop + rowCount() * kRowStep + 10 + 50 + 32;
     if (keyboardOpen_) height = std::max(height, 440);
-    const int x = (SCREEN_W - kWidth) / 2, y = (SCREEN_H - height) / 2;
-    DrawPanel(r, SDL_Rect{x, y, kWidth, height}, 24);
+    const int x = (SCREEN_W - dialogWidth()) / 2, y = (SCREEN_H - height) / 2;
+    DrawPanel(r, SDL_Rect{x, y, dialogWidth(), height}, 24);
     DrawText(r, GetFont(24, true), fields_.empty() ? "Search" : "Search & filter", x + 32, y + 26, t.textPrimary);
 
     TTF_Font* labelFont = GetFont(17);
     TTF_Font* valueFont = GetFont(18);
-    const int fieldX = x + 170, fieldW = kWidth - 170 - 32, rowsTop = y + kRowsTop;
+    const int fieldX = x + 170, fieldW = dialogWidth() - 170 - 32, rowsTop = y + kRowsTop;
     for (int i = 0; i < rowCount(); ++i) {
         SDL_Rect field{fieldX, rowsTop + i * kRowStep, fieldW, kFieldH};
         bool focused = (i == focus_ && !pulldown_ && !keyboardOpen_);
@@ -86,7 +88,7 @@ void FilterForm::render(SDL_Renderer* r) {
         }
     }
 
-    SDL_Rect apply{x + kWidth - 32 - 200, rowsTop + rowCount() * kRowStep + 10, 200, 50};
+    SDL_Rect apply{x + dialogWidth() - 32 - 200, rowsTop + rowCount() * kRowStep + 10, 200, 50};
     if (!keyboardOpen_) {
         bool focused = focus_ == applyIndex() && !pulldown_;
         FillRoundedRect(r, apply, 14, focused ? t.accentPrimary : WithAlpha(t.accentPrimary, 50));
@@ -114,7 +116,7 @@ void FilterForm::render(SDL_Renderer* r) {
         }
         DrawHints(r, {{"DPAD", "Choose"}, {"A", "Select"}, {"B", "Cancel"}});
     } else if (keyboardOpen_) {
-        keyboard_.render(r, GetFont(20), x + 44, y + 150, kWidth - 88, height - 160);
+        keyboard_.render(r, GetFont(20), x + 44, y + 150, dialogWidth() - 88, height - 160);
         DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
     } else {
         DrawHints(r, {{"DPAD", "Move"}, {"A", "Edit"}, {"B", "Close"}});

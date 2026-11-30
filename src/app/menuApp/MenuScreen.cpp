@@ -21,7 +21,7 @@ void MenuScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
 
     SDL_SetRenderDrawColor(renderer, 40, 40, 60, 120);
-    int centerX = 1280 / 2;
+    int centerX = UiUtils::SCREEN_W / 2;
     float lineHeight = 40.0f;
     float listHeight = items.size() * lineHeight;
     float baseY = 720 / 2 - listHeight / 2.0f;

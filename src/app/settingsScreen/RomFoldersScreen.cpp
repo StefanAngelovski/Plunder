@@ -200,7 +200,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (editing_) {
         // Editor: the path field over a dimmed list, keyboard below it.
         FillRoundedRect(r, SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 0, SDL_Color{0, 0, 0, 150});
-        const int pw = 900, ph = 470;
+        const int pw = PanelWidth(900), ph = 470;
         const int px = (SCREEN_W - pw) / 2, py = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - ph) / 2;
         DrawPanel(r, SDL_Rect{px, py, pw, ph}, 24);
         DrawText(r, GetFont(22, true), consoles[focus_].name + " folder", px + 32, py + 24, t.textPrimary);

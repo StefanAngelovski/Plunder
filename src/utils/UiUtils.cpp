@@ -12,6 +12,13 @@
 
 namespace UiUtils {
 
+int SCREEN_W = 1280;
+namespace { int g_hintsLeft = 1280; }   // left edge of the footer hints (last drawn)
+
+void SetScreenWidth(int width) { SCREEN_W = width; g_hintsLeft = width; }
+int PanelWidth(int preferred) { return std::min(preferred, SCREEN_W - 2 * MARGIN_X); }
+
+
 // ============================================================================
 // Colour
 // ============================================================================
@@ -423,7 +430,7 @@ void DrawBackground(SDL_Renderer* renderer) {
     // Soft accent glows for depth.
     const ShapeTex* glow = getShape(renderer, SK_SHADOW, 120, 260);
     drawNine(renderer, glow, SDL_Rect{-420, -560, 1100, 820}, WithAlpha(t.accentPrimary, 34));
-    drawNine(renderer, glow, SDL_Rect{760, 470, 1000, 700}, WithAlpha(t.accentSecondary, 20));
+    drawNine(renderer, glow, SDL_Rect{SCREEN_W - 520, 470, 1000, 700}, WithAlpha(t.accentSecondary, 20));
 }
 
 static std::string upper(std::string s) {
@@ -493,18 +500,26 @@ void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& hints) {
         total += hintIconWidth(hints[i].button) + 9 + TextWidth(f, hints[i].label);
         if (i + 1 < hints.size()) total += 26;
     }
+    // Narrow screens: if the hints don't fit, show only their buttons.
+    const bool labels = total <= SCREEN_W - 2 * MARGIN_X - 120;
+    if (!labels) {
+        total = 0;
+        for (size_t i = 0; i < hints.size(); ++i) total += hintIconWidth(hints[i].button) + (i + 1 < hints.size() ? 18 : 0);
+    }
     int x = SCREEN_W - MARGIN_X - total;
+    g_hintsLeft = x;
     int textH = TextHeight(f);
     for (const auto& h : hints) {
         const int start = x;
         drawHintIcon(renderer, h.button, x, cy);
         x += hintIconWidth(h.button) + 9;
-        x += DrawText(renderer, f, h.label, x, cy - textH / 2, t.textSecondary);
+        if (labels) x += DrawText(renderer, f, h.label, x, cy - textH / 2, t.textSecondary);
+        else x -= 9;
         // Tapping a hint presses its button (touch screens).
         int button = h.button == "A" ? BUTTON_A : h.button == "B" ? BUTTON_B : h.button == "X" ? BUTTON_X
                    : h.button == "Y" ? BUTTON_Y : -1;
         if (button >= 0) Touch::AddButton(SDL_Rect{start - 10, SCREEN_H - FOOTER_H, x - start + 20, FOOTER_H}, button);
-        x += 26;
+        x += labels ? 26 : 18;
     }
 }
 
@@ -514,7 +529,8 @@ void DrawFooterStatus(SDL_Renderer* renderer, const std::string& text, bool spin
     int cy = SCREEN_H - FOOTER_H / 2;
     int x = MARGIN_X;
     if (spinner) { DrawSpinner(renderer, x + 10, cy, 10, t.accentPrimary); x += 30; }
-    DrawText(renderer, f, text, x, cy - TextHeight(f) / 2, t.textSecondary);
+    // Stop short of the button hints (narrow screens).
+    DrawText(renderer, f, Ellipsize(f, text, std::max(60, g_hintsLeft - 24 - x)), x, cy - TextHeight(f) / 2, t.textSecondary);
 }
 
 void DrawScrollbar(SDL_Renderer* renderer, int x, int y, int h, float viewFrac, float posFrac) {

@@ -7,7 +7,7 @@
 //     gamepad button (the footer hints do this, so Back / Select / Search ...
 //     are tappable everywhere);
 //   - swipes become D-pad presses (MenuApplication::handleTouch).
-// Coordinates are the UI's 1280x720 (SDL scales touch/mouse events to it).
+// Coordinates are the UI's (SCREEN_W x 720; SDL scales touch/mouse events to it).
 namespace Touch {
 
 // Start of a frame: forget last frame's targets (MenuSystem::render).

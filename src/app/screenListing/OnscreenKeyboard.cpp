@@ -129,10 +129,16 @@ void OnscreenKeyboard::EndFrame() {
 
 void OnscreenKeyboard::render(SDL_Renderer* renderer, TTF_Font* font, int x, int y, int w, int h) {
     (void)font; (void)h;
+    // Center the keys in the space given.
+    {
+        const int kw = std::max(36, std::min(64, (w - 9 * 8) / 10));
+        x += std::max(0, (w - (10 * kw + 9 * 8)) / 2);
+    }
     if (Platform::UseSystemKeyboard()) { renderSystemKeyboardPanel(renderer, x, y, w); return; }
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    const int keyW = 64, keyH = 50, spacing = 8;
+    const int spacing = 8, keyH = 50;
+    const int keyW = std::max(36, std::min(64, (w - 9 * spacing) / 10));   // fits narrow screens
     const int kbRows = (int)currentRows.size();
     const int kbCols = 10;
     const int kbW = kbCols * keyW + (kbCols - 1) * spacing;

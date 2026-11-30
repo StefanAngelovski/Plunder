@@ -12,7 +12,9 @@
 using namespace UiUtils;
 
 namespace {
-constexpr int kWidth = 800, kFieldH = 52, kRowStep = 66;
+// Dialog width: 800, less on narrow screens.
+int dialogWidth() { return UiUtils::PanelWidth(800); }
+constexpr int kFieldH = 52, kRowStep = 66;
 }
 
 ArchiveLoginScreen::ArchiveLoginScreen() {}
@@ -97,8 +99,8 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
     const bool loggedIn = ArchiveAccount::IsLoggedIn();
     const int height = keyboardOpen_ ? 560 : (loggedIn ? 330 : 470);
-    const int x = (SCREEN_W - kWidth) / 2, y = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - height) / 2;
-    DrawPanel(r, SDL_Rect{x, y, kWidth, height}, 24);
+    const int x = (SCREEN_W - dialogWidth()) / 2, y = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - height) / 2;
+    DrawPanel(r, SDL_Rect{x, y, dialogWidth(), height}, 24);
 
     TTF_Font* body = GetFont(18);
     TTF_Font* label = GetFont(17);
@@ -107,17 +109,17 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
         std::string name = ArchiveAccount::ScreenName();
         DrawText(r, GetFont(24, true), "Logged in" + (name.empty() ? std::string() : " as " + name), x + 32, cy, t.textPrimary);
         cy += 46;
-        RenderTextWrapped(r, body, "Login-only games and ROM packs are listed and can be downloaded.", x + 32, cy, kWidth - 64, t.textSecondary);
+        RenderTextWrapped(r, body, "Login-only games and ROM packs are listed and can be downloaded.", x + 32, cy, dialogWidth() - 64, t.textSecondary);
     } else {
         DrawText(r, GetFont(24, true), "Log in", x + 32, cy, t.textPrimary);
         cy += 42;
         RenderTextWrapped(r, body, "Needed for login-only items such as most ROM packs. Plunder keeps only the session, never your password.",
-                          x + 32, cy, kWidth - 64, t.textSecondary);
+                          x + 32, cy, dialogWidth() - 64, t.textSecondary);
     }
 
     // Rows: [email, password,] button
     const int rowsTop = y + (loggedIn ? 150 : 140);
-    const int fieldX = x + 170, fieldW = kWidth - 170 - 32;
+    const int fieldX = x + 170, fieldW = dialogWidth() - 170 - 32;
     if (!loggedIn) {
         for (int i = 0; i < 2; ++i) {
             SDL_Rect field{fieldX, rowsTop + i * kRowStep, fieldW, kFieldH};
@@ -140,7 +142,7 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
         }
     }
     const int buttonRow = loggedIn ? 0 : 2;
-    SDL_Rect button{x + kWidth - 32 - 220, rowsTop + (loggedIn ? 0 : 2 * kRowStep + 6), 220, 50};
+    SDL_Rect button{x + dialogWidth() - 32 - 220, rowsTop + (loggedIn ? 0 : 2 * kRowStep + 6), 220, 50};
     if (!keyboardOpen_) {
         bool focused = focus_ == buttonRow && !busy;
         FillRoundedRect(r, button, 14, focused ? t.accentPrimary : WithAlpha(t.accentPrimary, 50));
@@ -150,13 +152,13 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
                                 Color(focused ? t.backgroundDark : t.textPrimary));
         if (!message.empty()) {
             SDL_Color c = error ? SDL_Color{255, 120, 110, 255} : t.textSecondary;
-            RenderTextWrapped(r, body, message, x + 32, button.y + button.h + 18, kWidth - 64, Color(c));
+            RenderTextWrapped(r, body, message, x + 32, button.y + button.h + 18, dialogWidth() - 64, Color(c));
         }
         if (busy) DrawSpinner(r, button.x - 30, button.y + button.h / 2, 12, t.accentPrimary);
     }
 
     if (keyboardOpen_) {
-        keyboard_.render(r, GetFont(20), x + 44, rowsTop + 2 * kRowStep + 4, kWidth - 88, y + height - (rowsTop + 2 * kRowStep + 4) - 16);
+        keyboard_.render(r, GetFont(20), x + 44, rowsTop + 2 * kRowStep + 4, dialogWidth() - 88, y + height - (rowsTop + 2 * kRowStep + 4) - 16);
         DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
     } else if (loggedIn) {
         DrawHints(r, {{"A", "Log out"}, {"B", "Back"}});

@@ -29,9 +29,14 @@ namespace UiUtils {
         SDL_Color toSDLColor() const;
     };
 
-    // Screen geometry shared by all layouts.
-    constexpr int SCREEN_W = 1280;
+    // Screen geometry shared by all layouts. The UI is always 720 units tall;
+    // its width follows the screen's shape (1280 on 16:9, ~1560 on 19.5:9
+    // phones, 960 on 4:3, 720 on square screens), set by SetScreenWidth.
+    extern int SCREEN_W;
     constexpr int SCREEN_H = 720;
+    void SetScreenWidth(int width);
+    // A dialog's width: `preferred`, or less on narrow screens.
+    int PanelWidth(int preferred);
     constexpr int MARGIN_X = 48;      // left/right page margin
     constexpr int HEADER_H = 104;     // content starts below this
     constexpr int FOOTER_H = 60;      // content ends above SCREEN_H - FOOTER_H

@@ -13,6 +13,11 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Improvements in this update
+- Fills screens of any shape: wide phones (like the Galaxy S25), 4:3 and square handhelds now use the whole screen instead of showing bars at the sides. Game lists show more or fewer columns to match, and dialogs and the keyboard fit narrow screens.
+
 ## v2.8.0
 
 ### Improvements in this update

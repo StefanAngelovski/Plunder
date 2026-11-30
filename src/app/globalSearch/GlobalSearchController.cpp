@@ -289,13 +289,14 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
         TTF_Font* hf = GetFont(15);
         std::string help = "A type   X delete   Y filters   B done";
         DrawText(r, hf, help, SCREEN_W - MARGIN_X - TextWidth(hf, help), keyboardTop() - 24, t.textSecondary);
-        keyboard_.render(r, GetFont(20), (SCREEN_W - 712) / 2, keyboardTop() + 16, 712, 224);
+        const int kbW = PanelWidth(712);
+        keyboard_.render(r, GetFont(20), (SCREEN_W - kbW) / 2, keyboardTop() + 16, kbW, 224);
         return;
     }
     if (mode_ != Mode::Filters) return;
 
     DrawScrim(r);
-    const int w = 640, h = 420;
+    const int w = PanelWidth(640), h = 420;
     const int x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 10;
     DrawPanel(r, SDL_Rect{x, y, w, h}, 24);
     DrawText(r, GetFont(24, true), "Filters", x + 32, y + 26, t.textPrimary);

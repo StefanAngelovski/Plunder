@@ -73,7 +73,7 @@ static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& messa
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
     DrawScrim(renderer);
-    const int w = 760;
+    const int w = PanelWidth(760);
     const int x = (SCREEN_W - w) / 2;
     // Message dialog
     std::string lower = message;
@@ -107,7 +107,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const int bottom = SCREEN_H - FOOTER_H - 8;
 
     // ---- Left column: cover + action ----------------------------------------------
-    const int colX = MARGIN_X, colW = 340, inset = 14;
+    // Narrower cover column on narrow screens (4:3, square).
+    const int colX = MARGIN_X, colW = std::max(240, std::min(340, SCREEN_W * 27 / 100)), inset = 14;
     int coverW = colW - 2 * inset, coverH = 0;
     bool hasCover = false;
     if (iconTexture) {
@@ -198,7 +199,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     add("GENRE", details.genre);
     add("PUBLISHER", details.publisher);
     if (!facts.empty()) {
-        const int cols = 3, cellH = 66, gap = 12;
+        const int cols = rw >= 600 ? 3 : 2, cellH = 66, gap = 12;
         const int cellW = (rw - (cols - 1) * gap) / cols;
         TTF_Font* lf = GetFont(13, true);
         TTF_Font* vf = GetFont(19, true);

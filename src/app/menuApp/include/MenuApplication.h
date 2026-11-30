@@ -67,6 +67,7 @@ private:
     // Touch / mouse: taps hit Touch targets, drags and swipes become D-pad presses.
     bool handleTouch(const SDL_Event& e);
     void pressButton(int button);
+    void updateLayoutSize();   // layout width from the window's shape
     bool touchDown_ = false;
     bool touchDragged_ = false;
     int touchStartX_ = 0, touchStartY_ = 0, touchStepY_ = 0, touchLastX_ = 0;

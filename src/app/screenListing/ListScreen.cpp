@@ -273,11 +273,13 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const int contentBottom = (global && global->compact()) ? global->keyboardTop() - 34 : SCREEN_H - FOOTER_H - 4;
     int gridColumns, cardW, cardH, gapX, gapY, visibleRows;
     if (imageMode) {
-        gridColumns = 4; gapX = 24; gapY = 24;
+        gapX = 24; gapY = 24;
+        gridColumns = std::max(2, std::min(6, (SCREEN_W - 2 * MARGIN_X + gapX) / (260 + gapX)));   // 4 on 16:9
         cardW = (SCREEN_W - 2 * MARGIN_X - (gridColumns - 1) * gapX) / gridColumns;
         cardH = 254;
     } else {
-        gridColumns = 3; gapX = 16; gapY = 12;
+        gapX = 16; gapY = 12;
+        gridColumns = std::max(2, std::min(5, (SCREEN_W - 2 * MARGIN_X + gapX) / (340 + gapX)));   // 3 on 16:9
         cardW = (SCREEN_W - 2 * MARGIN_X - (gridColumns - 1) * gapX) / gridColumns;
         cardH = 60;
     }

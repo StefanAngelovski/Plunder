@@ -3,6 +3,8 @@
 #include "../../platform/Platform.h"
 #include "../../utils/include/Touch.h"
 #include <cstdlib>
+#include <cmath>
+#include <cstdio>
 #include "../../utils/include/Theme.h"
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
@@ -35,10 +37,16 @@ bool MenuApplication::initialize() {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     // Landscape only (Android; ignored elsewhere).
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, Platform::WindowFlags());
+    // Window size: the device's screen (fullscreen) or 1280x720. PLUNDER_WINDOW=WxH
+    // tries other screen shapes on a desktop.
+    int winW = 1280, winH = 720;
+    if (const char* env = SDL_getenv("PLUNDER_WINDOW")) {
+        int w = 0, h = 0;
+        if (std::sscanf(env, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
+    }
+    window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH, Platform::WindowFlags());
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
-    // The UI is laid out for 1280x720; screens of another size (Android) get it scaled to fit.
-    if (renderer) SDL_RenderSetLogicalSize(renderer, 1280, 720);
+    updateLayoutSize();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     font = UiUtils::GetFont(20);
     if (!window || !renderer) {
@@ -108,6 +116,10 @@ void MenuApplication::processEvent(const SDL_Event& e) {
             default: break;
         }
     }
+    if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED)) {
+        updateLayoutSize();
+        return;
+    }
     if (handleTouch(e)) return;
     // The gamepad's Back/Select button (the RP5's Back key) works as B.
     if ((e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
@@ -120,6 +132,18 @@ void MenuApplication::processEvent(const SDL_Event& e) {
     // Keys drive the gamepad actions, except while text is typed with the system keyboard.
     if (!SDL_IsTextInputActive() && KeyToControllerEvent(e, pad)) { menuSystem->handleInput(pad); return; }
     menuSystem->handleInput(e);
+}
+
+// The UI is 720 units tall and as wide as the screen's shape allows, so wide
+// phones and 4:3 / square handhelds fill the screen without bars; SDL scales it.
+void MenuApplication::updateLayoutSize() {
+    if (!renderer) return;
+    int w = 0, h = 0;
+    if (SDL_GetRendererOutputSize(renderer, &w, &h) != 0 || w <= 0 || h <= 0) return;
+    int layoutW = (int)std::lround(UiUtils::SCREEN_H * (double)w / (double)h);
+    layoutW = std::max(720, std::min(layoutW, 2000));   // portrait / ultra-wide: clamp
+    UiUtils::SetScreenWidth(layoutW);
+    SDL_RenderSetLogicalSize(renderer, layoutW, UiUtils::SCREEN_H);
 }
 
 void MenuApplication::pressButton(int button) {
