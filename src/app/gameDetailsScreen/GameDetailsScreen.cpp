@@ -145,7 +145,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (!downloading) {
         bool available = !details.downloadUrl.empty();
         SDL_Rect btn = actionArea;
-        if (buttonFocused) {
+        const bool showFocus = buttonFocused && !TouchMode();
+        if (showFocus) {
             DrawShadow(renderer, btn, 14, 18, 120, 6);
             FillRoundedRect(renderer, btn, 14, available ? t.accentPrimary : Lighten(t.cardBackground, 0.12f));
             DrawFocusRing(renderer, btn, 14, t.accentPrimary, 3, 3);
@@ -153,7 +154,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             FillRoundedRect(renderer, btn, 14, available ? WithAlpha(t.accentPrimary, 40) : Lighten(t.cardBackground, 0.08f));
             StrokeRoundedRect(renderer, btn, 14, 2, available ? WithAlpha(t.accentPrimary, 140) : WithAlpha(t.textSecondary, 60));
         }
-        SDL_Color fg = !available ? t.textSecondary : (buttonFocused ? t.backgroundDark : t.textPrimary);
+        SDL_Color fg = !available ? t.textSecondary : (showFocus ? t.backgroundDark : t.textPrimary);
         RenderTextCenteredInBox(renderer, GetFont(19, true), available ? "Download" : "Unavailable", btn, Color(fg));
         Touch::AddItem(btn, 0);
     } else {
@@ -177,7 +178,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         TTF_Font* sf = GetFont(14);
         DrawText(renderer, sf, Ellipsize(sf, progressText, actionArea.w), actionArea.x, bar.y + 18, t.textSecondary);
         SDL_Rect cancel{actionArea.x, actionArea.y + actionArea.h - 44, actionArea.w, 44};
-        bool cancelFocused = downloadManager.getButtonFocus() == 1;
+        bool cancelFocused = downloadManager.getButtonFocus() == 1 && !TouchMode();
         SDL_Color red{239, 93, 93, 255};
         FillRoundedRect(renderer, cancel, 12, cancelFocused ? red : WithAlpha(red, 36));
         if (cancelFocused) DrawFocusRing(renderer, cancel, 12, red, 3, 3);

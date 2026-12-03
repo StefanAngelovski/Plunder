@@ -351,7 +351,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             int y = contentTop + (int)std::lround((row - scrollFrac) * rowStep);
             if (y > contentBottom || y + cardH < contentTop - 16) continue;
             SDL_Rect card{startX + col * (cardW + gapX), y, cardW, cardH};
-            const bool sel = (index == selectedIndex);
+            const bool sel = index == selectedIndex && !TouchMode();   // no selection look with touch
             const int radius = imageMode ? 16 : 12;
             SDL_Color fill = sel ? Mix(t.cardBackground, t.accentPrimary, 0.12f) : t.cardBackground;
 

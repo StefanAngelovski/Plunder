@@ -95,6 +95,7 @@ void sendDone() {
     ev.cbutton.button = BUTTON_B;
     ev.cbutton.state = SDL_PRESSED;
     ev.cbutton.timestamp = SDL_GetTicks();
+    ev.cbutton.which = -1;   // synthetic: doesn't leave touch mode
     SDL_PushEvent(&ev);
 }
 }  // namespace

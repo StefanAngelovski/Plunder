@@ -605,7 +605,12 @@ void DrawPanel(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, bool el
     StrokeRoundedRect(renderer, rect, radius, 1, WithAlpha(t.textPrimary, 20));
 }
 
+namespace { bool g_touchMode = false; }
+void SetTouchMode(bool touch) { g_touchMode = touch; }
+bool TouchMode() { return g_touchMode; }
+
 void DrawFocusRing(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color, int thickness, int gap) {
+    if (g_touchMode) return;
     int o = gap + thickness;
     StrokeRoundedRect(renderer, SDL_Rect{rect.x - o, rect.y - o, rect.w + 2 * o, rect.h + 2 * o}, radius + o, thickness, color);
 }

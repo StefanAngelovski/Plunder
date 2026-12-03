@@ -120,6 +120,21 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         updateLayoutSize();
         return;
     }
+    // Touch mode (no selection highlight) while a finger / mouse is used.
+    switch (e.type) {
+        case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_FINGERDOWN:
+            UiUtils::SetTouchMode(true); break;
+        case SDL_CONTROLLERBUTTONDOWN:
+            if (e.cbutton.which >= 0) UiUtils::SetTouchMode(false);   // which < 0: sent by the app itself
+            break;
+        case SDL_KEYDOWN:
+            if (e.key.keysym.sym != SDLK_AC_BACK) UiUtils::SetTouchMode(false);   // Android's Back gesture isn't a button
+            break;
+        case SDL_CONTROLLERAXISMOTION:
+            if (e.caxis.value > 12000 || e.caxis.value < -12000) UiUtils::SetTouchMode(false);
+            break;
+        default: break;
+    }
     if (handleTouch(e)) return;
     // The gamepad's Back/Select button (the RP5's Back key) works as B.
     if ((e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {

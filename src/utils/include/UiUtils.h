@@ -112,5 +112,11 @@ namespace UiUtils {
     // Elevated panel used for modals and content cards.
     void DrawPanel(SDL_Renderer* renderer, const SDL_Rect& rect, int radius = 20, bool elevated = true);
     // Focus ring drawn just outside rect.
+    // Not drawn in touch mode: a selection highlight only helps with buttons.
     void DrawFocusRing(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color, int thickness = 3, int gap = 3);
+
+    // Touch mode: the last input was a finger or mouse (MenuApplication sets it;
+    // any button, stick or key turns it off). Screens hide their selection then.
+    void SetTouchMode(bool touch);
+    bool TouchMode();
 }
