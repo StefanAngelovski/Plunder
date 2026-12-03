@@ -13,7 +13,7 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v2.8.1
 
 ### Improvements in this update
 - Knulli and Android list every console, including PS2, PS3, PS Vita, GameCube, Wii, Wii U, Switch, 3DS, Xbox, Xbox 360 and PC, and Internet Archive ROM packs for all of them. Games are saved in the system's folder for that console (created if missing), or a folder named after the console. The Trimui build still hides consoles it can't play.
