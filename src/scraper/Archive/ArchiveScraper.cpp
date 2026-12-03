@@ -1,6 +1,7 @@
 #include "include/ArchiveScraper.h"
 
 #include "include/ArchiveAccount.h"
+#include "../engine/Blacklist.h"
 #include "../engine/Html.h"
 #include "../engine/Url.h"
 #include "../../utils/include/HttpUtils.h"
@@ -8,6 +9,7 @@
 #include <json-c/json.h>
 
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cstdio>
 
@@ -72,11 +74,15 @@ std::string allConsolesQuery() {
     return emulatorQuery(tags);
 }
 
-// ROM sets, minus consoles the device can't play.
-const std::string kPacksQuery =
+// ROM sets. The Trimui build leaves out consoles it can't play; Knulli and
+// Android (blacklist off) list them all.
+const std::string kAllPacksQuery =
     "(subject:\"rom set\" OR subject:romset OR subject:\"rom pack\" OR subject:\"rom collection\" OR subject:\"no-intro\" OR "
-    "subject:redump OR title:\"rom set\" OR title:romset OR title:\"rom pack\" OR title:\"no-intro\" OR title:redump) AND NOT "
-    "title:(\"playstation 2\" OR ps2 OR \"playstation 3\" OR ps3 OR \"playstation vita\" OR wii OR xbox OR 3ds OR switch)";
+    "subject:redump OR title:\"rom set\" OR title:romset OR title:\"rom pack\" OR title:\"no-intro\" OR title:redump)";
+const std::string kPacksQuery = kAllPacksQuery +
+    " AND NOT title:(\"playstation 2\" OR ps2 OR \"playstation 3\" OR ps3 OR \"playstation vita\" OR wii OR xbox OR 3ds OR switch)";
+const std::string& packsQuery() { return Blacklist::Enabled() ? kPacksQuery : kAllPacksQuery; }
+bool isPacksQuery(const std::string& q) { return q == kPacksQuery || q == kAllPacksQuery; }
 const char* kPacksLabel = "ROM packs";
 
 // ---- Small helpers ---------------------------------------------------------------------
@@ -268,8 +274,13 @@ std::string words(const std::string& text) {
 // Ordered so longer names win ("game boy advance" before "game boy").
 const std::vector<std::pair<std::string, std::string>>& phraseFolders() {
     static const std::vector<std::pair<std::string, std::string>> list = {
-        {"playstation 2", "-"}, {"playstation 3", "-"}, {"playstation vita", "-"}, {"ps vita", "-"}, {"ps2", "-"}, {"ps3", "-"},
-        {"wii", "-"}, {"nintendo 3ds", "-"}, {"3ds", "-"}, {"switch", "-"}, {"xbox", "-"}, {"jaguar", "-"}, {"neo geo cd", "-"},
+        // Consoles only Knulli / Android list (GuessFolder drops them on the Trimui build).
+        {"playstation 2", "PS2"}, {"playstation 3", "PS3"}, {"playstation 4", "PS4"}, {"playstation vita", "PSV"},
+        {"ps vita", "PSV"}, {"psvita", "PSV"}, {"ps2", "PS2"}, {"ps3", "PS3"}, {"ps4", "PS4"},
+        {"wii u", "WIIU"}, {"wiiu", "WIIU"}, {"wii", "WII"}, {"nintendo 3ds", "3DS"}, {"3ds", "3DS"},
+        {"nintendo switch", "SWITCH"}, {"switch", "SWITCH"}, {"xbox 360", "XBOX360"}, {"xbox360", "XBOX360"}, {"xbox", "XBOX"},
+        {"atari jaguar", "JAGUAR"}, {"jaguar", "JAGUAR"}, {"neo geo cd", "NEOCD"}, {"neogeo cd", "NEOCD"},
+        {"apple iigs", "APPLE2GS"}, {"apple ii", "APPLE2"}, {"bbc micro", "BBC"}, {"cd i", "CDI"}, {"zx81", "ZX81"},
         {"game boy advance", "GBA"}, {"gameboy advance", "GBA"}, {"gba", "GBA"},
         {"game boy color", "GBC"}, {"gameboy color", "GBC"}, {"gbc", "GBC"},
         {"game boy", "GB"}, {"gameboy", "GB"},
@@ -278,7 +289,7 @@ const std::vector<std::pair<std::string, std::string>>& phraseFolders() {
         {"nintendo entertainment system", "FC"}, {"famicom", "FC"}, {"nes", "FC"},
         {"nintendo 64", "N64"}, {"n64", "N64"},
         {"nintendo dsi", "NDS"}, {"nintendo ds", "NDS"}, {"nds", "NDS"},
-        {"gamecube", "NGC"}, {"virtual boy", "VB"}, {"pokemon mini", "POKEMINI"},
+        {"gamecube", "GAMECUBE"}, {"virtual boy", "VB"}, {"pokemon mini", "POKEMINI"},
         {"32x", "SEGA32X"}, {"sega cd", "SEGACD"}, {"mega cd", "SEGACD"},
         {"mega drive", "MD"}, {"megadrive", "MD"}, {"genesis", "MD"},
         {"master system", "MS"}, {"mark iii", "MS"}, {"game gear", "GG"}, {"sg 1000", "SG1000"}, {"sg1000", "SG1000"},
@@ -317,6 +328,9 @@ std::string folderFromExtension(const std::string& ext) {
         {"pbp", "PS"}, {"cso", "PSP"}, {"pce", "PCE"}, {"sgx", "SFX"}, {"ngp", "NGP"}, {"ngc", "NGP"}, {"ws", "WS"},
         {"wsc", "WSC"}, {"a26", "ATARI2600"}, {"a52", "ATARI5200"}, {"a78", "ATARI7800"}, {"lnx", "LYNX"},
         {"col", "COLECO"}, {"vec", "VECTREX"},
+        // Consoles only Knulli / Android list
+        {"3ds", "3DS"}, {"cia", "3DS"}, {"nsp", "SWITCH"}, {"xci", "SWITCH"}, {"wbfs", "WII"}, {"wad", "WII"},
+        {"gcm", "GAMECUBE"}, {"vpk", "PSV"}, {"j64", "JAGUAR"}, {"jag", "JAGUAR"},
     };
     for (const auto& e : list) if (ext == e.first) return e.second;
     return "";
@@ -523,7 +537,22 @@ GameDetails ArchiveScraper::FileDetails(const Item& item, const std::string& pat
     return d;
 }
 
+namespace {
+// Consoles the Trimui build can't play: no folder there (the file shows why it can't
+// be downloaded); Knulli and Android save them like any other console.
+bool trimuiCantPlay(const std::string& folder) {
+    static const std::set<std::string> ids = {"PS2", "PS3", "PS4", "PSV", "GAMECUBE", "WII", "WIIU", "SWITCH", "3DS",
+                                              "XBOX", "XBOX360", "JAGUAR", "NEOCD", "APPLE2", "APPLE2GS", "BBC", "CDI", "ZX81"};
+    return Blacklist::Enabled() && ids.count(folder);
+}
+}  // namespace
+
 std::string ArchiveScraper::GuessFolder(const std::string& filePath, const std::string& packTitle, const std::string& emulator) {
+    std::string folder = guessFolder(filePath, packTitle, emulator);
+    return trimuiCantPlay(folder) ? "" : folder;
+}
+
+std::string ArchiveScraper::guessFolder(const std::string& filePath, const std::string& packTitle, const std::string& emulator) {
     std::string folder = folderFromExtension(extension(filePath));
     if (!folder.empty()) return folder;
     size_t slash = filePath.find_last_of('/');
@@ -583,7 +612,7 @@ std::vector<ListItem> ArchiveScraper::fetchConsoles() {
     std::vector<ListItem> out;
     ListItem packs;
     packs.label = kPacksLabel;
-    packs.downloadUrl = searchUrl(kPacksQuery);
+    packs.downloadUrl = searchUrl(packsQuery());
     out.push_back(packs);
     for (const auto& c : consoles()) {
         ListItem it;
@@ -604,7 +633,7 @@ std::pair<std::vector<ListItem>, PaginationInfo> ArchiveScraper::fetchGames(cons
     // A console or the ROM packs: IA search.
     if (startsWith(url, kBase + "/search?")) {
         std::string query = Url::QueryParam(url, "query");
-        bool packs = query == kPacksQuery;
+        bool packs = isPacksQuery(query);
         if (query.empty() || (long)(page - 1) * kPageSize >= kMaxResults) return {{}, pagination};
         std::string json = fetch(advancedSearchUrl(fullQuery(query, Url::QueryParam(url, "text"), loggedIn),
                                                    Url::QueryParam(url, "sort"), page, kPageSize));
@@ -702,14 +731,14 @@ bool ArchiveScraper::opensList(const std::string& url) const {
 }
 
 bool ArchiveScraper::listsCollections(const std::string& consoleUrl) const {
-    return Url::QueryParam(consoleUrl, "query") == kPacksQuery;
+    return isPacksQuery(Url::QueryParam(consoleUrl, "query"));
 }
 
 bool ArchiveScraper::browseFromCatalog() const { return !ArchiveAccount::IsLoggedIn(); }
 
 std::vector<ListItem> ArchiveScraper::fetchAllGames(const std::string& consoleUrl) {
     std::string query = Url::QueryParam(consoleUrl, "query");
-    if (query.empty() || query == kPacksQuery) return {};
+    if (query.empty() || isPacksQuery(query)) return {};
     // Games with their download counts, so the catalog lists the most downloaded
     // first, like the app's default "Most downloaded" sort.
     std::vector<std::pair<long long, ListItem>> all;

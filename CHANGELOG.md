@@ -16,6 +16,8 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 ## Unreleased
 
 ### Improvements in this update
+- Knulli and Android list every console, including PS2, PS3, PS Vita, GameCube, Wii, Wii U, Switch, 3DS, Xbox, Xbox 360 and PC, and Internet Archive ROM packs for all of them. Games are saved in the system's folder for that console (created if missing), or a folder named after the console. The Trimui build still hides consoles it can't play.
+- GameCube files from Internet Archive ROM packs no longer end up in the Neo Geo Pocket Color folder.
 - Android: the intro video plays at start (tap or any button skips it; Settings > Disable Intro turns it off), and choosing Exit closes Plunder completely, so the next start no longer shows oversized text and missing borders.
 - Fills screens of any shape: wide phones (like the Galaxy S25), 4:3 and square handhelds now use the whole screen instead of showing bars at the sides. Game lists show more or fewer columns to match, and dialogs and the keyboard fit narrow screens.
 

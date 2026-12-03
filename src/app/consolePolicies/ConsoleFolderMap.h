@@ -2,7 +2,10 @@
 #include <string>
 #include <unordered_map>
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+
+#include "../../scraper/engine/Blacklist.h"
 
 // Only include consoles that are actually supported (present in your supported consoles list)
 static const std::unordered_map<std::string, std::string> SCRAPED_TO_FOLDER = {
@@ -168,6 +171,44 @@ static const std::unordered_map<std::string, std::string> SCRAPED_TO_FOLDER = {
     {"Vectrex", "VECTREX"},
 };
 
+
+// Consoles only Knulli / Android list (the Trimui build hides them, see
+// res/blacklist.txt), by Blacklist::Normalize()d name -> console id. Checked
+// before the fuzzy matching below, which maps several of these to the wrong
+// console ("Apple II (A2)" -> Atari 2600). "" = no id: the console gets a
+// folder named after it (ConsoleIdFor).
+static const std::unordered_map<std::string, std::string> FULL_ACCESS_CONSOLES = {
+    {"ps2", "PS2"}, {"ps2 s", "PS2"}, {"ps3", "PS3"}, {"ps 4", "PS4"}, {"ps vita", "PSV"},
+    {"gamecube", "GAMECUBE"}, {"wii", "WII"}, {"nintendo wii", "WII"}, {"wii u", "WIIU"}, {"switch", "SWITCH"},
+    {"3ds", "3DS"}, {"nintendo 3ds", "3DS"}, {"xbox", "XBOX"}, {"microsoft xbox", "XBOX"}, {"xbox 360", "XBOX360"},
+    {"pc", "PC"}, {"atari jaguar", "JAGUAR"}, {"apple ii", "APPLE2"}, {"apple ii gs", "APPLE2GS"},
+    {"acorn archimedes", "ARCHIMEDES"}, {"acorn electron", "ELECTRON"}, {"acorn atom", "ATOM"}, {"bbc micro", "BBC"},
+    {"amstrad gx4000", "GX4000"}, {"gx4000", "GX4000"}, {"bally arcade", "ASTROCADE"}, {"bally pro arcade astrocade", "ASTROCADE"},
+    {"camputers lynx", "CAMPLYNX"}, {"casio pv1000", "PV1000"}, {"pv-1000", "PV1000"}, {"cd-i", "CDI"},
+    {"coleco adam", "ADAM"}, {"colecovision adam", "ADAM"}, {"commodore plus4 c16", "PLUS4"},
+    {"emerson arcadia 2001", "ARCADIA"}, {"arcadia-2001", "ARCADIA"},
+    {"epoch super cassette vision", "SCV"}, {"super cassette vision", "SCV"}, {"fm-7", "FM7"},
+    {"funtech super acan", "SUPERACAN"}, {"super a'can", "SUPERACAN"}, {"gamate", "GAMATE"},
+    {"game com", "GAMECOM"}, {"tiger game com", "GAMECOM"}, {"game master", "GMASTER"}, {"hartung game master", "GMASTER"},
+    {"gamepark gp32", "GP32"}, {"gp32", "GP32"}, {"n-gage", "NGAGE"}, {"nokia n gage", "NGAGE"}, {"sega pico", "PICO"},
+    {"sinclair zx81", "ZX81"}, {"zx81", "ZX81"}, {"timex sinclair 1000", "ZX81"}, {"tandy color computer", "COCO"},
+    {"tangerine oric", "ORIC"}, {"thomson mo5", "THOMSON"}, {"ti-99/4a", "TI99"}, {"vtech creativision", "CREATIVISION"},
+    {"vtech laser 200", "LASER310"}, {"vtech v smile", "VSMILE"}, {"adventure vision", "ADVISION"},
+    {"victor wondermega", "SEGACD"},
+    // Already known consoles under names the fuzzy match could get wrong
+    {"amiga 500", "AMIGA"}, {"gce vectrex", "VECTREX"}, {"magnavox odyssey 2", "VIDEOPAC"}, {"mame 037b11", "MAME"},
+    {"sharp x68000", "X68000"}, {"commodore pet", "CPET"}, {"commodore vic20", "VIC20"},
+    {"miles gordon sam coupe", "SAMCOUPE"}, {"sam coup\xc3\xa9", "SAMCOUPE"},
+    // No id: a folder named after the console
+    {"apple i", ""}, {"acorn 8 bit", ""}, {"abc 800", ""}, {"action max", ""}, {"amstrad pcw", ""}, {"casio loopy", ""},
+    {"pv-2000", ""}, {"commodore max machine", ""}, {"dragon data", ""}, {"dragon data dragon", ""}, {"electronika bk", ""},
+    {"elektronika bk", ""}, {"exidy sorcerer", ""}, {"galaksija", ""}, {"interact family computer", ""},
+    {"interact home computer", ""}, {"kaypro ii", ""}, {"laseractive", ""}, {"mattel aquarius", ""}, {"memotech mtx512", ""},
+    {"pel varazdin orao", ""}, {"varazdin orao", ""}, {"rca studio ii", ""}, {"robotron z1013", ""},
+    {"sega super control station", ""}, {"sega visual memory system", ""}, {"sf-7000", ""}, {"sharp mz 700", ""},
+    {"sharp mz-700", ""}, {"sinclair ql", ""}, {"tandy trs-80", ""}, {"tatung einstein", ""}, {"wang vs", ""}, {"z-machine", ""},
+};
+
 // Helper: strip trailing bracketed numbers, e.g. "Gameboy Color (GBC) (1094)" -> "Gameboy Color (GBC)"
 inline std::string stripBracketedCount(const std::string& name) {
     size_t pos = name.find_last_of('(');
@@ -182,9 +223,26 @@ inline std::string stripBracketedCount(const std::string& name) {
     return name;
 }
 
+// "@<name>" for a console with no known id: its ROM folder is named after it
+// ("Tandy TRS-80 ROMs" -> "@tandytrs80", folder "tandytrs80"; Platform::RomFolder).
+inline std::string ConsoleIdFromName(const std::string& scrapedName) {
+    std::string slug;
+    for (unsigned char c : Blacklist::Normalize(scrapedName))
+        if (std::isalnum(c)) slug += (char)std::tolower(c);
+    return slug.empty() ? "" : "@" + slug;
+}
+
 // Fuzzy match: try exact, then stripped, then substring/abbreviation
 inline std::string getFolderForScrapedConsole(const std::string& scrapedName) {
     std::string result;
+    // 0. Consoles listed only on Knulli / Android: their own ids, never fuzzy-matched.
+    {
+        auto full = FULL_ACCESS_CONSOLES.find(Blacklist::Normalize(scrapedName));
+        if (full != FULL_ACCESS_CONSOLES.end()) {
+            if (!full->second.empty() || Blacklist::Enabled()) return full->second;
+            return ConsoleIdFromName(scrapedName);
+        }
+    }
     // 1. Exact match
     auto it = SCRAPED_TO_FOLDER.find(scrapedName);
     if (it != SCRAPED_TO_FOLDER.end()) {
@@ -217,6 +275,8 @@ inline std::string getFolderForScrapedConsole(const std::string& scrapedName) {
             }
         }
     }
+    // Everything shown on Knulli / Android gets a folder, even consoles with no known id.
+    if (result.empty() && !Blacklist::Enabled()) result = ConsoleIdFromName(scrapedName);
     // Debug print only when the console name changes to avoid flooding
     static std::string lastLoggedName;
     if (scrapedName != lastLoggedName) {

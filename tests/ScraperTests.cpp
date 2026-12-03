@@ -5,6 +5,7 @@
 // Build & run from the repo root: tests/run.sh
 #include "scraper/Hexrom/include/HexromScraper.h"
 #include "scraper/Romspedia/include/RomspediaScraper.h"
+#include "app/consolePolicies/ConsoleFolderMap.h"
 #include "scraper/GithubReleases/include/GitHubReleasesScraper.h"
 #include "scraper/Archive/include/ArchiveScraper.h"
 #include "scraper/Archive/include/ArchiveAccount.h"
@@ -213,6 +214,26 @@ int main() {
         checkEq(Blacklist::Normalize("PS2 ROMs &amp; ISOs (124)"), Blacklist::Normalize("PS2 ROMs & ISOs (124)"), "entities don't matter");
         check(Blacklist::Contains("Romspedia", "PS2 ROMs", false), "Romspedia section");
         check(!Blacklist::Contains("Romspedia", "GBA ROMs", false), "GBA allowed");
+    });
+    test("full access (Knulli / Android: every console)", [&] {
+        Blacklist::SetEnabled(false);
+        check(!Blacklist::Contains("Romspedia", "PS2 ROMs", false), "nothing hidden");
+        check(!Blacklist::Hides("Hexrom", "PS2 ROMs & ISOs (124)"), "Hexrom too");
+        checkEq(getFolderForScrapedConsole("PS2 ROMs"), "PS2", "PS2");
+        checkEq(getFolderForScrapedConsole("Nintendo Wii (WII) (1119)"), "WII", "Wii");
+        checkEq(getFolderForScrapedConsole("Wii U ROMs"), "WIIU", "Wii U");
+        checkEq(getFolderForScrapedConsole("Apple II (A2) (1264)"), "APPLE2", "Apple II isn't Atari 2600");
+        checkEq(getFolderForScrapedConsole("PC (1)"), "PC", "PC isn't PC Engine");
+        checkEq(getFolderForScrapedConsole("Sega Pico (SP) (63)"), "PICO", "Pico isn't PSP");
+        checkEq(getFolderForScrapedConsole("Wang VS ROMs"), "@wangvs", "unknown console: own folder");
+        checkEq(getFolderForScrapedConsole("GBA ROMs"), "GBA", "known consoles unchanged");
+        checkEq(ArchiveScraper::GuessFolder("Sony - PlayStation 2/Game.iso", "Redump PS2", ""), "PS2", "IA: PS2 pack");
+        checkEq(ArchiveScraper::GuessFolder("Game.nsp", "", ""), "SWITCH", "IA: Switch file");
+        checkEq(ArchiveScraper::GuessFolder("Nintendo - GameCube/Game.iso", "", ""), "GAMECUBE", "IA: GameCube isn't Neo Geo Pocket Color");
+        Blacklist::SetEnabled(true);   // the Trimui build
+        checkEq(ArchiveScraper::GuessFolder("Sony - PlayStation 2/Game.iso", "Redump PS2", ""), "", "Trimui: PS2 not playable");
+        checkEq(getFolderForScrapedConsole("Wang VS ROMs"), "", "Trimui: no folder for unknown consoles");
+        checkEq(getFolderForScrapedConsole("Apple II (A2) (1264)"), "APPLE2", "Trimui: Apple II still not Atari 2600");
     });
 
 

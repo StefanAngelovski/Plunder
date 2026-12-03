@@ -2,6 +2,7 @@
 
 #include "../Version.h"
 #include "../utils/include/HttpUtils.h"
+#include "../scraper/engine/Blacklist.h"
 #include "../app/consolePolicies/ConsoleFolderMap.h"
 
 #include <json-c/json.h>
@@ -190,6 +191,9 @@ std::shared_ptr<Data> loadFile(const std::string& path) {
             continue;
         }
         if (f[0] == "C" && f.size() >= 4) {
+            // The catalog has every console; the Trimui build hides the ones it can't
+            // play (their games are dropped below, as their console is unknown).
+            if (Blacklist::Hides(f[1], f[2])) continue;
             SiteData& site = data->sites[f[1]];
             site.byUrl[f[3]] = site.consoles.size();
             site.consoles.push_back({f[2], f[3], {}});

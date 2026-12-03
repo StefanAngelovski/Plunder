@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -11,7 +12,7 @@ struct ConsoleInfo {
 };
 
 inline const std::vector<ConsoleInfo>& AllConsoles() {
-    static const std::vector<ConsoleInfo> consoles = {
+    static std::vector<ConsoleInfo> consoles = {
         {"PANASONIC", "3DO"},
         {"AMIGA", "Amiga"},
         {"CPC", "Amstrad CPC"},
@@ -74,6 +75,24 @@ inline const std::vector<ConsoleInfo>& AllConsoles() {
         {"WSC", "WonderSwan Color"},
         {"X68000", "X68000"},
         {"ZXS", "ZX Spectrum"},
+        // Listed only on Knulli / Android
+        {"PS2", "PlayStation 2"}, {"PS3", "PlayStation 3"}, {"PS4", "PlayStation 4"}, {"PSV", "PlayStation Vita"},
+        {"GAMECUBE", "GameCube"}, {"WII", "Wii"}, {"WIIU", "Wii U"}, {"SWITCH", "Nintendo Switch"}, {"3DS", "Nintendo 3DS"},
+        {"XBOX", "Xbox"}, {"XBOX360", "Xbox 360"}, {"PC", "PC (Windows)"}, {"JAGUAR", "Atari Jaguar"},
+        {"NEOCD", "Neo Geo CD"}, {"APPLE2", "Apple II"}, {"APPLE2GS", "Apple IIGS"}, {"ARCHIMEDES", "Acorn Archimedes"},
+        {"ELECTRON", "Acorn Electron"}, {"ATOM", "Acorn Atom"}, {"BBC", "BBC Micro"}, {"GX4000", "Amstrad GX4000"},
+        {"ASTROCADE", "Bally Astrocade"}, {"CAMPLYNX", "Camputers Lynx"}, {"PV1000", "Casio PV-1000"}, {"CDI", "Philips CD-i"},
+        {"ADAM", "Coleco Adam"}, {"PLUS4", "Commodore Plus/4"}, {"ARCADIA", "Emerson Arcadia 2001"},
+        {"SCV", "Epoch Super Cassette Vision"}, {"FM7", "Fujitsu FM-7"}, {"SUPERACAN", "Super A'can"}, {"GAMATE", "Gamate"},
+        {"GAMECOM", "Tiger Game.com"}, {"GMASTER", "Hartung Game Master"}, {"GP32", "GamePark GP32"}, {"NGAGE", "Nokia N-Gage"},
+        {"PICO", "Sega Pico"}, {"ZX81", "ZX81"}, {"COCO", "Tandy Color Computer"}, {"ORIC", "Tangerine Oric"},
+        {"THOMSON", "Thomson MO/TO"}, {"TI99", "TI-99/4A"}, {"CREATIVISION", "VTech CreatiVision"}, {"LASER310", "VTech Laser 200/310"},
+        {"VSMILE", "VTech V.Smile"}, {"ADVISION", "Entex Adventure Vision"},
     };
+    static const bool sorted = [] {
+        std::sort(consoles.begin(), consoles.end(), [](const ConsoleInfo& a, const ConsoleInfo& b) { return a.name < b.name; });
+        return true;
+    }();
+    (void)sorted;
     return consoles;
 }

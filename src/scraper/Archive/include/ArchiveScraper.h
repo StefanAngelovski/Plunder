@@ -77,6 +77,8 @@ public:
     // extension, the folders/zip around it and the pack's title; "" if unknown
     // or a console the device can't play (PS2, Wii, ...).
     static std::string GuessFolder(const std::string& filePath, const std::string& packTitle, const std::string& emulator);
+    // GuessFolder without the Trimui build's "can't play" check.
+    static std::string guessFolder(const std::string& filePath, const std::string& packTitle, const std::string& emulator);
     // ROM folder for an IA emulator tag ("gba" -> "GBA"); "" if not a listed console.
     static std::string FolderForEmulator(const std::string& emulator);
     // Console label (as listed) for an emulator tag ("gba" -> "Game Boy Advance").

@@ -1,6 +1,7 @@
 #include "Blacklist.h"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -60,7 +61,19 @@ std::string Normalize(const std::string& name) {
     return s;
 }
 
+namespace {
+std::atomic<bool> g_enabled{true};
+}
+
+void SetEnabled(bool enabled) { g_enabled = enabled; }
+bool Enabled() { return g_enabled; }
+
+bool Hides(const std::string& site, const std::string& consoleLabel) {
+    return Contains(site, consoleLabel, site == "Hexrom");
+}
+
 bool Contains(const std::string& site, const std::string& consoleLabel, bool wholeFile) {
+    if (!g_enabled) return false;
     const Lists& l = lists();
     std::string n = Normalize(consoleLabel);
     if (wholeFile) return l.all.count(n) > 0;

@@ -10,6 +10,8 @@
 #include <SDL2/SDL.h>
 #include <json-c/json.h>
 
+#include "../scraper/engine/Blacklist.h"
+
 #if defined(PLUNDER_PLATFORM_ANDROID)
 #include <SDL2/SDL_system.h>
 #include <android/asset_manager.h>
@@ -56,6 +58,16 @@ const std::unordered_map<std::string, std::string> kFolders = {
     {"VB", "virtualboy"},         {"VECTREX", "vectrex"},         {"VIC20", "c20"},
     {"VIDEOPAC", "o2em"},         {"WS", "wswan"},                {"WSC", "wswanc"},
     {"X68000", "x68000"},         {"ZXS", "zxspectrum"},
+    // Listed only on Knulli / Android (full access)
+    {"PS2", "ps2"}, {"PS3", "ps3"}, {"PS4", "ps4"}, {"PSV", "psvita"}, {"GAMECUBE", "gamecube"}, {"WII", "wii"},
+    {"WIIU", "wiiu"}, {"SWITCH", "switch"}, {"3DS", "3ds"}, {"XBOX", "xbox"}, {"XBOX360", "xbox360"}, {"PC", "windows"},
+    {"JAGUAR", "jaguar"}, {"NEOCD", "neogeocd"}, {"APPLE2", "apple2"}, {"APPLE2GS", "apple2gs"},
+    {"ARCHIMEDES", "archimedes"}, {"ELECTRON", "electron"}, {"ATOM", "atom"}, {"BBC", "bbc"}, {"GX4000", "gx4000"},
+    {"ASTROCADE", "astrocde"}, {"CAMPLYNX", "camplynx"}, {"PV1000", "pv1000"}, {"CDI", "cdi"}, {"ADAM", "adam"},
+    {"PLUS4", "cplus4"}, {"ARCADIA", "arcadia"}, {"SCV", "scv"}, {"FM7", "fm7"}, {"SUPERACAN", "supracan"},
+    {"GAMATE", "gamate"}, {"GAMECOM", "gamecom"}, {"GMASTER", "gmaster"}, {"GP32", "gp32"}, {"NGAGE", "ngage"},
+    {"PICO", "pico"}, {"ZX81", "zx81"}, {"COCO", "coco"}, {"ORIC", "oric"}, {"THOMSON", "thomson"}, {"TI99", "ti99"},
+    {"CREATIVISION", "crvision"}, {"LASER310", "laser310"}, {"VSMILE", "vsmile"}, {"ADVISION", "advision"},
 };
 
 
@@ -79,6 +91,8 @@ const char* kDefaultRomRoot = "/storage/emulated/0/ROMs";
 const std::unordered_map<std::string, std::string> kAndroidFolders = {
     {"AMIGA", "amiga"}, {"SG1000", "sg-1000"}, {"VIC20", "vic20"}, {"VIDEOPAC", "odyssey2"},
     {"WS", "wonderswan"}, {"WSC", "wonderswancolor"},
+    {"GAMECUBE", "gc"}, {"3DS", "n3ds"}, {"JAGUAR", "atarijaguar"}, {"BBC", "bbcmicro"}, {"CDI", "cdimono1"},
+    {"PLUS4", "plus4"}, {"PICO", "segapico"},
 };
 
 #else  // Trimui stock OS / CrossMix
@@ -132,6 +146,14 @@ const std::string& AppDir() {
 std::string AppPath(const std::string& relative) { return AppDir() + "/" + relative; }
 
 std::string RomFolder(const std::string& consoleId) {
+    // "@name": a console with no known id, listed on Knulli / Android only.
+    if (!consoleId.empty() && consoleId[0] == '@') {
+#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID)
+        return consoleId.substr(1);
+#else
+        return "";
+#endif
+    }
 #if defined(PLUNDER_PLATFORM_ANDROID)
     auto custom = kAndroidFolders.find(consoleId);
     if (custom != kAndroidFolders.end()) return custom->second;
@@ -234,6 +256,13 @@ std::string RomDir(const std::string& consoleId) {
         std::string dir = root + "/" + folder;
         if (isDir(dir)) return dir;
     }
+#if defined(PLUNDER_PLATFORM_KNULLI)
+    // Every console is listed on Knulli: create a missing system folder
+    // (devices that can't run a console simply have no folder for it yet).
+    std::string dir = kRomRoots.front() + "/" + folder;
+    makeDirs(dir);
+    if (isDir(dir)) return dir;
+#endif
     return "";
 #endif
 }
@@ -350,6 +379,7 @@ void redirectOutputToLogcat() {
 
 void Init() {
     redirectOutputToLogcat();
+    Blacklist::SetEnabled(false);   // every console is listed on Android
     // assets.list (written by android/build.sh): first line identifies the
     // build, then one file per line. Unpack again whenever the build changes.
     std::string index;
@@ -423,7 +453,14 @@ void InstallUpdate(const std::string& path) {
 
 #else
 
-void Init() {}
+void Init() {
+    // Only the Trimui stock / CrossMix build hides consoles it can't play.
+#if defined(PLUNDER_PLATFORM_KNULLI)
+    Blacklist::SetEnabled(false);
+#else
+    Blacklist::SetEnabled(true);
+#endif
+}
 
 void Quit() {}
 
