@@ -13,6 +13,11 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Improvements in this update
+- Touch screens: the Search & filter dialog in a game list can be used by touch. Tap the search field to type (on Android, the keyboard comes up), tap a dropdown and an option to pick it, and tap Apply.
+
 ## v2.8.1
 
 ### Improvements in this update

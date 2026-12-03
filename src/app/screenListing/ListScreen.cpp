@@ -578,6 +578,7 @@ void sendA(Screen& screen, MenuSystem& menuSystem) {
 }  // namespace
 
 void ListScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (filterForm && filterForm->visible()) { filterForm->tap(id); return; }
     if (id < 0 || id >= (int)items.size()) return;
     selectedIndex = id;
     sendA(*this, menuSystem);

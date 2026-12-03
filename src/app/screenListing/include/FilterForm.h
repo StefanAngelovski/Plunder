@@ -21,7 +21,13 @@ public:
     void handleInput(const SDL_Event& e);
     void render(SDL_Renderer* renderer);
 
+    // Touch: render() registers its fields, options and button as Touch items
+    // with ids from kTapBase; the list screen passes taps on them here.
+    static constexpr int kTapBase = 1 << 20;
+    bool tap(int id);
+
 private:
+    static constexpr int kOptionTap = 1000;   // kTapBase + kOptionTap + option index: a dropdown option
     int rowCount() const { return 1 + (int)fields_.size(); }  // search + dropdowns
     int applyIndex() const { return rowCount(); }
 

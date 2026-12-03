@@ -3,6 +3,7 @@
 #include "../ControllerButtons.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
+#include "../../utils/include/Touch.h"
 
 using namespace UiUtils;
 
@@ -52,10 +53,39 @@ void FilterForm::handleInput(const SDL_Event& e) {
     }
 }
 
+bool FilterForm::tap(int id) {
+    const int t = id - kTapBase;
+    if (!visible_ || t < 0) return false;
+    SDL_Event press;
+    SDL_zero(press);
+    press.type = press.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    press.cbutton.state = SDL_PRESSED;
+    press.cbutton.which = -1;
+    if (t >= kOptionTap) {   // an option of the open dropdown
+        if (pulldown_ && focus_ >= 1) { choices_[focus_ - 1] = t - kOptionTap; pulldown_ = false; }
+        return true;
+    }
+    if (keyboardOpen_) {
+        if (t == 0) {   // the search field again: bring the keyboard back
+            press.cbutton.button = BUTTON_A;
+            keyboard_.handleInput(press, search_, keyboardOpen_);
+            return true;
+        }
+        press.cbutton.button = BUTTON_B;   // anything else: done typing first
+        keyboard_.handleInput(press, search_, keyboardOpen_);
+    }
+    pulldown_ = false;
+    focus_ = t;
+    press.cbutton.button = BUTTON_A;   // then act on it like the A button
+    handleInput(press);
+    return true;
+}
+
 void FilterForm::render(SDL_Renderer* r) {
     if (!visible_) return;
     const ThemeColors& t = Theme::getInstance().colors();
     DrawScrim(r);
+    Touch::Block();   // the list under the dialog can't be tapped
 
     // Height fits the rows; with the keyboard open, enough room for it.
     int height = kRowsTop + rowCount() * kRowStep + 10 + 50 + 32;
@@ -74,6 +104,7 @@ void FilterForm::render(SDL_Renderer* r) {
                  focused ? t.textPrimary : t.textSecondary);
         FillRoundedRect(r, field, 12, focused || (i == 0 && keyboardOpen_) ? Lighten(t.backgroundDark, 0.06f) : WithAlpha(t.backgroundDark, 170));
         if (focused || (i == 0 && keyboardOpen_)) DrawFocusRing(r, field, 12, t.accentPrimary, 2, 2);
+        Touch::AddItem(SDL_Rect{x + 16, field.y - 4, field.x + field.w - x - 16, kFieldH + 8}, kTapBase + i);   // label + field
         int textY = field.y + (kFieldH - TextHeight(valueFont)) / 2;
         if (i == 0) {
             bool empty = search_.empty();
@@ -94,6 +125,7 @@ void FilterForm::render(SDL_Renderer* r) {
         FillRoundedRect(r, apply, 14, focused ? t.accentPrimary : WithAlpha(t.accentPrimary, 50));
         if (focused) DrawFocusRing(r, apply, 14, t.accentPrimary, 3, 3);
         RenderTextCenteredInBox(r, GetFont(18, true), fields_.empty() ? "Search" : "Apply filters", apply, Color(focused ? t.backgroundDark : t.textPrimary));
+        Touch::AddItem(apply, kTapBase + applyIndex());
     }
 
     if (pulldown_) {
@@ -111,6 +143,7 @@ void FilterForm::render(SDL_Renderer* r) {
             SDL_Rect row{list.x + 6, list.y + 6 + i * itemH, list.w - 12, itemH};
             bool sel = idx == pullIndex_;
             if (sel) FillRoundedRect(r, row, 10, WithAlpha(t.accentPrimary, 60));
+            Touch::AddItem(row, kTapBase + kOptionTap + idx);
             DrawText(r, valueFont, Ellipsize(valueFont, options[idx], row.w - 24), row.x + 14, row.y + (itemH - TextHeight(valueFont)) / 2,
                      sel ? t.textPrimary : t.textSecondary);
         }
