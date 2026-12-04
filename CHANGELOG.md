@@ -13,6 +13,12 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Improvements in this update
+- New ROM site: **Vimm's Lair**. Browse its consoles (the Trimui build hides the ones it can't play), page through each console letter by letter, and search. Covers come from Vimm's box art, and multi-disc games download every disc.
+- Vimm's Lair shows its downloads only after a quick "are you human" check in a real browser. On Android, Download opens the check in Plunder; pass it once and the download starts. On the Trimui and Knulli, pass it on your phone or PC and enter the session code under **Settings > Vimm's Lair**. Plunder asks again when the session runs out.
+
 ## v2.8.2
 
 ### Improvements in this update

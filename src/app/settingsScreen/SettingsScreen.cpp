@@ -2,15 +2,16 @@
 #include "../../Version.h"
 #include "../../utils/include/Theme.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
+#include "../../scraper/Vimm/include/VimmAccount.h"
 
 #include "../../platform/Platform.h"
 #define CONFIG_PATH (Platform::AppPath("config.json").c_str())  // valid until the end of the statement
 #define CACHE_PATH (Platform::AppPath("cache/").c_str())
 
 SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes, std::function<void()> onArchiveAccount,
-                               std::function<void()> onRomFolders)
+                               std::function<void()> onRomFolders, std::function<void()> onVimm)
     : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes), onArchiveCallback(onArchiveAccount),
-      onRomFoldersCallback(onRomFolders) {
+      onRomFoldersCallback(onRomFolders), onVimmCallback(onVimm) {
     setSubtitle("Plunder");
     introDisabled = isIntroDisabled();
     updateCheckboxLabel();
@@ -64,6 +65,10 @@ void SettingsScreen::updateCheckboxLabel() {
     // Internet Archive login (for login-only ROM packs)
     addItem("Internet Archive", "images/settingsmenu/account.png", [this]() {
         if (onArchiveCallback) onArchiveCallback();
+    });
+    // Vimm's Lair session (its human check)
+    addItem("Vimm's Lair", "images/settingsmenu/account.png", [this]() {
+        if (onVimmCallback) onVimmCallback();
     });
     // Add Back button
     addItem("Back", "images/settingsmenu/back.png", [this]() {
@@ -228,6 +233,11 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
         d.badge = loggedIn ? "On" : "Off";
         d.badgeOn = loggedIn;
         d.sublabel = loggedIn ? "Logged in" + (name.empty() ? std::string() : " as " + name) : "Log in for ROM packs";
+    } else if (label == "Vimm's Lair") {
+        bool saved = VimmAccount::HasSession();
+        d.badge = saved ? "On" : "Off";
+        d.badgeOn = saved;
+        d.sublabel = saved ? "Session saved" : "Pass the human check for downloads";
     } else if (label == "Themes") {
         std::string id = Theme::getInstance().getCurrentThemeId();
         if (!id.empty()) id[0] = (char)std::toupper((unsigned char)id[0]);

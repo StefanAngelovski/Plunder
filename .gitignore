@@ -41,3 +41,7 @@ android/.gradle/
 android/local.properties
 *.keystore
 *.jks
+
+# Sessions saved by the app when run from the repo
+archive_login.txt
+vimm_session.txt

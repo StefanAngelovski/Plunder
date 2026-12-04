@@ -7,7 +7,14 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.VideoView;
 
 import org.json.JSONObject;
@@ -44,7 +51,13 @@ public class PlunderActivity extends SDLActivity {
     /** Result of pickFolder, handled in src/platform/Platform.cpp. Empty path: canceled or not a local folder. */
     private static native void nativeFolderPicked(String key, String path, boolean canceled);
 
+    /** Result of verifyInBrowser: the site's cookies ("PHPSESSID=…; …"), or "" if closed before the check passed. */
+    private static native void nativeVerified(String cookies);
+
     private FrameLayout introView;
+    private LinearLayout verifyView;
+    private WebView verifyWeb;
+    private boolean verifyDone;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -101,13 +114,95 @@ public class PlunderActivity extends SDLActivity {
     }
 
     // While the intro plays, buttons skip it instead of reaching the app.
+    // While the check page is open, keys go to it; Back goes back in it, then closes it.
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (introView != null) {
             if (event.getAction() == KeyEvent.ACTION_UP) endIntro();
             return true;
         }
+        if (verifyView != null) {
+            int key = event.getKeyCode();
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    if (verifyWeb != null && verifyWeb.canGoBack()) verifyWeb.goBack();
+                    else endVerify("");
+                }
+                return true;
+            }
+            return verifyView.dispatchKeyEvent(event);
+        }
         return super.dispatchKeyEvent(event);
+    }
+
+    /**
+     * A site's "are you human" check (Vimm's Lair), passed by the user in a web
+     * view over the app. Once the page opens past the check (it has the download
+     * form), the site's cookies go back to native code (nativeVerified) and the
+     * view closes. Plunder itself never solves the check.
+     */
+    public static boolean verifyInBrowser(String url) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return false;
+        activity.runOnUiThread(() -> activity.showVerify(url));
+        return true;
+    }
+
+    private void showVerify(String url) {
+        if (verifyView != null) endVerify("");
+        verifyDone = false;
+        verifyView = new LinearLayout(this);
+        verifyView.setOrientation(LinearLayout.VERTICAL);
+        verifyView.setBackgroundColor(Color.BLACK);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        bar.setPadding(pad * 2, pad, pad, pad);
+        TextView title = new TextView(this);
+        title.setText("Pass the check, then Plunder continues on its own");
+        title.setTextColor(Color.WHITE);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(this);
+        close.setText("Close");
+        close.setOnClickListener(v -> endVerify(""));
+        bar.addView(close);
+        verifyView.addView(bar);
+
+        verifyWeb = new WebView(this);
+        WebSettings settings = verifyWeb.getSettings();
+        settings.setJavaScriptEnabled(true);   // the check is a script
+        settings.setDomStorageEnabled(true);
+        CookieManager.getInstance().setAcceptCookie(true);
+        verifyWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String pageUrl) {
+                // Past the check: the game page with its download form.
+                view.evaluateJavascript("document.getElementById('dl-form') !== null", result -> {
+                    if (!"true".equals(result) || verifyView == null) return;
+                    String cookies = CookieManager.getInstance().getCookie(pageUrl);
+                    endVerify(cookies == null ? "" : cookies);
+                });
+            }
+        });
+        verifyView.addView(verifyWeb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addContentView(verifyView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        verifyWeb.requestFocus();
+        verifyWeb.loadUrl(url);
+    }
+
+    private void endVerify(String cookies) {
+        if (verifyView == null) return;
+        ViewGroup parent = (ViewGroup) verifyView.getParent();
+        if (parent != null) parent.removeView(verifyView);
+        if (verifyWeb != null) verifyWeb.destroy();
+        verifyView = null;
+        verifyWeb = null;
+        if (!verifyDone) {
+            verifyDone = true;
+            nativeVerified(cookies);
+        }
     }
 
     /** ROMs are saved to a shared folder that emulators can read: needs "All files access". */

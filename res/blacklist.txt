@@ -143,3 +143,18 @@ Commodore Max Machine ROMs
 Wang VS ROMs
 Victor Wondermega ROMs
 Galaksija ROMs
+
+# Vimm's Lair unsupported consoles
+PlayStation 2
+PlayStation 3
+Xbox
+Xbox 360
+GameCube
+Wii
+WiiWare
+Wii U
+Nintendo 3DS
+New Nintendo 3DS
+Philips CD-i
+Atari Jaguar
+Atari Jaguar CD

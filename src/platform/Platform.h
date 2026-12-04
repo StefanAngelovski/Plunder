@@ -38,6 +38,14 @@ bool CanPickFolder();
 void PickFolder(const std::string& key);
 bool TakePickedFolder(std::string& key, std::string& path, bool& canceled);
 
+// A site's "are you human" check, passed by the user in a real browser
+// (Android: a web view over the app). VerifyInBrowser opens the page; when it
+// closes, TakeVerifyResult returns true once with the site's session cookie
+// (PHPSESSID) if the page opened past the check, or "" if it was closed first.
+bool CanVerifyInBrowser();
+void VerifyInBrowser(const std::string& url);
+bool TakeVerifyResult(std::string& session);
+
 // "Trimui", "Knulli" or "Android".
 const char* Name();
 

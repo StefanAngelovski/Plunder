@@ -9,6 +9,8 @@
 
 // Only include consoles that are actually supported (present in your supported consoles list)
 static const std::unordered_map<std::string, std::string> SCRAPED_TO_FOLDER = {
+    // Vimm's Lair names (VimmScraper::ConsoleName)
+    {"Nintendo Entertainment System", "FC"}, {"Super Nintendo", "SFC"}, {"Nintendo DS", "NDS"}, {"Nintendo DSi", "NDS"}, {"Sega Genesis", "MD"}, {"TurboGrafx-16", "PCE"}, {"TurboGrafx-CD", "TURBODUO"}, {"PlayStation Portable", "PSP"},
     // Hexrom mappings
     {"Amstrad CPC (CPC)", "CPC"},
     {"Atari 2600 (A2600)", "ATARI2600"},
@@ -195,6 +197,9 @@ static const std::unordered_map<std::string, std::string> FULL_ACCESS_CONSOLES =
     {"tangerine oric", "ORIC"}, {"thomson mo5", "THOMSON"}, {"ti-99/4a", "TI99"}, {"vtech creativision", "CREATIVISION"},
     {"vtech laser 200", "LASER310"}, {"vtech v smile", "VSMILE"}, {"adventure vision", "ADVISION"},
     {"victor wondermega", "SEGACD"},
+    // Vimm's Lair names
+    {"playstation 2", "PS2"}, {"playstation 3", "PS3"}, {"wiiware", "WII"}, {"new nintendo 3ds", "3DS"},
+    {"philips cd-i", "CDI"}, {"atari jaguar cd", ""},
     // Already known consoles under names the fuzzy match could get wrong
     {"amiga 500", "AMIGA"}, {"gce vectrex", "VECTREX"}, {"magnavox odyssey 2", "VIDEOPAC"}, {"mame 037b11", "MAME"},
     {"sharp x68000", "X68000"}, {"commodore pet", "CPET"}, {"commodore vic20", "VIC20"},

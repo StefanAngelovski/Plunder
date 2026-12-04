@@ -37,8 +37,20 @@ enum class Result { Ok, Failed, Canceled };
 Result Download(const Request& request, const std::string& path,
                 const std::function<bool(long long, long long)>& progress = nullptr, std::string* error = nullptr);
 
+// What a HEAD request (after redirects) tells about the file at the URL.
+struct RemoteFile {
+    bool ok = false;                   // the server answered with a 2xx
+    long long size = -1;               // -1 if unknown
+    std::string fileName;              // from Content-Disposition; "" if not given
+};
+RemoteFile Head(const Request& request);
+
 // Size of the file at the URL (HEAD request, after redirects); -1 if unknown.
 long long RemoteSize(const Request& request);
+
+// The file name in a Content-Disposition header value
+// ("attachment; filename=\"Game (USA).zip\"" -> "Game (USA).zip"); "" if none.
+std::string DispositionFileName(const std::string& headerValue);
 
 // CA certificates used to check HTTPS servers. Default: the Linux bundle
 // /etc/ssl/certs/ca-certificates.crt. Call before the first request.

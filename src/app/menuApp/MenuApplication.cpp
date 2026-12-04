@@ -9,6 +9,7 @@
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
+#include "../settingsScreen/include/VimmSessionScreen.h"
 #include "../settingsScreen/include/RomFoldersScreen.h"
 #include <regex>
 
@@ -415,6 +416,9 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
         auto scraper = currentScraper();
         std::cout << "[MenuApplication] Current scraper available: " << (scraper != nullptr) << std::endl;
         GameDetails details = scraper ? scraper->fetchGameDetails(game.downloadUrl) : GameDetails{};
+        // A page the site didn't show (Vimm's human check): what the list knew.
+        if (details.title.empty() && !details.verifyUrl.empty()) details.title = game.label;
+        if (details.iconUrl.empty() && !details.verifyUrl.empty()) details.iconUrl = game.imagePath;
         // The ROM folder comes from the list's console, unless the site already
         // resolved it (Internet Archive knows each game's console itself).
         if (details.mappedFolder.empty()) {
@@ -544,7 +548,8 @@ void MenuApplication::setupScreens() {
             [this]() { menuSystem->popScreen(); },
             showThemes,
             [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); },
-            [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); }
+            [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); },
+            [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); }
         ));
     });
     carousel->addItem("Exit", "", [this]() { running = false; });

@@ -442,6 +442,29 @@ bool TakePickedFolder(std::string& key, std::string& path, bool& canceled) {
     return true;
 }
 
+std::mutex g_verifyMutex;
+bool g_verifyReady = false;
+std::string g_verifySession;
+
+bool CanVerifyInBrowser() { return true; }
+
+void VerifyInBrowser(const std::string& url) {
+    if (!callActivity("verifyInBrowser", "(Ljava/lang/String;)Z", url)) {
+        std::lock_guard<std::mutex> lock(g_verifyMutex);
+        g_verifyReady = true;
+        g_verifySession.clear();
+    }
+}
+
+bool TakeVerifyResult(std::string& session) {
+    std::lock_guard<std::mutex> lock(g_verifyMutex);
+    if (!g_verifyReady) return false;
+    g_verifyReady = false;
+    session = g_verifySession;
+    g_verifySession.clear();
+    return true;
+}
+
 void Quit() {
     std::fflush(nullptr);
     std::_Exit(0);   // no static destructors: background threads may still be running
@@ -468,6 +491,10 @@ bool CanPickFolder() { return false; }
 void PickFolder(const std::string&) {}
 bool TakePickedFolder(std::string&, std::string&, bool&) { return false; }
 
+bool CanVerifyInBrowser() { return false; }
+void VerifyInBrowser(const std::string&) {}
+bool TakeVerifyResult(std::string&) { return false; }
+
 void InstallUpdate(const std::string&) {
     // launch.sh unpacks the staged zip (see UpdateChecker::writeUpdateMarker) on the next start.
     std::exit(0);
@@ -486,5 +513,13 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_Plunde
     Platform::g_pickPath = Platform::fromJava(env, path);
     Platform::g_pickCanceled = canceled;
     Platform::g_pickReady = true;
+}
+
+// PlunderActivity.nativeVerified (Java, UI thread): the site's cookies, or "" if closed before the check passed.
+extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeVerified(
+        JNIEnv* env, jclass, jstring session) {
+    std::lock_guard<std::mutex> lock(Platform::g_verifyMutex);
+    Platform::g_verifySession = Platform::fromJava(env, session);
+    Platform::g_verifyReady = true;
 }
 #endif

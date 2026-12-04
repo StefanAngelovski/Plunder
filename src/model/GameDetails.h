@@ -11,6 +11,12 @@ struct GameDetailField {
     UiUtils::Color color;
 };
 
+// A further file of the same game (Disc 2, Disc 3...).
+struct GameDownload {
+    std::string url;
+    std::string fileName;
+};
+
 struct GameDetails {
     std::string title;
     std::string iconUrl;
@@ -23,6 +29,11 @@ struct GameDetails {
     std::string about;
     std::string downloadUrl;
     std::string downloadNote;  // why there is no downloadUrl (shown when Download is pressed)
+    std::string downloadFileName;  // file name for downloadUrl when its URL has none ("" = from the URL)
+    std::vector<GameDownload> moreDownloads;  // further discs, downloaded after downloadUrl
+    // Set when the site wants a human check (Vimm's Lair) before it shows the
+    // download: the page to open in a browser. downloadUrl is empty then.
+    std::string verifyUrl;
     std::string language; 
     std::string consoleName; 
     std::string mappedFolder; // persistent resolved folder mapping for console

@@ -9,6 +9,9 @@
 #include "scraper/GithubReleases/include/GitHubReleasesScraper.h"
 #include "scraper/Archive/include/ArchiveScraper.h"
 #include "scraper/Archive/include/ArchiveAccount.h"
+#include "scraper/Vimm/include/VimmScraper.h"
+#include "scraper/Vimm/include/VimmAccount.h"
+#include "net/Http.h"
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
 
@@ -347,6 +350,111 @@ int main() {
         check(cookies.find("secret") == std::string::npos && cookies.find("\tb\n") == std::string::npos, "S3 keys not stored");
         checkEq(ArchiveAccount::CookieFileFor("https://hexrom.com/x"), "", "never sent to other sites");
         checkEq(ArchiveAccount::CookieFileFor("https://evilarchive.org/x"), "", "look-alike host");
+    });
+
+    // ---- Vimm's Lair ----------------------------------------------------------------------
+    VimmScraper vimm;
+    test("vimm: consoles", [&] {
+        auto consoles = vimm.parseConsoles(fixture("vimm/consoles.html"));
+        checkCount(consoles.size(), 25, "consoles and handhelds a Trimui can play (39 on the page)");
+        check(find(consoles, "PlayStation 2") == nullptr, "PS2 hidden on the Trimui");
+        const ListItem* gba = find(consoles, "Game Boy Advance");
+        check(gba != nullptr, "GBA listed under its full name");
+        if (gba) checkEq(gba->downloadUrl, "https://vimm.net/vault/GBA", "GBA url");
+        check(find(consoles, "Nintendo Entertainment System") != nullptr, "the site's \"Nintendo\" is the NES");
+        // Every console maps to a ROM folder.
+        for (const auto& c : consoles) check(!getFolderForScrapedConsole(c.label).empty(), "folder for " + c.label);
+        checkEq(getFolderForScrapedConsole("Game Boy Advance"), "GBA", "GBA folder");
+        checkEq(getFolderForScrapedConsole("Nintendo Entertainment System"), "FC", "NES folder");
+        checkEq(getFolderForScrapedConsole("PlayStation"), "PS", "PS1 folder");
+        checkEq(getFolderForScrapedConsole("PlayStation Portable"), "PSP", "PSP folder (not PS1)");
+        checkEq(getFolderForScrapedConsole("TurboGrafx-CD"), "TURBODUO", "TurboGrafx-CD folder");
+        // Knulli / Android: all 39, each in its own folder.
+        Blacklist::SetEnabled(false);
+        auto all = vimm.parseConsoles(fixture("vimm/consoles.html"));
+        checkCount(all.size(), 39, "every console on Knulli / Android");
+        for (const auto& c : all) check(!getFolderForScrapedConsole(c.label).empty(), "folder for " + c.label);
+        checkEq(getFolderForScrapedConsole("PlayStation 2"), "PS2", "PS2 folder (not PS1)");
+        checkEq(getFolderForScrapedConsole("PlayStation 3"), "PS3", "PS3 folder");
+        checkEq(getFolderForScrapedConsole("Xbox 360 (Digital)"), "XBOX360", "Xbox 360 digital");
+        checkEq(getFolderForScrapedConsole("New Nintendo 3DS"), "3DS", "New 3DS");
+        checkEq(getFolderForScrapedConsole("WiiWare"), "WII", "WiiWare");
+        Blacklist::SetEnabled(true);
+    });
+    test("vimm: game list (one letter)", [&] {
+        auto page = vimm.parseList(fixture("vimm/list_gba_a.html"));
+        checkCount(page.first.size(), 44, "games on the A page");
+        if (!page.first.empty()) {
+            checkEq(page.first[0].label, "Ace Combat Advance", "first game");
+            checkEq(page.first[0].downloadUrl, "https://vimm.net/vault/5033", "game page");
+            checkEq(page.first[0].imagePath, "https://dl.vimm.net/image.php?type=box&id=5033", "box art");
+            checkEq(page.first[0].rating, "7.7", "rating");
+            checkEq(page.first[0].console, "", "no console column in a console's list");
+        }
+        const ListItem* ags = find(page.first, "AGS Aging Cartridge (Test Program)");
+        check(ags != nullptr, "version links (?v=9.0) are games too");
+        if (ags) checkEq(ags->downloadUrl, "https://vimm.net/vault/48160?v=9.0", "version link kept");
+        auto sections = VimmScraper::SectionUrls("https://vimm.net/vault/GBA");
+        checkCount(sections.size(), 27, "# and A-Z");
+        checkEq(sections[0], "https://vimm.net/vault/?p=list&system=GBA&section=number", "# page");
+        checkEq(sections[1], "https://vimm.net/vault/GBA/A", "A page");
+    });
+    test("vimm: search", [&] {
+        auto page = vimm.parseList(fixture("vimm/search_mario.html"));
+        check(page.first.size() > 50, "results", std::to_string(page.first.size()));
+        checkCount(page.second, 4, "pages");
+        if (!page.first.empty()) {
+            checkEq(page.first[0].label, "2 Games in 1: Dr. Mario + Puzzle League", "first result");
+            checkEq(page.first[0].console, "Game Boy Advance", "console from the System column");
+        }
+    });
+    test("vimm: human check page", [&] {
+        bool needsCheck = false;
+        GameDetails d = vimm.parseDetails(fixture("vimm/details_check.html"), needsCheck);
+        check(needsCheck, "recognized");
+        checkEq(d.downloadUrl, "", "no link");
+    });
+    test("vimm: game details", [&] {
+        bool needsCheck = true;
+        GameDetails d = vimm.parseDetails(fixture("vimm/details_acecombat.html"), needsCheck);
+        check(!needsCheck, "a real game page");
+        checkEq(d.title, "Ace Combat Advance", "title");
+        checkEq(d.consoleName, "Game Boy Advance", "console");
+        checkEq(d.language, "USA, Europe", "regions");
+        checkEq(d.releaseDate, "2005", "year");
+        checkEq(d.fileSize, "1.94 MB", "size");
+        checkEq(d.iconUrl, "https://dl.vimm.net/image.php?type=box&id=5033", "cover");
+        checkEq(d.downloadUrl, "https://dl3.vimm.net/?mediaId=3868&token=TESTTOKEN%2B%2F%3D", "download link with the page's token");
+        checkCount(d.moreDownloads.size(), 0, "one file");
+        check(d.downloadNote.empty(), "nothing blocks the download", d.downloadNote);
+    });
+    test("vimm: multi-disc game", [&] {
+        bool needsCheck = true;
+        GameDetails d = vimm.parseDetails(fixture("vimm/details_ff7.html"), needsCheck);
+        checkEq(d.title, "Final Fantasy VII", "title");
+        checkEq(d.consoleName, "PlayStation", "console");
+        checkEq(d.downloadUrl, "https://dl3.vimm.net/?mediaId=43962&token=TESTTOKEN%2B%2F%3D", "disc 1");
+        checkCount(d.moreDownloads.size(), 2, "discs 2 and 3");
+        if (d.moreDownloads.size() == 2) {
+            checkEq(d.moreDownloads[0].url, "https://dl3.vimm.net/?mediaId=43963&token=TESTTOKEN%2B%2F%3D", "disc 2");
+            checkEq(d.moreDownloads[1].url, "https://dl3.vimm.net/?mediaId=43964&token=TESTTOKEN%2B%2F%3D", "disc 3");
+        }
+        checkEq(d.fileSize, "1.28 GB", "all discs together");
+    });
+    test("vimm: session", [&] {
+        checkEq(VimmAccount::ParseSessionId("0123456789abcdef0123456789abcdef"), "0123456789abcdef0123456789abcdef", "bare code");
+        checkEq(VimmAccount::ParseSessionId(" PHPSESSID=0123456789abcdef0123456789abcdef; counted=1 "), "0123456789abcdef0123456789abcdef", "cookie line");
+        checkEq(VimmAccount::ParseSessionId("PHPSESSID 0123456789abcdef0123456789abcdef"), "0123456789abcdef0123456789abcdef", "copied from a cookie table");
+        checkEq(VimmAccount::ParseSessionId("hello"), "", "too short");
+        checkEq(VimmAccount::ParseSessionId("0123456789abcdef0123456789abcdef\";rm"), "", "odd characters");
+        check(VimmAccount::IsVimmUrl("https://dl3.vimm.net/?mediaId=1"), "download server");
+        check(!VimmAccount::IsVimmUrl("https://notvimm.net/"), "look-alike host");
+        check(!VimmAccount::IsVimmUrl("http://vimm.net/"), "https only");
+        checkEq(VimmAccount::CookieFileFor("https://hexrom.com/x"), "", "never sent to other sites");
+        checkEq(Http::DispositionFileName("attachment; filename=\"Final Fantasy VII (Europe) (Disc 1).7z\""),
+                "Final Fantasy VII (Europe) (Disc 1).7z", "file name from Content-Disposition");
+        checkEq(Http::DispositionFileName(" attachment; filename=\"../../evil.zip\""), "evil.zip", "no folders in the name");
+        checkEq(Http::DispositionFileName("attachment; filename=a.zip; size=3"), "a.zip", "unquoted");
     });
 
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);

@@ -1,5 +1,6 @@
 #include "include/HttpUtils.h"
 #include "../net/Http.h"
+#include "../scraper/Vimm/include/VimmAccount.h"
 
 #include <cstdio>
 
@@ -29,6 +30,8 @@ bool downloadImage(const std::string& url, const std::string& outputPath) {
     Http::Request r;
     r.url = url;
     r.timeoutSeconds = 60;
+    // Vimm's image server sends a placeholder unless the picture is asked for from its pages.
+    if (VimmAccount::IsVimmUrl(url)) r.referer = "https://vimm.net/";
     return Http::Download(r, outputPath) == Http::Result::Ok;
 }
 

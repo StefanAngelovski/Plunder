@@ -11,7 +11,7 @@ cd "$root"
 g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
     tests/ScraperTests.cpp tools/catalog/stubs.cpp \
     src/scraper/engine/*.cpp src/scraper/Hexrom/HexromScraper.cpp src/scraper/Romspedia/RomspediaScraper.cpp \
-    src/scraper/Archive/*.cpp \
+    src/scraper/Archive/*.cpp src/scraper/Vimm/*.cpp \
     src/scraper/GithubReleases/GitHubReleasesScraper.cpp \
     src/utils/HttpUtils.cpp src/net/Http.cpp \
     "$out/htmlq.o" -o "$out/scraper_tests" -ljson-c -lcurl

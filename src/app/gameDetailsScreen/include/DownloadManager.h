@@ -50,6 +50,9 @@ public:
 private:
     // Worker thread function
     void downloadWorker(const std::string& url, const std::string& outPath, const GameDetails& details);
+    // One file: download, then move/extract into the console's ROM folder.
+    // True if it was saved; downloadProgressText (prefixed) says what happened.
+    bool downloadOne(const std::string& url, const std::string& outPath, const GameDetails& details, const std::string& prefix);
     
     // Utility methods
     static std::string humanReadableSize(long bytes);

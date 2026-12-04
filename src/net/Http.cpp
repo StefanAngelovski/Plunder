@@ -1,5 +1,6 @@
 #include "Http.h"
 
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <mutex>
@@ -153,17 +154,64 @@ Result Download(const Request& request, const std::string& path,
     return Result::Failed;
 }
 
-long long RemoteSize(const Request& request) {
+std::string DispositionFileName(const std::string& value) {
+    // filename="a b.zip" or filename=a.zip (filename*= with an encoding is not used by the sites)
+    std::string lower = value;
+    for (auto& c : lower) c = (char)std::tolower((unsigned char)c);
+    size_t at = lower.find("filename=");
+    if (at == std::string::npos) return "";
+    size_t start = at + 9;
+    std::string name;
+    if (start < value.size() && value[start] == '"') {
+        size_t end = value.find('"', start + 1);
+        name = value.substr(start + 1, end == std::string::npos ? std::string::npos : end - start - 1);
+    } else {
+        size_t end = value.find_first_of("; \r\n", start);
+        name = value.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    }
+    // Only a plain file name: no folders.
+    size_t slash = name.find_last_of("/\\");
+    if (slash != std::string::npos) name = name.substr(slash + 1);
+    if (name == "." || name == "..") name.clear();
+    return name;
+}
+
+namespace {
+size_t onHeader(char* data, size_t size, size_t n, void* user) {
+    std::string line(data, size * n);
+    const std::string key = "content-disposition:";
+    if (line.size() > key.size()) {
+        std::string start = line.substr(0, key.size());
+        for (auto& c : start) c = (char)std::tolower((unsigned char)c);
+        if (start == key) {
+            std::string name = DispositionFileName(line.substr(key.size()));
+            if (!name.empty()) *static_cast<std::string*>(user) = name;
+        }
+    }
+    return size * n;
+}
+}  // namespace
+
+RemoteFile Head(const Request& request) {
+    RemoteFile out;
     Handle h;
-    if (!h.curl) return -1;
+    if (!h.curl) return out;
     Request r = request;
     r.compressed = false;
+    r.failOnHttpError = true;
     setup(h, r);
     curl_easy_setopt(h.curl, CURLOPT_NOBODY, 1L);
-    if (curl_easy_perform(h.curl) != CURLE_OK) return -1;
+    curl_easy_setopt(h.curl, CURLOPT_HEADERFUNCTION, onHeader);
+    curl_easy_setopt(h.curl, CURLOPT_HEADERDATA, &out.fileName);
+    if (curl_easy_perform(h.curl) != CURLE_OK) { out.fileName.clear(); return out; }
+    out.ok = true;
     curl_off_t size = -1;
-    if (curl_easy_getinfo(h.curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &size) != CURLE_OK) return -1;
-    return size >= 0 ? (long long)size : -1;
+    if (curl_easy_getinfo(h.curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &size) == CURLE_OK && size >= 0) out.size = (long long)size;
+    return out;
+}
+
+long long RemoteSize(const Request& request) {
+    return Head(request).size;
 }
 
 }  // namespace Http

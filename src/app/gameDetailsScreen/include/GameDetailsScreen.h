@@ -13,6 +13,7 @@
 #include <iostream>
 #include <limits.h>
 #include <memory>
+#include <mutex>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -76,6 +77,22 @@ class GameDetailsScreen : public Screen {
         // Download popup state
         bool showDownloadPopup = false;
         std::string downloadPopupMessage;
+
+        // Sites with a human check (Vimm's Lair, GameDetails::verifyUrl): the
+        // page is fetched again once there is a session, then the download starts.
+        struct Refetch {
+            std::mutex mutex;
+            bool busy = false, done = false;
+            GameDetails result;
+        };
+        std::shared_ptr<Refetch> refetch_ = std::make_shared<Refetch>();
+        int triedSession_ = 0;          // VimmAccount::Generation() the details were last fetched with
+        bool browserOpen_ = false;      // waiting for the check in the browser (Android)
+        void startDownloadNow();        // details.downloadUrl -> DownloadManager
+        void downloadNeedsCheck();      // Download pressed while the site wants the check
+        void openCheck();               // the browser (Android) or how to do it (elsewhere)
+        void startRefetch();
+        void pollCheck();               // results of the browser and of startRefetch()
         
         // Audio
         Mix_Chunk* cancelSound = nullptr;

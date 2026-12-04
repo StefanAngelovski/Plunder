@@ -4,9 +4,12 @@
 #include "../../scraper/engine/Url.h"
 #include <algorithm>
 #include "../../utils/include/Theme.h"
+#include "../../platform/Platform.h"
+#include "../../scraper/Vimm/include/VimmAccount.h"
+#include "../../scraper/Vimm/include/VimmScraper.h"
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
-    : details(details), iconTexture(iconTexture) {
+    : details(details), iconTexture(iconTexture), triedSession_(VimmAccount::Generation()) {
     // Initialize SDL_mixer for cancel sound
     if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 2048) == 0) {
         mixerInitialized = true;
@@ -143,7 +146,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const int actionY = cover.y + cover.h + 16;
     const SDL_Rect actionArea{colX + inset, actionY, coverW, actionH};
     if (!downloading) {
-        bool available = !details.downloadUrl.empty();
+        const bool needsCheck = details.downloadUrl.empty() && !details.verifyUrl.empty();
+        bool available = !details.downloadUrl.empty() || needsCheck;
         SDL_Rect btn = actionArea;
         const bool showFocus = buttonFocused && !TouchMode();
         if (showFocus) {
@@ -155,7 +159,14 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             StrokeRoundedRect(renderer, btn, 14, 2, available ? WithAlpha(t.accentPrimary, 140) : WithAlpha(t.textSecondary, 60));
         }
         SDL_Color fg = !available ? t.textSecondary : (showFocus ? t.backgroundDark : t.textPrimary);
-        RenderTextCenteredInBox(renderer, GetFont(19, true), available ? "Download" : "Unavailable", btn, Color(fg));
+        bool checking;
+        {
+            std::lock_guard<std::mutex> lock(refetch_->mutex);
+            checking = refetch_->busy;
+        }
+        const char* label = !available ? "Unavailable" : checking ? "Loading..." : browserOpen_ ? "Checking..." :
+                            needsCheck ? "Pass check & download" : "Download";
+        RenderTextCenteredInBox(renderer, GetFont(19, true), label, btn, Color(fg));
         Touch::AddItem(btn, 0);
     } else {
         std::string progressText = downloadManager.getProgressText();
@@ -339,41 +350,13 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         // Activate download button (A = select)
         if (buttonFocused && e.cbutton.button == BUTTON_A) {
             if (downloadManager.isDownloading()) return; // Guard
-            const std::string url = details.downloadUrl; // Should already be a direct link supplied by scraper
-            if (url.empty()) {
+            if (details.downloadUrl.empty() && !details.verifyUrl.empty()) { downloadNeedsCheck(); return; }
+            if (details.downloadUrl.empty()) {
                 showDownloadPopup = true;
                 downloadPopupMessage = details.downloadNote.empty() ? "No download link available." : details.downloadNote;
                 return;
             }
-            // Debug planned destination BEFORE starting download
-            if (!details.mappedFolder.empty()) {
-                printf("[Download] Will attempt move to mapped folder '%s' after completion.\n", details.mappedFolder.c_str());
-            } else {
-                printf("[Download] No mapped folder stored; file will be deleted after download per policy.\n");
-            }
-            // Derive filename from URL
-            std::string filename = "download.bin";
-            size_t slash = url.find_last_of('/');
-            if (slash != std::string::npos && slash + 1 < url.size()) filename = url.substr(slash + 1);
-            size_t q = filename.find('?'); if (q != std::string::npos) filename = filename.substr(0, q);
-            // "Super%20Mario%20World%20(USA).sfc" -> "Super Mario World (USA).sfc" (no path separators)
-            filename = Url::Decode(filename);
-            std::replace(filename.begin(), filename.end(), '/', '_');
-            if (filename.empty() || filename == "." || filename == "..") filename = "download.bin";
-            mkdir("downloads", 0755);
-            std::string downloadOutPath = std::string("downloads/") + filename;
-            
-            // Start download using DownloadManager
-            downloadManager.startDownload(url, downloadOutPath, details);
-            
-            // Setup callback to show completion popup
-            std::thread([this]() {
-                while (downloadManager.isDownloading()) {
-                    SDL_Delay(500); // Check every 500ms
-                }
-                downloadPopupMessage = downloadManager.getProgressText();
-                showDownloadPopup = true;
-            }).detach();
+            startDownloadNow();
             return;
         }
         // Down scrolls the About text; at its end it moves on to the Download button.
@@ -401,8 +384,117 @@ bool GameDetailsScreen::scrollBy(int dyPixels) {
     return true;
 }
 
+// Starts details.downloadUrl (and any further discs) into downloads/, moved to the ROM folder when done.
+void GameDetailsScreen::startDownloadNow() {
+    const std::string url = details.downloadUrl;
+    if (!details.mappedFolder.empty())
+        printf("[Download] Will attempt move to mapped folder '%s' after completion.\n", details.mappedFolder.c_str());
+    else
+        printf("[Download] No mapped folder stored; file will be deleted after download per policy.\n");
+    // File name: the site's (Content-Disposition) or the URL's last part.
+    std::string filename = details.downloadFileName;
+    if (filename.empty()) {
+        size_t slash = url.find_last_of('/');
+        if (slash != std::string::npos && slash + 1 < url.size()) filename = url.substr(slash + 1);
+        size_t q = filename.find('?'); if (q != std::string::npos) filename = filename.substr(0, q);
+        // "Super%20Mario%20World%20(USA).sfc" -> "Super Mario World (USA).sfc"
+        filename = Url::Decode(filename);
+    }
+    std::replace(filename.begin(), filename.end(), '/', '_');   // no path separators
+    if (filename.empty() || filename == "." || filename == "..") filename = "download.bin";
+    mkdir("downloads", 0755);
+    downloadManager.startDownload(url, std::string("downloads/") + filename, details);
+
+    // Completion popup
+    std::thread([this]() {
+        while (downloadManager.isDownloading()) SDL_Delay(500);
+        downloadPopupMessage = downloadManager.getProgressText();
+        showDownloadPopup = true;
+    }).detach();
+}
+
+// ---- Human check (Vimm's Lair) ----------------------------------------------------------------
+
+void GameDetailsScreen::downloadNeedsCheck() {
+    {
+        std::lock_guard<std::mutex> lock(refetch_->mutex);
+        if (refetch_->busy) return;
+    }
+    if (browserOpen_) return;
+    // A session saved since the page was loaded (Settings, or the browser): try the page again.
+    if (VimmAccount::HasSession() && VimmAccount::Generation() != triedSession_) { startRefetch(); return; }
+    openCheck();
+}
+
+void GameDetailsScreen::openCheck() {
+    if (Platform::CanVerifyInBrowser()) {
+        browserOpen_ = true;
+        Platform::VerifyInBrowser(details.verifyUrl);
+        return;
+    }
+    showDownloadPopup = true;
+    downloadPopupMessage = details.downloadNote + " That takes a real browser: on your phone or PC open " + details.verifyUrl +
+                           ", pass the check, then enter the session code under Settings > Vimm's Lair and press Download again.";
+}
+
+void GameDetailsScreen::startRefetch() {
+    triedSession_ = VimmAccount::Generation();
+    std::shared_ptr<Refetch> state = refetch_;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->busy = true;
+        state->done = false;
+    }
+    std::string url = details.verifyUrl;
+    std::thread([state, url]() {
+        GameDetails fresh = VimmScraper().fetchGameDetails(url);
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->result = fresh;
+        state->busy = false;
+        state->done = true;
+    }).detach();
+}
+
+void GameDetailsScreen::pollCheck() {
+    std::string session;
+    if (browserOpen_ && Platform::TakeVerifyResult(session)) {
+        browserOpen_ = false;
+        std::string error;
+        if (session.empty()) {
+            showDownloadPopup = true;
+            downloadPopupMessage = "The check wasn't finished, so Vimm's Lair didn't show the download.";
+        } else if (!VimmAccount::SetSession(session, error)) {
+            showDownloadPopup = true;
+            downloadPopupMessage = error;
+        } else {
+            startRefetch();
+        }
+    }
+    GameDetails fresh;
+    {
+        std::lock_guard<std::mutex> lock(refetch_->mutex);
+        if (!refetch_->done) return;
+        refetch_->done = false;
+        fresh = refetch_->result;
+    }
+    if (fresh.downloadUrl.empty()) {
+        if (!fresh.verifyUrl.empty()) { openCheck(); return; }   // the session didn't do it: check again
+        showDownloadPopup = true;
+        downloadPopupMessage = fresh.downloadNote.empty() ? "Couldn't load the game page. Check your connection." : fresh.downloadNote;
+        return;
+    }
+    // Keep what the list resolved (console, ROM folder, cover), take the rest from the page.
+    fresh.consoleName = details.consoleName.empty() ? fresh.consoleName : details.consoleName;
+    fresh.mappedFolder = details.mappedFolder.empty() ? getFolderForScrapedConsole(fresh.consoleName) : details.mappedFolder;
+    if (fresh.title.empty()) fresh.title = details.title;
+    details = fresh;
+    aboutWrapWidth = -1;
+    startDownloadNow();
+}
+
 // Analog stick: smooth scrolling of the About text.
 void GameDetailsScreen::tick() {
+    pollCheck();
     Uint32 now = SDL_GetTicks();
     float dt = aboutStickTick ? std::min(0.1f, (now - aboutStickTick) / 1000.0f) : 0.0f;
     aboutStickTick = now;

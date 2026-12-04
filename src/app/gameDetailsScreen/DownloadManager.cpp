@@ -2,6 +2,7 @@
 #include "../../net/Http.h"
 #include "../../utils/include/Archive.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
+#include "../../scraper/Vimm/include/VimmAccount.h"
 #include "../../platform/Platform.h"
 
 #include <cerrno>
@@ -36,6 +37,21 @@ bool moveFile(const std::string& from, const std::string& to) {
     std::remove(from.c_str());
     return true;
 }
+
+// Headers and cookies a site wants on its download requests.
+void prepareRequest(Http::Request& request) {
+    request.userAgent = "Mozilla/5.0 (X11; Linux x86_64)";
+    if (VimmAccount::IsVimmUrl(request.url)) {
+        request.referer = "https://vimm.net/";   // Vimm's download server refuses other referers
+        request.cookieFile = VimmAccount::CookieFileFor(request.url);
+    } else {
+        request.referer = "https://hexrom.com/";
+        request.cookieFile = ArchiveAccount::CookieFileFor(request.url);   // Internet Archive login, archive.org only
+    }
+}
+
+// Files a site adds to every archive, not part of the game.
+bool isSiteExtra(const std::string& name) { return name == "Vimm's Lair.txt"; }
 }  // namespace
 
 DownloadManager::DownloadManager() {
@@ -82,27 +98,55 @@ void DownloadManager::cancelDownload() {
 }
 
 void DownloadManager::downloadWorker(const std::string& url, const std::string& outPath, const GameDetails& details) {
+    // The game's files: the main one, then any further discs, one after another.
+    std::vector<std::pair<std::string, std::string>> parts{{url, outPath}};
+    for (const auto& extra : details.moreDownloads) {
+        std::string name = extra.fileName;
+        std::replace(name.begin(), name.end(), '/', '_');
+        if (name.empty() || name == "." || name == "..") name = "part" + std::to_string(parts.size() + 1) + ".bin";
+        parts.push_back({extra.url, outPath.substr(0, outPath.find_last_of('/') + 1) + name});
+    }
+    const int count = (int)parts.size();
+    std::string lastResult;
+    bool allOk = true;
+    for (int i = 0; i < count && !downloadCancelRequested; ++i) {
+        std::string prefix = count > 1 ? "Disc " + std::to_string(i + 1) + " of " + std::to_string(count) + ": " : "";
+        downloadCurrentBytes = 0;
+        downloadTotalBytes = 0;
+        downloadOutPath = parts[i].second;
+        if (!downloadOne(parts[i].first, parts[i].second, details, prefix)) { allOk = false; break; }
+        lastResult = downloadProgressText;
+    }
+    if (count > 1 && allOk && !downloadCancelRequested) {
+        // "Disc 3 of 3: Extracted to /x" -> "All 3 discs: Extracted to /x"
+        size_t colon = lastResult.find(": ");
+        downloadProgressText = "All " + std::to_string(count) + " discs: " + (colon == std::string::npos ? lastResult : lastResult.substr(colon + 2));
+    }
+    downloadInProgress = false;
+}
+
+bool DownloadManager::downloadOne(const std::string& url, const std::string& outPath, const GameDetails& details,
+                                  const std::string& prefix) {
     // Try to discover size (HEAD)
     long size = getRemoteFileSize(url);
     if (size > 0) downloadTotalBytes = size;
-    
+    downloadProgressText = prefix + "Starting...";
+
     Http::Request request;
     request.url = url;
-    request.referer = "https://hexrom.com/";
-    request.userAgent = "Mozilla/5.0 (X11; Linux x86_64)";
-    request.cookieFile = ArchiveAccount::CookieFileFor(url);   // Internet Archive login, archive.org only
+    prepareRequest(request);
 
     std::string error;
-    Http::Result result = Http::Download(request, outPath, [this](long long now, long long total) {
+    Http::Result result = Http::Download(request, outPath, [this, prefix](long long now, long long total) {
         if (downloadCancelRequested) return false;
         if (total > 0) downloadTotalBytes = (long)total;
         downloadCurrentBytes = (long)now;
         if (downloadTotalBytes > 0) {
             double pct = 100.0 * (double)now / (double)downloadTotalBytes;
-            downloadProgressText = humanReadableSize((long)now) + " / " + humanReadableSize(downloadTotalBytes) +
+            downloadProgressText = prefix + humanReadableSize((long)now) + " / " + humanReadableSize(downloadTotalBytes) +
                                    " (" + std::to_string((int)std::round(pct)) + "%)";
         } else {
-            downloadProgressText = humanReadableSize((long)now);
+            downloadProgressText = prefix + humanReadableSize((long)now);
         }
         return true;
     }, &error);
@@ -110,8 +154,7 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
     if (result == Http::Result::Canceled || downloadCancelRequested) {
         std::remove(outPath.c_str());
         downloadProgressText = "Download canceled.";
-        downloadInProgress = false;
-        return;
+        return false;
     }
     if (result == Http::Result::Failed) printf("[Download] %s failed: %s\n", url.c_str(), error.c_str());
 
@@ -147,7 +190,7 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                     mkdir(tmpDir.c_str(), 0755);
                     
                     // Show extraction message in UI
-                    downloadProgressText = "Extracting...";
+                    downloadProgressText = prefix + "Extracting...";
                     std::string extractError;
                     int ret = Archive::Extract(outPath, tmpDir, &extractError) ? 0 : 1;
                     if (ret != 0) {
@@ -162,6 +205,7 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                             struct dirent* de;
                             while ((de = readdir(d))) {
                                 if (std::string(de->d_name) == "." || std::string(de->d_name) == "..") continue;
+                                if (isSiteExtra(de->d_name)) continue;   // removed with the temp folder
                                 std::string from = tmpDir + "/" + de->d_name;
                                 std::string to = baseDir + "/" + de->d_name;
                                 rename(from.c_str(), to.c_str());
@@ -172,47 +216,47 @@ void DownloadManager::downloadWorker(const std::string& url, const std::string& 
                         std::remove(outPath.c_str());
                         // Remove temp dir (and anything that couldn't be moved)
                         removeTree(tmpDir);
-                        downloadProgressText = std::string("Extracted to ") + baseDir;
+                        downloadProgressText = prefix + std::string("Extracted to ") + baseDir;
                         printf("[Download] Extracted contents to %s (removed zip)\n", baseDir.c_str());
                     } else {
                         // Extraction failed -> attempt plain move of zip
                         if (moveFile(outPath, newPath)) {
                             downloadOutPath = newPath;
-                            downloadProgressText = std::string("Saved to ") + newPath + " (zip kept)";
+                            downloadProgressText = prefix + std::string("Saved to ") + newPath + " (zip kept)";
                             printf("[Download] Extraction failed; moved zip to %s\n", newPath.c_str());
                         } else {
                             if (std::remove(outPath.c_str()) == 0) printf("[Download] Extraction+move failed; zip deleted %s\n", outPath.c_str());
-                            downloadProgressText = "Download failed (extract+move).";
+                            downloadProgressText = prefix + "Download failed (extract+move).";
                         }
                     }
                 } else {
                     // Just move the zip or non-zip file
                     if (moveFile(outPath, newPath)) {
                         downloadOutPath = newPath;
-                        downloadProgressText = std::string("Saved to ") + newPath;
+                        downloadProgressText = prefix + std::string("Saved to ") + newPath;
                         printf("[Download] Moved file to %s\n", newPath.c_str());
                     } else {
                         if (std::remove(outPath.c_str()) == 0) printf("[Download] Move failed, file deleted: %s\n", outPath.c_str());
-                        downloadProgressText = "Download failed (move error).";
+                        downloadProgressText = prefix + "Download failed (move error).";
                     }
                 }
             } else {
                 if (std::remove(outPath.c_str()) == 0) printf("[Download] Console folder missing, file deleted: %s (mappedFolder=%s)\n", outPath.c_str(), details.mappedFolder.c_str());
-                downloadProgressText = "Download failed (console folder missing).";
+                downloadProgressText = prefix + "Download failed (console folder missing).";
             }
         } else {
             // No mapping persisted -> delete per earlier rule
             if (std::remove(outPath.c_str()) == 0) printf("[Download] No mapping (persisted empty), file deleted: %s\n", outPath.c_str());
-            downloadProgressText = "Download failed (no console mapping).";
+            downloadProgressText = prefix + "Download failed (no console mapping).";
         }
     } else {
-        downloadProgressText = "Download failed.";
+        downloadProgressText = prefix + "Download failed.";
     }
     // A game landed in a ROM folder: let the OS's game list know.
-    if (downloadProgressText.rfind("Saved to ", 0) == 0 || downloadProgressText.rfind("Extracted to ", 0) == 0)
-        Platform::RomsChanged();
-    
-    downloadInProgress = false;
+    const std::string outcome = downloadProgressText.substr(prefix.size());
+    const bool saved = outcome.rfind("Saved to ", 0) == 0 || outcome.rfind("Extracted to ", 0) == 0;
+    if (saved) Platform::RomsChanged();
+    return saved;
 }
 
 std::string DownloadManager::humanReadableSize(long bytes) {
@@ -234,7 +278,7 @@ std::string DownloadManager::humanReadableSize(long bytes) {
 long DownloadManager::getRemoteFileSize(const std::string& url) {
     Http::Request request;
     request.url = url;
-    request.cookieFile = ArchiveAccount::CookieFileFor(url);
+    prepareRequest(request);
     request.timeoutSeconds = 20;
     return (long)Http::RemoteSize(request);
 }
