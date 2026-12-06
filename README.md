@@ -1,6 +1,6 @@
 # 🏴‍☠️ Plunder  
 
-**A romsite scraper and frontend meant originally for the Trimui Smart Pro, now available to all handhelds running Knulli as well!**  
+**A romsite scraper and frontend for your favourite handhelds!**  
 
 Plunder makes it easy to browse, search, and download games directly from your device.  
 It works on the **stock Trimui OS**, **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)**, **[Knulli](https://knulli.org)** and **Android** (e.g. Retroid Pocket).  
