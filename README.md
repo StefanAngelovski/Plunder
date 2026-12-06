@@ -41,7 +41,7 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 
 ## ✨ Features  
 
-- Works with **stock OS**, **CrossMix OS** and **Knulli**  
+- Works with **stock OS**, **CrossMix OS**m **Knulli** and Android
 - Modular scraper design → easily expandable to more romsites  
 - Regex-powered scraping (with planned improvements for readability)  
 - Filtering system for faster game discovery  
