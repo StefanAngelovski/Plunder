@@ -11,6 +11,7 @@
 #include "scraper/Archive/include/ArchiveAccount.h"
 #include "scraper/Vimm/include/VimmScraper.h"
 #include "scraper/Vimm/include/VimmAccount.h"
+#include "scraper/ConsoleRoms/include/ConsoleRomsScraper.h"
 #include "net/Http.h"
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
@@ -139,7 +140,7 @@ int main() {
     test("romspedia: game list", [&] {
         auto page = romspedia.parseCards(fixture("romspedia/list_gba.html"), romspedia.definition().games);
         checkCount(page.first.size(), 47, "unique games (50 cards, 3 repeated; old regex found 25)");
-        checkCount(page.second, 3, "highest page linked");
+        checkCount(page.second, 41, "last page (from the \">>\" link)");
         const ListItem* em = find(page.first, "Pokemon Emerald");
         check(em != nullptr, "Emerald listed (title without ' ROM')");
         if (em) {
@@ -457,6 +458,69 @@ int main() {
         checkEq(Http::DispositionFileName("attachment; filename=a.zip; size=3"), "a.zip", "unquoted");
     });
 
+
+    // ---- ConsoleRoms ----------------------------------------------------------------------
+    ConsoleRomsScraper consoleroms;
+    test("consoleroms: consoles (sitemap)", [&] {
+        auto consoles = consoleroms.parseConsoleSitemap(fixture("consoleroms/consoles.xml"));
+        checkCount(consoles.size(), 42, "consoles after blacklist (51 in the sitemap)");
+        check(find(consoles, "PlayStation 2") == nullptr, "PS2 blacklisted");
+        Blacklist::SetEnabled(false);
+        checkCount(consoleroms.parseConsoleSitemap(fixture("consoleroms/consoles.xml")).size(), 51, "every console on Knulli/Android");
+        Blacklist::SetEnabled(true);
+        const ListItem* gba = find(consoles, "Game Boy Advance");
+        check(gba != nullptr, "GBA listed");
+        if (gba) checkEq(gba->downloadUrl, "https://www.consoleroms.com/roms/gba", "GBA url");
+        check(find(consoles, "Neo Geo") != nullptr, "'new-geo' (sic) named Neo Geo");
+        for (const ListItem& c : consoles)
+            check(!getFolderForScrapedConsole(c.label).empty(), "ROM folder for " + c.label);
+        checkEq(getFolderForScrapedConsole("Sega Genesis"), "MD", "Genesis -> MD");
+        checkEq(getFolderForScrapedConsole("Famicom"), "FC", "Famicom -> FC");
+        checkEq(getFolderForScrapedConsole("PlayStation"), "PS", "PlayStation -> PS");
+        checkEq(getFolderForScrapedConsole("PlayStation Portable"), "PSP", "PSP -> PSP");
+    });
+    test("consoleroms: game list", [&] {
+        auto page = consoleroms.parseCards(fixture("consoleroms/list_gba.html"), consoleroms.definition().games);
+        checkCount(page.first.size(), 16, "games on the page");
+        checkCount(page.second, 120, "highest page linked");
+        const ListItem* em = find(page.first, "Pokemon Emerald");
+        check(em != nullptr, "Emerald listed");
+        if (em) {
+            checkEq(em->downloadUrl, "https://www.consoleroms.com/roms/gba/pokemon-emerald", "Emerald page");
+            checkEq(em->imagePath, "https://www.consoleroms.com/img/roms/thumbs/pokemon-emerlad-thumb.jpg", "cover");
+        }
+        auto& d = consoleroms.definition();
+        checkEq(d.pageUrl("https://www.consoleroms.com/roms/gba", 3), "https://www.consoleroms.com/roms/gba/page/3", "page 3");
+        checkEq(d.pageUrl("https://www.consoleroms.com/search?search_term_string=mario", 2),
+                "https://www.consoleroms.com/search?search_term_string=mario&currentpage=2", "search page 2");
+    });
+    test("consoleroms: site search", [&] {
+        auto results = consoleroms.parseCards(fixture("consoleroms/search_mario.html"), consoleroms.definition().search).first;
+        checkCount(results.size(), 14, "results");
+        if (!results.empty()) {
+            checkEq(results[0].label, "Super Mario World", "first result");
+            checkEq(results[0].console, "SNES", "console tag");
+            checkEq(results[0].downloadUrl, "https://www.consoleroms.com/roms/snes/super-mario-world", "game page");
+        }
+    });
+    test("consoleroms: game details", [&] {
+        GameDetails d = consoleroms.parseDetails(fixture("consoleroms/details_emerald.html"));
+        checkEq(d.title, "Pokemon Emerald", "title");
+        checkEq(d.consoleName, "GBA", "console");
+        checkEq(d.fileSize, "6.65MB", "size");
+        checkEq(d.genre, "Role-Playing", "genre");
+        checkEq(d.language, "Japanese", "region");
+        checkEq(d.releaseDate, "2004", "year");
+        check(!d.downloads.empty(), "downloads");
+        check(d.about.size() > 100, "description", std::to_string(d.about.size()) + " chars");
+        checkEq(d.iconUrl, "https://www.consoleroms.com/img/roms/pokemon-emerlad-cover.jpg", "cover");
+    });
+    test("consoleroms: download link", [&] {
+        checkEq(consoleroms.parseDownloadLink(fixture("consoleroms/download_emerald.html")),
+                "https://downloads.consoleroms.com/roms/1986%20-%20Pokemon%20Emerald%20(U)(TrashMan).zip", "zip link, spaces encoded");
+        checkEq(consoleroms.definition().download.pageUrl("https://www.consoleroms.com/roms/gba/pokemon-emerald"),
+                "https://www.consoleroms.com/roms/gba/pokemon-emerald/download", "download page url");
+    });
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

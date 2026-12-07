@@ -59,6 +59,7 @@ void CarouselMenuScreen::addItem(const std::string& label, const std::string& im
         else if (label == "Romspedia") img = "images/consoles/romspedia.png";
         else if (label == "Internet Archive") img = "images/consoles/archive.png";
         else if (label == "Vimm's Lair") img = "images/consoles/vimm.png";
+        else if (label == "ConsoleRoms") img = "images/consoles/consoleroms.png";
     }
     items.push_back({label, img, action});
 }

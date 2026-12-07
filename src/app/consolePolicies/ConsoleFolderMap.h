@@ -11,6 +11,9 @@
 static const std::unordered_map<std::string, std::string> SCRAPED_TO_FOLDER = {
     // Vimm's Lair names (VimmScraper::ConsoleName)
     {"Nintendo Entertainment System", "FC"}, {"Super Nintendo", "SFC"}, {"Nintendo DS", "NDS"}, {"Nintendo DSi", "NDS"}, {"Sega Genesis", "MD"}, {"TurboGrafx-16", "PCE"}, {"TurboGrafx-CD", "TURBODUO"}, {"PlayStation Portable", "PSP"},
+    // ConsoleRoms names (ConsoleRomsScraper::ConsoleName) not covered elsewhere
+    {"MAME", "MAME"}, {"Turbo Duo", "TURBODUO"}, {"Sega NAOMI", "NAOMI"}, {"ScummVM", "SCUMMVM"}, {"Atari 2600", "ATARI2600"}, {"ZX Spectrum", "ZXS"}, {"Sega Dreamcast", "DC"}, {"Sega CD", "SEGACD"},
+    {"Commodore 64 Tapes", "C64"}, {"Commodore 64 Preservation", "C64"}, {"DOS", "DOS"}, {"CPS 1", "CPS1"}, {"CPS 2", "CPS2"}, {"Famicom", "FC"}, {"Sega Saturn", "SATURN"},
     // Hexrom mappings
     {"Amstrad CPC (CPC)", "CPC"},
     {"Atari 2600 (A2600)", "ATARI2600"},

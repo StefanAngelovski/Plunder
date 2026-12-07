@@ -14,8 +14,8 @@ std::string* detailField(GameDetails& d, std::string label) {
     std::transform(label.begin(), label.end(), label.begin(), ::tolower);
     while (!label.empty() && (label.back() == ':' || label.back() == ' ')) label.pop_back();
     if (label == "console") return &d.consoleName;
-    if (label == "size" || label == "file size") return &d.fileSize;
-    if (label == "publish" || label == "release" || label == "released" || label == "release year" || label == "release date") return &d.releaseDate;
+    if (label == "size" || label == "file size" || label == "filesize") return &d.fileSize;
+    if (label == "publish" || label == "release" || label == "released" || label == "release year" || label == "release date" || label == "year of release") return &d.releaseDate;
     if (label == "region" || label == "language") return &d.language;
     if (label == "downloads") return &d.downloads;
     if (label == "genre" || label == "category") return &d.genre;
@@ -94,7 +94,17 @@ std::pair<std::vector<ListItem>, int> DefinedScraper::parseCards(const std::stri
     }
     int maxPage = 0;
     if (!def_.pageLinks.empty())
-        for (Html::Node a : page.all(def_.pageLinks)) maxPage = std::max(maxPage, parsePageNumber(Html::text(a)));
+        for (Html::Node a : page.all(def_.pageLinks)) {
+            maxPage = std::max(maxPage, parsePageNumber(Html::text(a)));
+            // "Last" buttons (">>") show no number; their link does: …/page/120
+            std::string href = Html::attr(a, "href");
+            size_t at = href.rfind("/page/");
+            if (at != std::string::npos) {
+                std::string n = href.substr(at + 6);
+                while (!n.empty() && n.back() == '/') n.pop_back();
+                maxPage = std::max(maxPage, parsePageNumber(n));
+            }
+        }
     return {games, maxPage};
 }
 

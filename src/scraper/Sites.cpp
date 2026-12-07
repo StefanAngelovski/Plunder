@@ -4,16 +4,18 @@
 #include "Romspedia/include/RomspediaScraper.h"
 #include "Archive/include/ArchiveScraper.h"
 #include "Vimm/include/VimmScraper.h"
+#include "ConsoleRoms/include/ConsoleRomsScraper.h"
 
 namespace Sites {
 
-std::vector<std::string> Ids() { return {"Hexrom", "Romspedia", ArchiveScraper::kId, VimmScraper::kId}; }
+std::vector<std::string> Ids() { return {"Hexrom", "Romspedia", ArchiveScraper::kId, VimmScraper::kId, ConsoleRomsScraper::kId}; }
 
 std::shared_ptr<SiteScraper> Create(const std::string& id) {
     if (id == "Hexrom") return std::make_shared<HexromScraper>();
     if (id == "Romspedia") return std::make_shared<RomspediaScraper>();
     if (id == ArchiveScraper::kId) return std::make_shared<ArchiveScraper>();
     if (id == VimmScraper::kId) return std::make_shared<VimmScraper>();
+    if (id == ConsoleRomsScraper::kId) return std::make_shared<ConsoleRomsScraper>();
     return nullptr;
 }
 

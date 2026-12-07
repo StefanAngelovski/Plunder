@@ -11,7 +11,7 @@ htmlq_obj="$root/build/obj/crawler/htmlq.o"
 gcc -O2 -c src/scraper/engine/htmlq.c -o "$htmlq_obj"
 g++ -O2 -std=c++17 -Isrc $(sdl2-config --cflags) \
     tools/catalog/crawler.cpp tools/catalog/stubs.cpp \
-    src/scraper/Sites.cpp src/scraper/Hexrom/*.cpp src/scraper/Romspedia/*.cpp src/scraper/Archive/*.cpp src/scraper/Vimm/*.cpp \
+    src/scraper/Sites.cpp src/scraper/Hexrom/*.cpp src/scraper/Romspedia/*.cpp src/scraper/Archive/*.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
     src/scraper/engine/*.cpp \
     src/utils/HttpUtils.cpp src/net/Http.cpp src/utils/StringUtils.cpp \
     "$htmlq_obj" -o "$out" -lpthread -ljson-c -lcurl

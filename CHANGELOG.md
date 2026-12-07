@@ -13,6 +13,12 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Improvements in this update
+- New ROM site: **ConsoleRoms**. 51 consoles (42 on the Trimui), with covers, search and direct downloads, no checks or waiting.
+- Game lists on Romspedia now show their real page count ("Page 1 of 41" instead of "Page 1 of 3").
+
 ## v2.9.0
 
 ### Improvements in this update
