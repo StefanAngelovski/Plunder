@@ -13,7 +13,7 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v2.9.0
 
 ### Improvements in this update
 - New ROM site: **Vimm's Lair**. Browse its consoles (the Trimui build hides the ones it can't play), page through each console letter by letter, and search. Covers come from Vimm's box art, and multi-disc games download every disc.
