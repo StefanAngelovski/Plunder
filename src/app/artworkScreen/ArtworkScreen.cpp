@@ -21,7 +21,7 @@ using namespace UiUtils;
 namespace {
 constexpr int kRowH = 84, kRowGap = 10;
 constexpr int kAllH = 52;
-constexpr int kTapAll = 1000, kTapConfirmRemove = 1001, kTapConfirmKeep = 1002;
+constexpr int kTapAll = 1000, kTapConfirmRemove = 1001, kTapConfirmKeep = 1002, kTapEverything = 1003;
 const char* kManifestUrl = "https://github.com/StefanAngelovski/plunder-art/releases/latest/download/manifest.json";
 
 std::string manifestUrl() {
@@ -29,16 +29,6 @@ std::string manifestUrl() {
     return env && *env ? env : kManifestUrl;
 }
 
-const char* label(int a) {
-    switch (a) {
-        case 0: return "Download all";
-        case 1: return "Download";
-        case 2: return "Update";
-        case 3: return "Remove";
-        case 4: return "View";
-    }
-    return "";
-}
 
 std::string withCommas(long long n) {
     std::string s = std::to_string(n);
@@ -72,6 +62,18 @@ ArtworkScreen::ArtworkScreen() : loaded_(std::make_shared<Loaded>()) {
 
 ArtworkScreen::~ArtworkScreen() {
     if (loader_.joinable()) loader_.detach();   // it only writes to the shared state it owns a reference to
+}
+
+const char* ArtworkScreen::label(Action a) {
+    switch (a) {
+        case Action::DownloadAll: return "Download for my consoles";
+        case Action::DownloadEverything: return "Download all";
+        case Action::Download: return "Download";
+        case Action::Update: return "Update";
+        case Action::Remove: return "Remove";
+        case Action::View: return "View";
+    }
+    return "";
 }
 
 std::vector<ArtworkScreen::Row> ArtworkScreen::rows() const {
@@ -143,6 +145,20 @@ std::vector<const ArtworkScreen::Row*> ArtworkScreen::myConsolesToGet(const std:
     return out;
 }
 
+std::vector<const ArtworkScreen::Row*> ArtworkScreen::everythingToGet(const std::vector<Row>& list) {
+    std::vector<const Row*> out;
+    for (const auto& row : list)
+        if (row.listed && (row.state == Art::RowState::Download || row.state == Art::RowState::Update)) out.push_back(&row);
+    return out;
+}
+
+std::vector<ArtworkScreen::Action> ArtworkScreen::topActions(const std::vector<Row>& list) {
+    std::vector<Action> out;
+    if (!myConsolesToGet(list).empty()) out.push_back(Action::DownloadAll);
+    if (!everythingToGet(list).empty()) out.push_back(Action::DownloadEverything);
+    return out;
+}
+
 void ArtworkScreen::queuePack(const Art::PackInfo& pack) {
     Downloads::Queue* q = Downloads::App();
     if (!q || pack.url.empty()) return;
@@ -156,6 +172,11 @@ void ArtworkScreen::act(const Row& row, Action a, MenuSystem& menuSystem) {
             for (const Row* r : myConsolesToGet(list)) queuePack(r->pack);
             break;
         }
+        case Action::DownloadEverything: {
+            auto list = rows();
+            for (const Row* r : everythingToGet(list)) queuePack(r->pack);
+            break;
+        }
         case Action::Download: case Action::Update: queuePack(row.pack); break;
         case Action::Remove: confirmRemove_ = row.pack.key; confirmName_ = row.pack.name; break;
         case Action::View: menuSystem.openDownloads(); break;
@@ -164,12 +185,14 @@ void ArtworkScreen::act(const Row& row, Action a, MenuSystem& menuSystem) {
 }
 
 void ArtworkScreen::handleTap(int id, MenuSystem& menuSystem) {
+    moved_ = true;
     if (!confirmRemove_.empty()) {
         if (id == kTapConfirmRemove) { Art::Packs().Remove(confirmRemove_); confirmRemove_.clear(); }
         else if (id == kTapConfirmKeep) confirmRemove_.clear();
         return;
     }
     if (id == kTapAll) { act(Row{}, Action::DownloadAll, menuSystem); return; }
+    if (id == kTapEverything) { act(Row{}, Action::DownloadEverything, menuSystem); return; }
     auto list = rows();
     int row = id / 10, action = id % 10;
     if (row < 0 || row >= (int)list.size() || action >= (int)list[row].actions.size()) return;
@@ -185,20 +208,22 @@ void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         return;
     }
     auto list = rows();
-    const bool hasAll = !myConsolesToGet(list).empty();
-    const int first = hasAll ? -1 : 0;
+    const auto top = topActions(list);
+    const int first = top.empty() ? 0 : -1;
     focus_ = std::max(first, std::min(focus_, (int)list.size() - 1));
+    moved_ = true;
     switch (e.cbutton.button) {
         case BUTTON_B: menuSystem.popScreen(); return;
         case BUTTON_DPAD_DOWN: if (focus_ + 1 < (int)list.size()) { ++focus_; focusAction_ = 0; } break;
         case BUTTON_DPAD_UP: if (focus_ > first) { --focus_; focusAction_ = 0; } break;
         case BUTTON_DPAD_LEFT: focusAction_ = std::max(0, focusAction_ - 1); break;
         case BUTTON_DPAD_RIGHT:
-            if (focus_ >= 0 && focus_ < (int)list.size())
+            if (focus_ == -1) focusAction_ = std::min((int)top.size() - 1, focusAction_ + 1);
+            else if (focus_ >= 0 && focus_ < (int)list.size())
                 focusAction_ = std::max(0, std::min((int)list[focus_].actions.size() - 1, focusAction_ + 1));
             break;
         case BUTTON_A:
-            if (focus_ == -1) act(Row{}, Action::DownloadAll, menuSystem);
+            if (focus_ == -1) { if (focusAction_ < (int)top.size()) act(Row{}, top[focusAction_], menuSystem); }
             else if (focus_ >= 0 && focus_ < (int)list.size() && focusAction_ < (int)list[focus_].actions.size())
                 act(list[focus_], list[focus_].actions[focusAction_], menuSystem);
             break;
@@ -219,9 +244,10 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         if (done) m = loaded_->manifest;
     }
     auto list = rows();
-    const auto mine = myConsolesToGet(list);
-    const bool hasAll = !mine.empty();
+    const auto top = topActions(list);
+    const bool hasAll = !top.empty();
     const int first = hasAll ? -1 : 0;
+    if (hasAll && !moved_) focus_ = -1;   // the list arrives after the screen opens
     focus_ = std::max(first, std::min(focus_, std::max(first, (int)list.size() - 1)));
 
     int y = HEADER_H + 6;
@@ -237,15 +263,24 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         y += 34;
     }
     if (hasAll) {
-        SDL_Rect btn{MARGIN_X, y, SCREEN_W - 2 * MARGIN_X, kAllH};
-        const bool on = focus_ == -1 && !TouchMode();
-        FillRoundedRect(r, btn, 14, on ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
-        if (on) DrawFocusRing(r, btn, 14, t.accentPrimary, 2, 2);
-        long long bytes = 0;
-        for (const Row* row : mine) bytes += row->pack.bytes;
-        std::string text = "Download all for my consoles (" + std::to_string(mine.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes) + ")";
-        RenderTextCenteredInBox(r, GetFont(17, true), text, btn, Color(on ? t.backgroundDark : t.textPrimary));
-        Touch::AddItem(btn, kTapAll);
+        if (focus_ == -1 && focusAction_ >= (int)top.size()) focusAction_ = 0;
+        const int gap = 12, n = (int)top.size();
+        const int bw = (SCREEN_W - 2 * MARGIN_X - gap * (n - 1)) / n;
+        for (int i = 0; i < n; ++i) {
+            const bool mineBtn = top[i] == Action::DownloadAll;
+            const auto packs = mineBtn ? myConsolesToGet(list) : everythingToGet(list);
+            long long bytes = 0;
+            for (const Row* row : packs) bytes += row->pack.bytes;
+            const std::string count = std::to_string(packs.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes);
+            const std::string text = (mineBtn ? "Download for my consoles (" : "Download all (") + count + ")";
+            SDL_Rect btn{MARGIN_X + i * (bw + gap), y, bw, kAllH};
+            const bool on = focus_ == -1 && focusAction_ == i && !TouchMode();
+            FillRoundedRect(r, btn, 14, on ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
+            if (on) DrawFocusRing(r, btn, 14, t.accentPrimary, 2, 2);
+            TTF_Font* bf = GetFont(n > 1 ? 16 : 17, true);
+            RenderTextCenteredInBox(r, bf, Ellipsize(bf, text, bw - 24), btn, Color(on ? t.backgroundDark : t.textPrimary));
+            Touch::AddItem(btn, mineBtn ? kTapAll : kTapEverything);
+        }
         y += kAllH + 12;
     }
     if (list.empty() && done) {
@@ -276,7 +311,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         int bx = box.x + box.w - 14;
         std::vector<SDL_Rect> buttons(row.actions.size());
         for (int a = (int)row.actions.size() - 1; a >= 0; --a) {
-            int bw = std::max(110, TextWidth(btnFont, label((int)row.actions[a])) + 32);
+            int bw = std::max(110, TextWidth(btnFont, label(row.actions[a])) + 32);
             bx -= bw;
             buttons[a] = SDL_Rect{bx, box.y + (kRowH - 40) / 2, bw, 40};
             bx -= 10;
@@ -287,7 +322,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
             SDL_Color tone = danger ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
             FillRoundedRect(r, buttons[a], 12, on ? tone : WithAlpha(tone, 36));
             if (on) DrawFocusRing(r, buttons[a], 12, tone, 2, 2);
-            RenderTextCenteredInBox(r, btnFont, label((int)row.actions[a]), buttons[a],
+            RenderTextCenteredInBox(r, btnFont, label(row.actions[a]), buttons[a],
                                     Color(on ? (danger ? SDL_Color{255, 255, 255, 255} : t.backgroundDark) : (danger ? tone : t.textPrimary)));
             Touch::AddItem(buttons[a], idx * 10 + (int)a);
         }
@@ -339,9 +374,9 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         return;
     }
     std::vector<Hint> hints{{"DPAD", "Move"}};
-    if (focus_ == -1) hints.push_back({"A", "Download all"});
+    if (focus_ == -1) hints.push_back({"A", "Download"});
     else if (focus_ >= 0 && focus_ < (int)list.size() && focusAction_ < (int)list[focus_].actions.size())
-        hints.push_back({"A", label((int)list[focus_].actions[focusAction_])});
+        hints.push_back({"A", label(list[focus_].actions[focusAction_])});
     hints.push_back({"B", "Back"});
     DrawHints(r, hints);
 }

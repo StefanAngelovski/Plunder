@@ -24,7 +24,7 @@ public:
     void handleTap(int id, MenuSystem& menuSystem) override;
 
 private:
-    enum class Action { DownloadAll, Download, Update, Remove, View };
+    enum class Action { DownloadAll, DownloadEverything, Download, Update, Remove, View };
     struct Row {
         Art::PackInfo pack;
         Art::RowState state = Art::RowState::Download;
@@ -41,9 +41,15 @@ private:
     std::vector<Row> rows() const;
     // Listed packs to get for consoles that already have games (Download or Update).
     std::vector<const Row*> myConsolesToGet(const std::vector<Row>& list);
+    // Every listed pack not installed or out of date.
+    static std::vector<const Row*> everythingToGet(const std::vector<Row>& list);
+    // The buttons above the list: "My consoles" (when it has any) and "Download all".
+    std::vector<Action> topActions(const std::vector<Row>& list);
     void act(const Row& row, Action action, MenuSystem& menuSystem);
     void queuePack(const Art::PackInfo& pack);
 
+    static const char* label(Action a);
+    bool moved_ = false;            // the user has moved focus (don't jump to the top buttons)
     std::shared_ptr<Loaded> loaded_;
     std::map<std::string, bool> hasGames_;   // pack key -> ROM folder has games (checked once)
     bool hasGamesChecked_ = false;

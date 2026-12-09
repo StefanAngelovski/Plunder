@@ -23,7 +23,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - Plunder checks there's enough free space before a big download starts.
 - Android: downloads keep going when you switch to another app, with their progress in a notification. Tap it to get back to your downloads.
 - **Remove game** on a game's page, right under Installed, deletes the downloaded files (it asks first).
-- **Cover art packs**: Settings → **Artwork** downloads real box art for a console in one go (for example Game Boy Advance, about 4,500 covers). Games show the box art instead of each site's picture, wherever a match is found. **Download all for my consoles** gets the packs for consoles you already have games for. Packs update weekly and can be removed any time. Nothing extra ships with Plunder.
+- **Cover art packs**: Settings → **Artwork** downloads real box art for a console in one go (for example Game Boy Advance, about 4,500 covers). Games show the box art instead of each site's picture, wherever a match is found. **Download all** gets every pack, and **Download for my consoles** only the ones for consoles you already have games for. Packs update weekly and can be removed any time. Nothing extra ships with Plunder.
 - New **Cover Shape** setting: Wide, Square or Portrait game cards. The same box art is cropped to fit, so there's no extra download.
 - Screen titles are centered at the top so they're easier to read.
 - Android: a back button sits at the top left of every screen, in place of the button hints in the corner.
