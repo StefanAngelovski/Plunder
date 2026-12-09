@@ -24,3 +24,22 @@ g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/net/Http.cpp src/downloads/
 
 g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp -o "$out/art_tests"
 "$out/art_tests"
+
+# artpack: builds a pack index from libretro names; reports match rates.
+tools/art/build.sh "$out/artpack" >/dev/null
+rm -rf "$out/artpack_out" && "$out/artpack" index tests/fixtures/art/names.txt "$out/artpack_out" >/dev/null
+fail=0
+expect() { grep -qF -- "$2" "$out/artpack_out/$1" || { echo "  FAIL artpack: $1 lacks: $2"; fail=1; }; }
+refuse() { ! grep -qF -- "$2" "$out/artpack_out/$1" || { echo "  FAIL artpack: $1 has: $2"; fail=1; }; }
+expect index.tsv $'#plunder-art\tkeyVersion\t1'
+expect index.tsv $'advancewars\tAdvance Wars (USA).webp'
+expect index.tsv $'goldensunthelostage\tGolden Sun - The Lost Age (USA, Europe).webp'
+expect fetch.tsv $'Metroid Fusion (USA)\tMetroid Fusion (USA).webp'
+expect fetch.tsv $'Ys I & II (Japan)\tYs I _ II (Japan).webp'
+refuse fetch.tsv 'Beta'
+refuse fetch.tsv 'Tetris Worlds'
+refuse fetch.tsv 'Advance Wars (Europe)'
+mkdir -p "$out/artpack_packs/GBA" && cp "$out/artpack_out/index.tsv" "$out/artpack_packs/GBA/"
+"$out/artpack" report "$out/artpack_packs" tests/fixtures/art/catalog.tsv tests/fixtures/art/consolemap.tsv > "$out/artpack_report.md"
+grep -qE '^\| GBA \| Hexrom \| 2 \| 3 \|' "$out/artpack_report.md" || { echo "  FAIL artpack report:"; cat "$out/artpack_report.md"; fail=1; }
+[ $fail = 0 ] && echo "artpack checks passed" || exit 1
