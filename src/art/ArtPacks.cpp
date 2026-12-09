@@ -1,0 +1,205 @@
+#include "ArtPacks.h"
+
+#include <cerrno>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <dirent.h>
+#include <fstream>
+#include <sys/stat.h>
+
+#include <json-c/json.h>
+
+#include "../utils/include/Archive.h"
+
+namespace Art {
+namespace {
+
+std::string jsonString(json_object* o, const char* name) {
+    json_object* v = nullptr;
+    if (!json_object_object_get_ex(o, name, &v) || !json_object_is_type(v, json_type_string)) return "";
+    return json_object_get_string(v);
+}
+long long jsonInt(json_object* o, const char* name) {
+    json_object* v = nullptr;
+    if (!json_object_object_get_ex(o, name, &v)) return 0;
+    return json_object_get_int64(v);
+}
+
+bool isDir(const std::string& p) { struct stat st{}; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
+bool isFile(const std::string& p) { struct stat st{}; return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode); }
+
+std::string readVersion(const std::string& dir) {
+    std::ifstream in(dir + "/version");
+    std::string v;
+    std::getline(in, v);
+    return v;
+}
+
+}  // namespace
+
+Manifest ParseManifest(const std::string& json) {
+    Manifest m;
+    json_tokener* tok = json_tokener_new();
+    json_object* root = json_tokener_parse_ex(tok, json.c_str(), (int)json.size());
+    const bool parsed = root && json_tokener_get_error(tok) == json_tokener_success;
+    json_tokener_free(tok);
+    if (!parsed || !json_object_is_type(root, json_type_object)) {
+        if (root) json_object_put(root);
+        m.error = "The pack list couldn't be read.";
+        return m;
+    }
+    m.keyVersion = (int)jsonInt(root, "keyVersion");
+    json_object* list = nullptr;
+    if (!json_object_object_get_ex(root, "packs", &list) || !json_object_is_type(list, json_type_array)) {
+        json_object_put(root);
+        m.error = "The pack list is empty.";
+        return m;
+    }
+    for (size_t i = 0; i < json_object_array_length(list); ++i) {
+        json_object* o = json_object_array_get_idx(list, i);
+        PackInfo p;
+        p.key = jsonString(o, "key");
+        if (p.key.empty()) continue;
+        p.name = jsonString(o, "name");
+        if (p.name.empty()) p.name = p.key;
+        p.url = jsonString(o, "url");
+        p.sha256 = jsonString(o, "sha256");
+        p.version = jsonString(o, "version");
+        p.covers = (int)jsonInt(o, "covers");
+        p.bytes = jsonInt(o, "bytes");
+        m.packs.push_back(p);
+    }
+    json_object_put(root);
+    m.ok = true;
+    return m;
+}
+
+std::string PackKeyFor(const std::string& folderKey) {
+    static const std::map<std::string, std::string> aliases = {
+        {"FC", "NES"}, {"SFC", "SNES"}, {"PSX", "PS"}, {"NGC", "GAMECUBE"}};
+    auto it = aliases.find(folderKey);
+    return it == aliases.end() ? folderKey : it->second;
+}
+
+bool FolderHasGames(const std::string& dir) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return false;
+    bool found = false;
+    std::vector<std::string> subdirs;
+    while (dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;   // hidden (and . / ..)
+        const std::string p = dir + "/" + e->d_name;
+        if (isFile(p)) { found = true; break; }
+        if (isDir(p)) subdirs.push_back(p);
+    }
+    closedir(d);
+    for (size_t i = 0; !found && i < subdirs.size(); ++i) {
+        DIR* s = opendir(subdirs[i].c_str());
+        if (!s) continue;
+        while (dirent* e = readdir(s)) {
+            if (e->d_name[0] == '.') continue;
+            if (isFile(subdirs[i] + "/" + e->d_name)) { found = true; break; }
+        }
+        closedir(s);
+    }
+    return found;
+}
+
+Store::Store(std::string root) : root_(std::move(root)) {
+    mkdir(root_.c_str(), 0755);
+    char real[PATH_MAX];
+    if (realpath(root_.c_str(), real)) root_ = real;
+    Reload();
+}
+
+void Store::Reload() {
+    std::map<std::string, std::shared_ptr<const Pack>> packs;
+    if (DIR* d = opendir(root_.c_str())) {
+        while (dirent* e = readdir(d)) {
+            if (e->d_name[0] == '.') continue;   // staging / old copies / . / ..
+            const std::string dir = root_ + "/" + e->d_name;
+            if (!isDir(dir)) continue;
+            auto pack = std::make_shared<Pack>();
+            if (!pack->index.Load(dir + "/index.tsv") || pack->index.KeyVersion() != kKeyVersion) continue;
+            pack->version = readVersion(dir);
+            packs[e->d_name] = pack;
+        }
+        closedir(d);
+    }
+    std::lock_guard<std::mutex> l(m_);
+    packs_.swap(packs);
+}
+
+std::string Store::CoverPath(const std::string& folderKey, const std::string& title) const {
+    std::shared_ptr<const Pack> pack;
+    const std::string key = PackKeyFor(folderKey);
+    {
+        std::lock_guard<std::mutex> l(m_);
+        auto it = packs_.find(key);
+        if (it == packs_.end()) return "";
+        pack = it->second;
+    }
+    const std::string file = pack->index.Find(title);
+    if (file.empty()) return "";
+    const std::string path = root_ + "/" + key + "/covers/" + file;
+    return isFile(path) ? path : "";
+}
+
+std::map<std::string, std::string> Store::Installed() const {
+    std::map<std::string, std::string> out;
+    std::lock_guard<std::mutex> l(m_);
+    for (const auto& kv : packs_) out[kv.first] = kv.second->version;
+    return out;
+}
+
+Downloads::InstallResult Store::Install(const std::string& zipPath, const std::string& key, const std::string& version) {
+    Downloads::InstallResult r;
+    if (key.empty() || key.find('/') != std::string::npos || key[0] == '.') { r.text = "Bad pack name."; return r; }
+    const std::string staging = root_ + "/.staging-" + key, old = root_ + "/.old-" + key, dest = root_ + "/" + key;
+    Downloads::RemoveTree(staging);
+    std::string error;
+    if (!Archive::Extract(zipPath, staging, &error)) {
+        Downloads::RemoveTree(staging);
+        r.text = "Couldn't unpack the covers" + (error.empty() ? std::string(".") : ": " + error);
+        return r;
+    }
+    Index check;
+    if (!check.Load(staging + "/index.tsv") || check.KeyVersion() != kKeyVersion) {
+        Downloads::RemoveTree(staging);
+        r.text = check.KeyVersion() > kKeyVersion ? "These covers need a newer Plunder." : "The cover pack is damaged.";
+        return r;
+    }
+    { std::ofstream(staging + "/version") << version << "\n"; }
+    Downloads::RemoveTree(old);
+    const bool hadOld = isDir(dest);
+    if (hadOld && std::rename(dest.c_str(), old.c_str()) != 0) {
+        Downloads::RemoveTree(staging);
+        r.text = "Couldn't replace the old covers.";
+        return r;
+    }
+    if (std::rename(staging.c_str(), dest.c_str()) != 0) {
+        if (hadOld) std::rename(old.c_str(), dest.c_str());   // put the old pack back
+        Downloads::RemoveTree(staging);
+        r.text = "Couldn't install the covers.";
+        return r;
+    }
+    Downloads::RemoveTree(old);
+    Reload();
+    r.ok = true;
+    r.text = key + " covers installed";
+    return r;
+}
+
+bool Store::Remove(const std::string& key) {
+    if (key.empty() || key.find('/') != std::string::npos || key[0] == '.') return false;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        packs_.erase(key);   // lookups stop before the files go
+    }
+    Downloads::RemoveTree(root_ + "/" + key);
+    Reload();
+    return !isDir(root_ + "/" + key);
+}
+
+}  // namespace Art

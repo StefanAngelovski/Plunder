@@ -1,11 +1,15 @@
 // Cover art pack tests: title matching, pack install/lookup, screen state logic.
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "art/ArtMatch.h"
+#include "art/ArtPacks.h"
+
+#include <sys/stat.h>
 
 namespace {
 
@@ -99,12 +103,117 @@ void testIndex() {
     }
 }
 
+
+bool exists(const std::string& p) { struct stat st{}; return stat(p.c_str(), &st) == 0; }
+std::string tempRoot(const std::string& name) {
+    std::string dir = "build/tests/art_" + name;
+    std::system(("rm -rf '" + dir + "'").c_str());
+    mkdir("build/tests", 0755);
+    mkdir(dir.c_str(), 0755);
+    return dir;
+}
+
+void testManifest() {
+    std::printf("art: manifest\n");
+    auto m = Art::ParseManifest(R"({"format":1,"keyVersion":1,"generated":"2026-12-13","packs":[
+        {"key":"GBA","name":"Game Boy Advance","covers":2140,"bytes":34512345,"sha256":"ab","version":"2026-12-13",
+         "url":"https://github.com/x/plunder-art/releases/download/packs-2026-12-13/GBA.zip"},
+        {"key":"NES","name":"NES"}]})");
+    check(m.ok, "parses", m.error);
+    check(m.keyVersion == 1, "key version");
+    check(m.packs.size() == 2, "two packs");
+    if (m.packs.size() == 2) {
+        checkEq(m.packs[0].key, "GBA", "key");
+        checkEq(m.packs[0].name, "Game Boy Advance", "name");
+        check(m.packs[0].covers == 2140 && m.packs[0].bytes == 34512345, "numbers");
+        checkEq(m.packs[0].version, "2026-12-13", "version");
+        check(m.packs[1].bytes == 0 && m.packs[1].url.empty(), "missing fields default");
+    }
+    auto bad = Art::ParseManifest("<html>not json");
+    check(!bad.ok && !bad.error.empty(), "bad JSON: not ok, with a reason");
+    auto nopacks = Art::ParseManifest(R"({"format":1})");
+    check(!nopacks.ok, "no packs list: not ok");
+    checkEq(Art::PackKeyFor("SFC"), "SNES", "alias SFC");
+    checkEq(Art::PackKeyFor("FC"), "NES", "alias FC");
+    checkEq(Art::PackKeyFor("GBA"), "GBA", "no alias");
+}
+
+void testStore() {
+    std::printf("art: installing and looking up packs\n");
+    const std::string root = tempRoot("store");
+    Art::Store store(root);
+    checkEq(store.CoverPath("GBA", "Golden Sun"), "", "nothing installed");
+    auto r = store.Install("tests/fixtures/art/GBA.zip", "GBA", "2026-12-13");
+    check(r.ok, "install ok", r.text);
+    std::string path = store.CoverPath("GBA", "Golden Sun (EU)");
+    check(!path.empty() && path.find("/GBA/covers/Golden Sun (USA, Europe).webp") != std::string::npos, "cover path", path);
+    check(exists(path), "cover file exists");
+    check(path[0] == '/', "absolute path", path);
+    checkEq(store.CoverPath("GBA", "Golden Sun 2"), "", "miss");
+    checkEq(store.CoverPath("NES", "Golden Sun"), "", "other console");
+    checkEq(store.CoverPath("SFC", "x"), "", "alias of a missing pack");
+    check(store.Installed().count("GBA") && store.Installed().at("GBA") == "2026-12-13", "installed version");
+
+    // A broken download leaves the installed pack alone.
+    { std::ofstream(root + "/broken.zip") << "not a zip"; }
+    auto bad = store.Install(root + "/broken.zip", "GBA", "2026-12-20");
+    check(!bad.ok, "corrupt zip: fails");
+    check(!store.CoverPath("GBA", "Golden Sun").empty(), "corrupt zip: old pack still answers");
+    checkEq(store.Installed()["GBA"], "2026-12-13", "corrupt zip: version unchanged");
+    check(!exists(root + "/.staging-GBA"), "corrupt zip: staging cleaned");
+
+    // A pack built with another key version isn't installed (and isn't used).
+    auto other = store.Install("tests/fixtures/art/GBA-v2.zip", "GBA", "2026-12-27");
+    check(!other.ok, "other key version: refused");
+    check(!store.CoverPath("GBA", "Golden Sun").empty(), "other key version: old pack kept");
+
+    // Update in place.
+    auto again = store.Install("tests/fixtures/art/GBA.zip", "GBA", "2026-12-20");
+    check(again.ok, "update ok", again.text);
+    checkEq(store.Installed()["GBA"], "2026-12-20", "updated version");
+    check(!exists(root + "/.old-GBA"), "old copy removed");
+
+    // A new Store (app restart) finds it.
+    Art::Store reopened(root);
+    check(!reopened.CoverPath("GBA", "Advance Wars").empty(), "found after restart");
+
+    // A pack folder whose index has another key version is ignored on load.
+    mkdir((root + "/NES").c_str(), 0755);
+    { std::ofstream(root + "/NES/index.tsv") << "#plunder-art\tkeyVersion\t9\nsmb\tsmb.webp\n"; }
+    reopened.Reload();
+    checkEq(reopened.CoverPath("NES", "SMB"), "", "unknown key version ignored");
+    check(!reopened.Installed().count("NES"), "unknown key version not listed as installed");
+
+    check(store.Remove("GBA"), "remove");
+    checkEq(store.CoverPath("GBA", "Golden Sun"), "", "removed: no cover");
+    check(!exists(root + "/GBA"), "removed: folder gone");
+}
+
+void testFolderHasGames() {
+    std::printf("art: folders with games\n");
+    const std::string root = tempRoot("folders");
+    check(!Art::FolderHasGames(root + "/missing"), "missing folder");
+    check(!exists(root + "/missing"), "missing folder not created");
+    check(!Art::FolderHasGames(root), "empty folder");
+    { std::ofstream(root + "/.hidden") << "x"; }
+    mkdir((root + "/.plunder-downloads").c_str(), 0755);
+    { std::ofstream(root + "/.plunder-downloads/a.part") << "x"; }
+    check(!Art::FolderHasGames(root), "only hidden files");
+    mkdir((root + "/sub").c_str(), 0755);
+    { std::ofstream(root + "/sub/Game.bin") << "x"; }
+    check(Art::FolderHasGames(root), "game one folder down");
+    { std::ofstream(root + "/Game.gba") << "x"; }
+    check(Art::FolderHasGames(root), "game file");
+}
 }  // namespace
 
 int main() {
     testKeys();
     testRetailAndChoice();
     testIndex();
+    testManifest();
+    testStore();
+    testFolderHasGames();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }
