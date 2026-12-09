@@ -509,7 +509,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
 
     // ---- Scrollbar ---------------------------------------------------------------------
     if (totalRows > visibleRows) {
-        int barH = visibleRows * rowStep - gapY;
+        int barH = contentBottom - contentTop;   // the whole list area, not just the whole rows in it
         float pos = maxScroll > 0.0f ? scrollPos / maxScroll : 0.0f;
         DrawScrollbar(renderer, SCREEN_W - 22, contentTop, barH, visibleRowsF / totalRows, pos);
     }
@@ -615,6 +615,8 @@ void ListScreen::scrollRows(float rows) {
 
 bool ListScreen::scrollBy(int dyPixels) {
     if (filterForm && filterForm->visible()) return false;
+    // Filter panel up: drags step through its dropdown (D-pad), not the grid behind.
+    if (global && global->mode() == GlobalSearchController::Mode::Filters) return false;
     scrollRows(-(float)dyPixels / rowStepPx);
     return true;
 }
@@ -643,6 +645,9 @@ void sendA(Screen& screen, MenuSystem& menuSystem) {
 }  // namespace
 
 void ListScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (global && global->tap(id)) return;
+    // A game tapped while the keyboard is up: close it, then open the game.
+    if (global && global->compact()) global->finishTyping();
     if (filterForm && filterForm->visible()) { filterForm->tap(id); return; }
     if (id < 0 || id >= (int)items.size()) return;
     selectedIndex = id;

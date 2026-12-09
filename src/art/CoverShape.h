@@ -17,6 +17,10 @@ struct GridLayout { int columns, cardW, cardH, artH; };
 // (artH tall, cardW - 16 wide) plus a 74 px title strip and padding.
 GridLayout LayoutFor(CoverShape shape, int contentWidth, int gapX);
 
+// The largest cover box of this shape inside maxW x maxH (game page):
+// Wide 3:2, Square 1:1, Portrait 2:3 (width:height).
+void FitCover(CoverShape shape, int maxW, int maxH, int& w, int& h);
+
 // The app's setting (ArtPacksApp.cpp): loaded at startup, saved when changed.
 CoverShape CurrentCoverShape();
 void SetCurrentCoverShape(CoverShape shape);

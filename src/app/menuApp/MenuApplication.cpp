@@ -150,6 +150,7 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         updateLayoutSize();
         return;
     }
+    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) { handleControllerHotplug(e); return; }
     // Touch mode (no selection highlight) while a finger / mouse is used.
     switch (e.type) {
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_FINGERDOWN:
@@ -531,6 +532,31 @@ void MenuApplication::initController() {
             if (controller) break;
         }
     }
+#if defined(PLUNDER_PLATFORM_ANDROID)
+    // A phone without a controller: show touch buttons, not controller hints.
+    if (!controller) UiUtils::SetTouchMode(true);
+#endif
+}
+
+// A controller plugged in or paired (Bluetooth) after start, or one going away.
+void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
+    if (e.type == SDL_CONTROLLERDEVICEADDED) {
+        if (!controller && SDL_IsGameController(e.cdevice.which)) {
+            controller = SDL_GameControllerOpen(e.cdevice.which);
+            if (controller) UiUtils::SetTouchMode(false);
+        }
+        return;
+    }
+    if (e.type != SDL_CONTROLLERDEVICEREMOVED || !controller) return;
+    SDL_Joystick* js = SDL_GameControllerGetJoystick(controller);
+    if (!js || SDL_JoystickInstanceID(js) != e.cdevice.which) return;
+    SDL_GameControllerClose(controller);
+    controller = nullptr;
+    for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i)
+        if (SDL_IsGameController(i)) controller = SDL_GameControllerOpen(i);
+#if defined(PLUNDER_PLATFORM_ANDROID)
+    if (!controller) UiUtils::SetTouchMode(true);
+#endif
 }
 
 void MenuApplication::setupScreens() {

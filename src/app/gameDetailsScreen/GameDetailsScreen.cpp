@@ -1,4 +1,5 @@
 #include <cmath>
+#include "../../art/CoverShape.h"
 #include "../../utils/include/Touch.h"
 #include "include/GameDetailsScreen.h"
 #include "../../utils/include/ImageLoader.h"
@@ -116,14 +117,6 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // ---- Left column: cover + action ----------------------------------------------
     // Narrower cover column on narrow screens (4:3, square).
     const int colX = MARGIN_X, colW = std::max(240, std::min(340, SCREEN_W * 27 / 100)), inset = 14;
-    int coverW = colW - 2 * inset, coverH = 0;
-    bool hasCover = false;
-    if (iconTexture) {
-        int tw = 0, th = 0;
-        SDL_QueryTexture(iconTexture, nullptr, nullptr, &tw, &th);
-        if (tw > 0 && th > 0) { hasCover = true; coverH = std::min(300, th * coverW / tw); }
-    }
-    if (!hasCover) coverH = 180;
     using Downloads::State;
     const std::optional<Downloads::Entry> queued = queueEntry();
     const State qs = queued ? queued->state : State::Canceled;
@@ -131,12 +124,23 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const bool installed = qs == State::Done && queued && !queued->installedFiles.empty();
     if (!installed) actionFocus_ = 0;
     const int actionH = downloading ? 112 : installed ? 56 + 10 + 48 : 56;
+    // The cover has the shape picked in Settings -> Cover Shape (cropped to fill),
+    // as big as fits above the action buttons.
+    bool hasCover = false;
+    if (iconTexture) {
+        int tw = 0, th = 0;
+        SDL_QueryTexture(iconTexture, nullptr, nullptr, &tw, &th);
+        hasCover = tw > 0 && th > 0;
+    }
+    int coverW = 0, coverH = 0;
+    Art::FitCover(Art::CurrentCoverShape(), colW - 2 * inset, std::max(120, bottom - top - 2 * inset - 16 - actionH), coverW, coverH);
+    const int coverX = colX + (colW - coverW) / 2;
     SDL_Rect panel{colX, top, colW, inset + coverH + 16 + actionH + inset};
     DrawShadow(renderer, panel, 22, 26, 120, 10);
     FillRoundedRect(renderer, panel, 22, t.cardBackground);
     StrokeRoundedRect(renderer, panel, 22, 1, WithAlpha(t.textPrimary, 18));
 
-    SDL_Rect cover{colX + inset, top + inset, coverW, coverH};
+    SDL_Rect cover{coverX, top + inset, coverW, coverH};
     if (hasCover) {
         int tw = 0, th = 0;
         SDL_QueryTexture(iconTexture, nullptr, nullptr, &tw, &th);
@@ -173,7 +177,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     MaskCorners(renderer, cover, 14, t.cardBackground);
 
     const int actionY = cover.y + cover.h + 16;
-    const SDL_Rect actionArea{colX + inset, actionY, coverW, actionH};
+    const SDL_Rect actionArea{colX + inset, actionY, colW - 2 * inset, actionH};
     if (!downloading) {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;

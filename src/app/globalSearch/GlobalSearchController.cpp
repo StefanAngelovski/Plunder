@@ -204,6 +204,48 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
     return false;
 }
 
+namespace {
+// Tap ids of the filter panel (offsets from kTapBase).
+constexpr int kTapOutside = 0, kTapPanel = 1, kTapField = 10, kTapLive = 20, kTapDone = 21, kTapClosePull = 22,
+              kTapOption = 1000;
+}
+
+void GlobalSearchController::finishTyping() {
+    if (mode_ != Mode::Typing) return;
+    mode_ = Mode::Browsing;
+    keyboardOpen_ = false;
+    if (SDL_IsTextInputActive()) SDL_StopTextInput();
+}
+
+bool GlobalSearchController::tap(int id) {
+    if (id < kTapBase || mode_ != Mode::Filters) return false;
+    const int t = id - kTapBase;
+    auto close = [this] { pulldown_ = false; mode_ = keyboardOpen_ ? Mode::Typing : Mode::Browsing; };
+    if (t >= kTapOption) {
+        const int idx = t - kTapOption;
+        if (pulldown_ && idx < (int)pullOptions_.size()) {
+            if (focus_ == 0) consoleIdx_ = idx;
+            else if (focus_ == 1) siteIdx_ = idx;
+            else sortIdx_ = idx;
+            pulldown_ = false;
+            refresh();
+        }
+    } else if (t >= kTapField && t < kTapField + 3) {
+        const int field = t - kTapField;
+        if (pulldown_ && focus_ == field) pulldown_ = false;   // tap the open field again: close it
+        else { focus_ = field; openPulldown(); }
+    } else if (t == kTapClosePull) {
+        pulldown_ = false;
+    } else if (t == kTapLive) {
+        pulldown_ = false;
+        startLive();
+        mode_ = Mode::Browsing;
+    } else if (t == kTapDone || t == kTapOutside) {
+        close();
+    }
+    return true;   // kTapPanel and anything else on the panel: swallowed
+}
+
 // ---- Text for the host screen ------------------------------------------------------------
 
 int GlobalSearchController::keyboardTop() const { return 452; }
@@ -286,9 +328,11 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     const ThemeColors& t = Theme::getInstance().colors();
     if (mode_ == Mode::Typing) {
         // Keyboard docked at the bottom, with its controls listed just above it.
-        TTF_Font* hf = GetFont(15);
-        std::string help = "A type   X delete   Y filters   B done";
-        DrawText(r, hf, help, SCREEN_W - MARGIN_X - TextWidth(hf, help), keyboardTop() - 24, t.textSecondary);
+        if (!TouchMode()) {
+            TTF_Font* hf = GetFont(15);
+            std::string help = "A type   X delete   Y filters   B done";
+            DrawText(r, hf, help, SCREEN_W - MARGIN_X - TextWidth(hf, help), keyboardTop() - 24, t.textSecondary);
+        }
         const int kbW = PanelWidth(712);
         keyboard_.render(r, GetFont(20), (SCREEN_W - kbW) / 2, keyboardTop() + 16, kbW, 224);
         return;
@@ -298,6 +342,10 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     DrawScrim(r);
     const int w = PanelWidth(640), h = 420;
     const int x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 10;
+    // Taps: nothing behind the panel (the game grid) can be hit; outside closes it.
+    Touch::Block();
+    Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, kTapBase + kTapOutside);
+    Touch::AddItem(SDL_Rect{x, y, w, h}, kTapBase + kTapPanel);
     DrawPanel(r, SDL_Rect{x, y, w, h}, 24);
     DrawText(r, GetFont(24, true), "Filters", x + 32, y + 26, t.textPrimary);
     DrawText(r, GetFont(15), "Apply to every site", x + 32, y + 60, t.textSecondary);
@@ -316,6 +364,7 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
         DrawText(r, vf, Ellipsize(vf, values[i], fieldW - 50), field.x + 16, field.y + (field.h - TextHeight(vf)) / 2, t.textPrimary);
         for (int k = 0; k < 5; ++k)   // chevron
             FillRoundedRect(r, SDL_Rect{field.x + field.w - 29 + k, field.y + field.h / 2 - 2 + k, 11 - 2 * k, 2}, 0, t.textSecondary);
+        Touch::AddItem(SDL_Rect{x + 16, field.y - 4, fieldX + fieldW - x - 16, field.h + 8}, kTapBase + kTapField + i);
     }
 
     // Buttons
@@ -328,6 +377,8 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     FillRoundedRect(r, done, 14, fDone ? t.accentPrimary : Lighten(t.cardBackground, 0.10f));
     if (fDone) DrawFocusRing(r, done, 14, t.accentPrimary, 3, 3);
     RenderTextCenteredInBox(r, GetFont(17, true), "Done", done, Color(fDone ? t.backgroundDark : t.textPrimary));
+    Touch::AddItem(live, kTapBase + kTapLive);
+    Touch::AddItem(done, kTapBase + kTapDone);
 
     if (pulldown_) {
         const int maxVisible = 7, itemH = 40;
@@ -336,6 +387,11 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
         int first = std::min(std::max(0, pullIdx_ - visible / 2), std::max(0, total - visible));
         SDL_Rect list{fieldX, rowsTop + focus_ * step + 50, fieldW, visible * itemH + 12};
         if (list.y + list.h > SCREEN_H - 20) list.y = rowsTop + focus_ * step - list.h - 4;
+        // An open list: a tap anywhere else closes it (the fields stay tappable).
+        Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, kTapBase + kTapClosePull);
+        for (int i = 0; i < 3; ++i)
+            Touch::AddItem(SDL_Rect{x + 16, rowsTop + i * step - 4, fieldX + fieldW - x - 16, 54}, kTapBase + kTapField + i);
+        Touch::AddItem(list, kTapBase + kTapPanel);
         DrawShadow(r, list, 14, 24, 150, 8);
         FillRoundedRect(r, list, 14, Lighten(t.cardBackground, 0.06f));
         StrokeRoundedRect(r, list, 14, 1, WithAlpha(t.textPrimary, 26));
@@ -344,6 +400,7 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
             SDL_Rect row{list.x + 6, list.y + 6 + i * itemH, list.w - 12 - (total > visible ? 12 : 0), itemH};
             bool sel = idx == pullIdx_;
             if (sel) FillRoundedRect(r, row, 10, WithAlpha(t.accentPrimary, 60));
+            Touch::AddItem(row, kTapBase + kTapOption + idx);
             DrawText(r, vf, Ellipsize(vf, pullOptions_[idx], row.w - 24), row.x + 14, row.y + (itemH - TextHeight(vf)) / 2,
                      sel ? t.textPrimary : t.textSecondary);
         }

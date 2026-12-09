@@ -43,4 +43,15 @@ GridLayout LayoutFor(CoverShape shape, int contentWidth, int gapX) {
     return g;
 }
 
+
+
+void FitCover(CoverShape shape, int maxW, int maxH, int& w, int& h) {
+    // height = width * num / den
+    const int num = shape == CoverShape::Wide ? 2 : shape == CoverShape::Square ? 1 : 3;
+    const int den = shape == CoverShape::Wide ? 3 : shape == CoverShape::Square ? 1 : 2;
+    w = maxW;
+    h = w * num / den;
+    if (h > maxH) { h = maxH; w = h * den / num; }
+}
+
 }  // namespace Art

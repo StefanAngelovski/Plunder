@@ -518,12 +518,32 @@ void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& allHints) {
     const ThemeColors& t = T();
     // Touch screens: you tap things directly, so "Navigate" and "Select" go, and
     // Back becomes a button at the top left. Other buttons stay as tappable hints.
-    std::vector<Hint> hints;
-    for (const auto& h : allHints) {
-        if (TouchMode() && (h.button == "DPAD" || h.button == "A")) continue;
-        if (TouchMode() && h.button == "B") { drawBackButton(renderer); continue; }
-        hints.push_back(h);
+    if (TouchMode()) {
+        // Touch screens: no controller buttons. Back is the round button at the top
+        // left; other actions (Search, Filters, ...) are big finger-sized buttons.
+        std::vector<std::pair<std::string, int>> actions;
+        for (const auto& h : allHints) {
+            if (h.button == "B") { drawBackButton(renderer); continue; }
+            const int button = h.button == "X" ? BUTTON_X : h.button == "Y" ? BUTTON_Y : -1;
+            if (button >= 0) actions.push_back({h.label, button});   // DPAD / A / LR / ... : you tap or swipe instead
+        }
+        TTF_Font* bf = GetFont(18, true);
+        const int h = 48, y = SCREEN_H - FOOTER_H + (FOOTER_H - h) / 2 - 2;
+        int x = SCREEN_W - MARGIN_X;
+        for (auto it = actions.rbegin(); it != actions.rend(); ++it) {
+            const int w = std::max(120, TextWidth(bf, it->first) + 44);
+            x -= w;
+            SDL_Rect btn{x, y, w, h};
+            FillRoundedRect(renderer, btn, h / 2, WithAlpha(t.accentPrimary, 60));
+            StrokeRoundedRect(renderer, btn, h / 2, 1, WithAlpha(t.accentPrimary, 140));
+            RenderTextCenteredInBox(renderer, bf, it->first, btn, Color(t.textPrimary));
+            Touch::AddButton(SDL_Rect{btn.x - 6, btn.y - 8, btn.w + 12, btn.h + 16}, it->second);
+            x -= 14;
+        }
+        g_hintsLeft = x;
+        return;
     }
+    std::vector<Hint> hints(allHints.begin(), allHints.end());
     TTF_Font* f = GetFont(17);
     const int cy = SCREEN_H - FOOTER_H / 2;
     int total = 0;

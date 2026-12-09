@@ -68,6 +68,7 @@ public:
 private:
     void cleanup();
     void initController();
+    void handleControllerHotplug(const SDL_Event& e);
     void setupScreens();
     void buildSiteRegistry();
     std::shared_ptr<SiteScraper> currentScraper() const;

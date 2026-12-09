@@ -184,6 +184,13 @@ void ArtworkScreen::act(const Row& row, Action a, MenuSystem& menuSystem) {
     focusAction_ = 0;
 }
 
+bool ArtworkScreen::scrollBy(int dyPixels) {
+    if (!confirmRemove_.empty()) return false;
+    moved_ = true;
+    scrollPx_ = std::max(0.0f, std::min(scrollPx_ - (float)dyPixels, (float)maxScrollPx_));
+    return true;
+}
+
 void ArtworkScreen::handleTap(int id, MenuSystem& menuSystem) {
     moved_ = true;
     if (!confirmRemove_.empty()) {
@@ -288,22 +295,35 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
                            SCREEN_W / 2, SCREEN_H / 2, Color(t.textSecondary));
     }
 
-    const int listTop = y;
-    const int visible = std::max(1, (SCREEN_H - FOOTER_H - 8 - listTop + kRowGap) / (kRowH + kRowGap));
-    if (focus_ >= 0) {
-        if (focus_ < scroll_) scroll_ = focus_;
-        if (focus_ >= scroll_ + visible) scroll_ = focus_ - visible + 1;
+    const int listTop = y, listBottom = SCREEN_H - FOOTER_H - 8, viewH = listBottom - listTop;
+    const int step = kRowH + kRowGap;
+    const int contentH = list.empty() ? 0 : (int)list.size() * step - kRowGap;
+    maxScrollPx_ = std::max(0, contentH - viewH);
+    // Controller moves: bring the focused row into view (touch scrolling leaves it alone).
+    if (focus_ >= 0 && focus_ != scrolledToFocus_ && !TouchMode()) {
+        const int rowTop = focus_ * step, rowBottom = rowTop + kRowH;
+        if (rowTop < scrollPx_) scrollPx_ = (float)rowTop;
+        if (rowBottom > scrollPx_ + viewH) scrollPx_ = (float)(rowBottom - viewH);
     }
-    scroll_ = std::max(0, std::min(scroll_, std::max(0, (int)list.size() - visible)));
+    scrolledToFocus_ = focus_;
+    scrollPx_ = std::max(0.0f, std::min(scrollPx_, (float)maxScrollPx_));
+    const SDL_Rect view{0, listTop, SCREEN_W, viewH};
+    auto visiblePart = [&](const SDL_Rect& rc) {
+        SDL_Rect out;
+        return SDL_IntersectRect(&rc, &view, &out) ? out : SDL_Rect{0, 0, 0, 0};
+    };
+    SDL_RenderSetClipRect(r, &view);
 
     TTF_Font* titleFont = GetFont(19, true);
     TTF_Font* btnFont = GetFont(15, true);
-    const int w = SCREEN_W - 2 * MARGIN_X - ((int)list.size() > visible ? 16 : 0);
-    for (int i = 0; i < visible && scroll_ + i < (int)list.size(); ++i) {
-        const int idx = scroll_ + i;
+    const int w = SCREEN_W - 2 * MARGIN_X - (maxScrollPx_ > 0 ? 16 : 0);
+    const int firstRow = std::max(0, (int)scrollPx_ / step);
+    for (int idx = firstRow; idx < (int)list.size(); ++idx) {
+        const int rowY = listTop + idx * step - (int)scrollPx_;
+        if (rowY >= listBottom) break;
         const Row& row = list[idx];
         const bool focused = idx == focus_;
-        SDL_Rect box{MARGIN_X, listTop + i * (kRowH + kRowGap), w, kRowH};
+        SDL_Rect box{MARGIN_X, rowY, w, kRowH};
         FillRoundedRect(r, box, 16, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
         if (focused && !TouchMode()) DrawFocusRing(r, box, 16, t.accentPrimary, 2, 2);
 
@@ -324,7 +344,8 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
             if (on) DrawFocusRing(r, buttons[a], 12, tone, 2, 2);
             RenderTextCenteredInBox(r, btnFont, label(row.actions[a]), buttons[a],
                                     Color(on ? (danger ? SDL_Color{255, 255, 255, 255} : t.backgroundDark) : (danger ? tone : t.textPrimary)));
-            Touch::AddItem(buttons[a], idx * 10 + (int)a);
+            const SDL_Rect hit = visiblePart(buttons[a]);
+            if (hit.w > 0 && hit.h > 0) Touch::AddItem(hit, idx * 10 + (int)a);
         }
 
         const int tx = box.x + 20, tw = bx - tx - 12;
@@ -348,11 +369,11 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
             DrawText(r, small, Ellipsize(small, info, tw), tx, box.y + 46, infoColor);
         }
     }
-    if ((int)list.size() > visible) {
-        int viewH = visible * (kRowH + kRowGap) - kRowGap;
-        DrawScrollbar(r, SCREEN_W - MARGIN_X - 8, listTop, viewH, (float)visible / list.size(),
-                      (float)scroll_ / std::max(1, (int)list.size() - visible));
-    }
+    SDL_RenderSetClipRect(r, nullptr);
+    if (scrollPx_ > 0.5f) DrawEdgeFade(r, listTop - 4, 18, false);
+    if (scrollPx_ < maxScrollPx_ - 0.5f) DrawEdgeFade(r, listBottom - 26, 30, true);
+    if (maxScrollPx_ > 0)
+        DrawScrollbar(r, SCREEN_W - MARGIN_X - 8, listTop, viewH, (float)viewH / contentH, scrollPx_ / maxScrollPx_);
 
     if (!confirmRemove_.empty()) {
         DrawScrim(r);

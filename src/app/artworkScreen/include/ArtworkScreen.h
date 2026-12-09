@@ -22,6 +22,7 @@ public:
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
     void handleTap(int id, MenuSystem& menuSystem) override;
+    bool scrollBy(int dyPixels) override;
 
 private:
     enum class Action { DownloadAll, DownloadEverything, Download, Update, Remove, View };
@@ -56,7 +57,9 @@ private:
     std::thread loader_;
     int focus_ = -1;           // row index; -1 = the "Download all" button (starts there when shown)
     int focusAction_ = 0;
-    int scroll_ = 0;
+    float scrollPx_ = 0.0f;   // list scroll, in pixels (follows the finger)
+    int scrolledToFocus_ = -2; // focus the list was last scrolled to show
+    int maxScrollPx_ = 0;
     std::string confirmRemove_;   // pack key waiting for "Remove?" confirmation
     std::string confirmName_;
 };

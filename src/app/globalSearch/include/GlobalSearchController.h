@@ -31,9 +31,14 @@ public:
     void start();                 // open in Typing mode
     void update();                // call every frame: picks up finished live searches
     bool handleInput(const SDL_Event& e);  // true if consumed
+    // Taps on the filter panel (ids it registered while drawing); true if consumed.
+    bool tap(int id);
+    static constexpr int kTapBase = 2000000;   // ids from kTapBase up are the panel's
 
     Mode mode() const { return mode_; }
     bool compact() const { return mode_ == Mode::Typing; }
+    // A game tapped while typing: put the keyboard away (system keyboard too).
+    void finishTyping();
 
     // Layout
     static constexpr int kBarHeight = 56;

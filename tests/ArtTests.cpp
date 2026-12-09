@@ -284,6 +284,18 @@ void testCoverShape() {
     check(Art::NextCoverShape(CoverShape::Portrait) == CoverShape::Wide, "next: wide");
     checkEq(Art::CoverShapeName(CoverShape::Portrait), "Portrait", "name");
 
+    // The game page's cover box follows the setting: the largest box of the
+    // shape that fits (Wide 3:2, Square 1:1, Portrait 2:3).
+    int w = 0, h = 0;
+    Art::FitCover(CoverShape::Portrait, 312, 300, w, h);
+    check(w == 200 && h == 300, "portrait fits by height", std::to_string(w) + "x" + std::to_string(h));
+    Art::FitCover(CoverShape::Portrait, 200, 600, w, h);
+    check(w == 200 && h == 300, "portrait fits by width", std::to_string(w) + "x" + std::to_string(h));
+    Art::FitCover(CoverShape::Square, 312, 436, w, h);
+    check(w == 312 && h == 312, "square", std::to_string(w) + "x" + std::to_string(h));
+    Art::FitCover(CoverShape::Wide, 312, 436, w, h);
+    check(w == 312 && h == 208, "wide", std::to_string(w) + "x" + std::to_string(h));
+
     auto wide = Art::LayoutFor(CoverShape::Wide, 1184, 24);
     check(wide.columns == 4 && wide.cardH == 254, "wide at 1184: today's layout",
           std::to_string(wide.columns) + " cols, h " + std::to_string(wide.cardH));
