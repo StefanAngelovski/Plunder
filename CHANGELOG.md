@@ -30,7 +30,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - Android: the search **Filters** work by touch: tap Console, Site or Sort, pick an option, and tap **Search sites live** or **Done**.
 - Android: tapping a game while the keyboard is up closes the keyboard and opens the game.
 - The game page's cover follows your **Cover Shape** setting.
-- Scrollbars run the full height of the list, and Settings → Artwork scrolls smoothly with your finger.
+- Scrollbars are thicker and run the full height of the list. On touch screens you can drag them to jump through long lists. Settings → Artwork scrolls smoothly with your finger.
 
 ## v2.10.1
 

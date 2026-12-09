@@ -512,6 +512,8 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         int barH = contentBottom - contentTop;   // the whole list area, not just the whole rows in it
         float pos = maxScroll > 0.0f ? scrollPos / maxScroll : 0.0f;
         DrawScrollbar(renderer, SCREEN_W - 22, contentTop, barH, visibleRowsF / totalRows, pos);
+        if (!(global && global->mode() == GlobalSearchController::Mode::Filters) && !(filterForm && filterForm->visible()))
+            Touch::AddScrollbar(SDL_Rect{SCREEN_W - 23, contentTop, 8, barH});
     }
 
     bool modalVisible = filterForm && filterForm->visible();
@@ -611,6 +613,14 @@ void ListScreen::scrollRows(float rows) {
         loadingMore = true;
         onPageChange(pagination.currentPage + 1);
     }
+}
+
+bool ListScreen::scrollToFraction(float fraction) {
+    if (filterForm && filterForm->visible()) return false;
+    if (global && global->mode() == GlobalSearchController::Mode::Filters) return false;
+    fraction = std::max(0.0f, std::min(1.0f, fraction));
+    scrollRows(fraction * maxScroll - scrollPos);
+    return true;
 }
 
 bool ListScreen::scrollBy(int dyPixels) {

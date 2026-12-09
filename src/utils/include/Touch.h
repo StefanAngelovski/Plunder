@@ -17,6 +17,10 @@ void AddItem(const SDL_Rect& rect, int id);
 void AddButton(const SDL_Rect& rect, int button);
 // A dialog covering the screen: nothing registered before it can be tapped.
 void Block();
+// The screen's main scrollbar track (drawn this frame): a finger on it drags the
+// list (Screen::scrollToFraction). The hit area is wider than the bar itself.
+void AddScrollbar(const SDL_Rect& track);
+bool ScrollbarAt(int x, int y, SDL_Rect& track);
 
 struct Hit {
     enum Kind { None, Item, Button } kind = None;

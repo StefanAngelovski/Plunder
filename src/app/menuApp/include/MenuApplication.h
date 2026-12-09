@@ -69,6 +69,8 @@ private:
     void cleanup();
     void initController();
     void handleControllerHotplug(const SDL_Event& e);
+    bool touchBar_ = false;        // a finger is dragging the scrollbar
+    SDL_Rect touchBarRect_{0, 0, 0, 0};
     void setupScreens();
     void buildSiteRegistry();
     std::shared_ptr<SiteScraper> currentScraper() const;

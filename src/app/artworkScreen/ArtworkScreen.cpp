@@ -184,6 +184,13 @@ void ArtworkScreen::act(const Row& row, Action a, MenuSystem& menuSystem) {
     focusAction_ = 0;
 }
 
+bool ArtworkScreen::scrollToFraction(float fraction) {
+    if (!confirmRemove_.empty() || maxScrollPx_ <= 0) return false;
+    moved_ = true;
+    scrollPx_ = std::max(0.0f, std::min(1.0f, fraction)) * maxScrollPx_;
+    return true;
+}
+
 bool ArtworkScreen::scrollBy(int dyPixels) {
     if (!confirmRemove_.empty()) return false;
     moved_ = true;
@@ -373,7 +380,10 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (scrollPx_ > 0.5f) DrawEdgeFade(r, listTop - 4, 18, false);
     if (scrollPx_ < maxScrollPx_ - 0.5f) DrawEdgeFade(r, listBottom - 26, 30, true);
     if (maxScrollPx_ > 0)
+    {
         DrawScrollbar(r, SCREEN_W - MARGIN_X - 8, listTop, viewH, (float)viewH / contentH, scrollPx_ / maxScrollPx_);
+        Touch::AddScrollbar(SDL_Rect{SCREEN_W - MARGIN_X - 9, listTop, 8, viewH});
+    }
 
     if (!confirmRemove_.empty()) {
         DrawScrim(r);

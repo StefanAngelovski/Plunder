@@ -588,10 +588,11 @@ void DrawScrollbar(SDL_Renderer* renderer, int x, int y, int h, float viewFrac, 
     const ThemeColors& t = T();
     viewFrac = clamp01(viewFrac);
     posFrac = clamp01(posFrac);
-    FillRoundedRect(renderer, SDL_Rect{x, y, 5, h}, 2, WithAlpha(t.textSecondary, 40));
-    int th = std::max(28, (int)(h * viewFrac));
+    const int w = 8;   // thick enough to see and grab
+    FillRoundedRect(renderer, SDL_Rect{x - 1, y, w, h}, w / 2, WithAlpha(t.textSecondary, 40));
+    int th = std::max(36, (int)(h * viewFrac));
     int ty = y + (int)((h - th) * posFrac);
-    FillRoundedRect(renderer, SDL_Rect{x, ty, 5, th}, 2, t.accentPrimary);
+    FillRoundedRect(renderer, SDL_Rect{x - 1, ty, w, th}, w / 2, t.accentPrimary);
 }
 
 void DrawProgressBar(SDL_Renderer* renderer, const SDL_Rect& rect, float progress) {

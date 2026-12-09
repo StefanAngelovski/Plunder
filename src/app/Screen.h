@@ -14,6 +14,9 @@ public:
     // A finger dragged the content by `dyPixels` (UI pixels, + = down). False if
     // the screen doesn't scroll by pixels (the drag then becomes D-pad presses).
     virtual bool scrollBy(int dyPixels) { (void)dyPixels; return false; }
+    // A finger on the scrollbar: show the part of the list at `fraction` (0 = top,
+    // 1 = bottom). False if the screen has no draggable scrollbar.
+    virtual bool scrollToFraction(float fraction) { (void)fraction; return false; }
     // Horizontal finger drag (UI pixels, + = finger moved right). False if the
     // screen doesn't follow drags sideways (a flick then becomes D-pad presses).
     virtual bool dragX(int dxPixels) { (void)dxPixels; return false; }

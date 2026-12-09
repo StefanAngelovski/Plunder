@@ -139,6 +139,7 @@ public:
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
     void handleTap(int id, MenuSystem& menuSystem) override;
+    bool scrollToFraction(float fraction) override;
     bool scrollBy(int dyPixels) override;
 
     // Add a getter for the selected texture

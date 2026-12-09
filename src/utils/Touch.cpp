@@ -9,9 +9,22 @@ struct Target {
     Hit hit;
 };
 std::vector<Target> g_targets;
+bool g_hasBar = false;
+SDL_Rect g_bar{0, 0, 0, 0};
 }  // namespace
 
-void BeginFrame() { g_targets.clear(); }
+void BeginFrame() { g_targets.clear(); g_hasBar = false; }
+
+void AddScrollbar(const SDL_Rect& track) { g_bar = track; g_hasBar = true; }
+
+bool ScrollbarAt(int x, int y, SDL_Rect& track) {
+    if (!g_hasBar) return false;
+    const SDL_Rect hit{g_bar.x - 28, g_bar.y - 10, g_bar.w + 44, g_bar.h + 20};   // finger-sized
+    SDL_Point p{x, y};
+    if (!SDL_PointInRect(&p, &hit)) return false;
+    track = g_bar;
+    return true;
+}
 
 void AddItem(const SDL_Rect& rect, int id) {
     Target t{rect, {}};
@@ -27,7 +40,7 @@ void AddButton(const SDL_Rect& rect, int button) {
     g_targets.push_back(t);
 }
 
-void Block() { g_targets.clear(); }
+void Block() { g_targets.clear(); g_hasBar = false; }
 
 Hit HitTest(int x, int y) {
     SDL_Point p{x, y};

@@ -23,6 +23,7 @@ public:
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
     void handleTap(int id, MenuSystem& menuSystem) override;
     bool scrollBy(int dyPixels) override;
+    bool scrollToFraction(float fraction) override;
 
 private:
     enum class Action { DownloadAll, DownloadEverything, Download, Update, Remove, View };

@@ -212,8 +212,18 @@ void MenuApplication::pressButton(int button) {
 bool MenuApplication::handleTouch(const SDL_Event& e) {
     constexpr int kTapSlop = 24, kStepY = 90, kSwipeX = 70;
     switch (e.type) {
-        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONDOWN: {
             if (e.button.button != SDL_BUTTON_LEFT) return true;
+            // A finger on the scrollbar drags the list to that spot.
+            SDL_Rect bar;
+            auto screen = menuSystem->getCurrentScreen();
+            if (Touch::ScrollbarAt(e.button.x, e.button.y, bar) && screen &&
+                screen->scrollToFraction((float)(e.button.y - bar.y) / std::max(1, bar.h))) {
+                touchBar_ = true;
+                touchBarRect_ = bar;
+                return true;
+            }
+        }
             touchDown_ = true;
             touchDragged_ = false;
             touchStartX_ = touchLastX_ = e.button.x;
@@ -223,6 +233,11 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             touchVx_ = 0.0f;
             return true;
         case SDL_MOUSEMOTION:
+            if (touchBar_) {
+                if (auto screen = menuSystem->getCurrentScreen())
+                    screen->scrollToFraction((float)(e.motion.y - touchBarRect_.y) / std::max(1, touchBarRect_.h));
+                return true;
+            }
             if (!touchDown_) return true;
             if (std::abs(e.motion.x - touchStartX_) > kTapSlop || std::abs(e.motion.y - touchStartY_) > kTapSlop) touchDragged_ = true;
             {
@@ -252,6 +267,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             }
             return true;
         case SDL_MOUSEBUTTONUP: {
+            if (touchBar_ && e.button.button == SDL_BUTTON_LEFT) { touchBar_ = false; return true; }
             if (e.button.button != SDL_BUTTON_LEFT || !touchDown_) return true;
             touchDown_ = false;
             const int dx = e.button.x - touchStartX_, dy = e.button.y - touchStartY_;
