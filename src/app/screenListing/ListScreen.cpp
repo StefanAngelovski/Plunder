@@ -73,6 +73,7 @@ ListScreen::~ListScreen() {
     std::set<SDL_Texture*> owned;
     for (auto texture : textures) if (texture) owned.insert(texture);
     for (auto& kv : textureByUrl) if (kv.second) owned.insert(kv.second);
+    for (auto& kv : logoTextures) if (kv.second) owned.insert(kv.second);
     for (auto texture : owned) SDL_DestroyTexture(texture);
     // unique_ptr modals auto-clean
 }
@@ -147,11 +148,21 @@ void ListScreen::queueInitialDownloads() {
         for (int col = 0; col < GRID_COLUMNS; col++) {
             int index = getIndexFromGrid(row, col, GRID_COLUMNS);
             if (index >= 0 && index < items.size() && !items[index].imagePath.empty() && items[index].imagePath.find("http") == 0) {
-                std::lock_guard<std::mutex> lock(downloadMutex);
-                pendingDownloads[index] = items[index].imagePath;
+                queueCover(index);
             }
         }
     }
+}
+
+// Queue an item's cover unless it is queued, downloading or known to be missing
+// (the render loop asks every frame while a cover is missing).
+void ListScreen::queueCover(int index) {
+    if (index < 0 || index >= (int)items.size()) return;
+    const std::string& url = items[index].imagePath;
+    if (url.compare(0, 4, "http") != 0) return;
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    if (coversInFlight.count(url) || failedImages.count(url) || pendingDownloads.count(index)) return;
+    pendingDownloads[index] = url;
 }
 
 // Spawn a small pool of threads to download images in the background.
@@ -169,6 +180,7 @@ void ListScreen::startImageLoaderThreads(SDL_Renderer* renderer) {
                         idx = it->first;
                         url = it->second;
                         pendingDownloads.erase(it);
+                        if (!coversInFlight.insert(url).second) idx = -1;   // another thread has it
                     }
                 }
                 if (idx >= 0 && !url.empty()) {
@@ -176,10 +188,16 @@ void ListScreen::startImageLoaderThreads(SDL_Renderer* renderer) {
                     std::string filename = "cache/images/" + std::to_string(std::hash<std::string>{}(url)) + ext;
                     struct stat st;
                     bool cached = stat(filename.c_str(), &st) == 0 && st.st_size > 0;
-                    if (cached || HttpUtils::downloadImage(url, filename)) {
-                        std::lock_guard<std::mutex> lock(downloadMutex);
-                        readyImages.push({idx, filename, url});
+                    bool ok = cached || HttpUtils::downloadImage(url, filename);
+                    // Vimm answers missing box art with a tiny "Image not found" picture.
+                    if (ok && url.find("vimm.net/image.php") != std::string::npos &&
+                        stat(filename.c_str(), &st) == 0 && st.st_size < 1024) {
+                        ok = false;
                     }
+                    std::lock_guard<std::mutex> lock(downloadMutex);
+                    if (ok) readyImages.push({idx, filename, url});
+                    else failedImages.insert(url);
+                    coversInFlight.erase(url);
                 } else {
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 }
@@ -218,6 +236,21 @@ void ListScreen::updateTextures(SDL_Renderer* renderer) {
     }
 }
 
+SDL_Texture* ListScreen::logoFor(SDL_Renderer* renderer, const std::string& site) {
+    auto it = logoTextures.find(site);
+    if (it != logoTextures.end()) return it->second;
+    SDL_Texture* tex = nullptr;
+    std::string path = Sites::LogoPath(site);
+    if (!path.empty())
+        if (SDL_Surface* surface = ImageLoader::Load(path)) {
+            tex = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_FreeSurface(surface);
+            if (tex) SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        }
+    logoTextures[site] = tex;   // misses too: a missing file isn't retried every frame
+    return tex;
+}
+
 // Opportunistic single-item texture load (used when ensuring a specific index is ready).
 void ListScreen::loadTexture(SDL_Renderer* renderer, int index) {
     if (index < 0 || index >= items.size() || index >= textures.size()) return;
@@ -239,10 +272,7 @@ void ListScreen::loadTexture(SDL_Renderer* renderer, int index) {
             return;
         }
         // Not cached, queue for download
-        std::lock_guard<std::mutex> lock(downloadMutex);
-        if (pendingDownloads.find(index) == pendingDownloads.end()) {
-            pendingDownloads[index] = items[index].imagePath;
-        }
+        queueCover(index);
         return;
     }
     // If imagePath is already a local file
@@ -328,9 +358,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             int index = getIndexFromGrid(scrollBase + row, col, gridColumns);
             if (index >= 0 && index < (int)items.size() && !textures[index] &&
                 items[index].imagePath.find("http") == 0) {
-                std::lock_guard<std::mutex> lock(downloadMutex);
-                if (pendingDownloads.find(index) == pendingDownloads.end())
-                    pendingDownloads[index] = items[index].imagePath;
+                queueCover(index);
             }
         }
     }
@@ -377,9 +405,29 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     SDL_SetTextureAlphaMod(tex, 255);
                     SDL_RenderCopy(renderer, tex, &src, &art);
                 } else {
-                    FillRoundedRect(renderer, art, 10, Lighten(fill, 0.04f + pulse / 900.0f));
-                    if (!items[index].imagePath.empty())
+                    bool noCover = items[index].imagePath.empty();
+                    if (!noCover) {
+                        std::lock_guard<std::mutex> lock(downloadMutex);
+                        noCover = failedImages.count(items[index].imagePath) > 0;
+                    }
+                    SDL_Texture* logo = noCover ? logoFor(renderer, items[index].site.empty() ? romSite : items[index].site) : nullptr;
+                    FillRoundedRect(renderer, art, 10, Lighten(fill, noCover ? 0.04f : 0.04f + pulse / 900.0f));
+                    if (logo) {
+                        // The site's logo, whole and centred, a little faded: "no cover art".
+                        int lw = 0, lh = 0;
+                        SDL_QueryTexture(logo, nullptr, nullptr, &lw, &lh);
+                        int maxW = art.w * 3 / 4, maxH = art.h / 2;
+                        if (lw > 0 && lh > 0) {
+                            float scale = std::min((float)maxW / lw, (float)maxH / lh);
+                            SDL_Rect dst{0, 0, (int)(lw * scale), (int)(lh * scale)};
+                            dst.x = art.x + (art.w - dst.w) / 2;
+                            dst.y = art.y + (art.h - dst.h) / 2;
+                            SDL_SetTextureAlphaMod(logo, 170);
+                            SDL_RenderCopy(renderer, logo, nullptr, &dst);
+                        }
+                    } else if (!noCover) {
                         DrawSpinner(renderer, art.x + art.w / 2, art.y + art.h / 2, 12, WithAlpha(t.textSecondary, 160));
+                    }
                 }
                 MaskCorners(renderer, art, 10, fill);
 

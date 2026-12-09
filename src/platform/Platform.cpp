@@ -380,6 +380,7 @@ void redirectOutputToLogcat() {
 void Init() {
     redirectOutputToLogcat();
     Blacklist::SetEnabled(false);   // every console is listed on Android
+    Blacklist::SetAndroidOnlyShown(true);   // and the Android-only ones (Windows games, ...)
     // assets.list (written by android/build.sh): first line identifies the
     // build, then one file per line. Unpack again whenever the build changes.
     std::string index;

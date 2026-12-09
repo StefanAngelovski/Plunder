@@ -119,6 +119,7 @@ int main(int argc, char** argv) {
     // The catalog keeps every console: Knulli and Android list them all, and the
     // Trimui build hides the ones it can't play when it loads the catalog.
     Blacklist::SetEnabled(false);
+    Blacklist::SetAndroidOnlyShown(true);
     VimmScraper::SetPatient(true);   // its rate limit: slow and steady, wait out "too many requests"
     if (argc < 2) {
         std::fprintf(stderr, "usage: %s OUT.tsv [--previous OLD.tsv] [--jobs N] [--max-pages N] [--only TEXT]\n", argv[0]);

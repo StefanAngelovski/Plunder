@@ -169,3 +169,21 @@ Atari Jaguar
 Apple II
 BBC Micro
 Sharp X68000
+
+# Internet Archive Android-only consoles
+Windows
+Windows 3.x
+DOS
+Commodore 64
+Commodore PET
+Amiga
+Atari 800
+Atari ST
+Apple II
+Apple IIgs
+Amstrad CPC
+ZX81
+TRS-80 Color Computer
+TRS-80 MC-10
+Macintosh
+Flash

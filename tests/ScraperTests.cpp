@@ -16,6 +16,7 @@
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -268,6 +269,41 @@ int main() {
         check(d.downloadNote.empty(), "free item: nothing blocks the download");
         checkPrefix(d.about, "Pok\xC3\xA9mon FireRed takes the player into the world of Kanto on a mission to catch all of the 350",
                     "HTML description: line breaks inside a paragraph become spaces");
+    });
+    test("archive: Android-only consoles", [&] {
+        ArchiveScraper archive;
+        auto labels = [&] {
+            std::vector<std::string> out;
+            for (const ListItem& c : archive.fetchConsoles()) out.push_back(c.label);
+            return out;
+        };
+        auto has = [](const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+        std::vector<std::string> trimui = labels();   // blacklist on, Android-only off
+        checkCount(trimui.size(), 26, "Trimui: packs + 25 consoles");
+        check(!has(trimui, "Windows") && !has(trimui, "DOS"), "Trimui: no Windows / DOS");
+        Blacklist::SetEnabled(false);
+        checkCount(labels().size(), 26, "Knulli: the same 26");
+        check(Blacklist::Hides("Internet Archive", "Windows"), "Knulli hides Windows (catalog too)");
+        Blacklist::SetAndroidOnlyShown(true);
+        std::vector<std::string> android = labels();
+        checkCount(android.size(), 42, "Android: 16 more");
+        check(has(android, "Windows") && has(android, "Commodore 64") && has(android, "Flash"), "Android: Windows, C64, Flash");
+        check(!Blacklist::Hides("Internet Archive", "Windows"), "Android shows Windows");
+        check(!Blacklist::Hides("Hexrom", "Amiga ROMs"), "Android-only lines never hide other sites' consoles");
+        for (const ListItem& c : archive.fetchConsoles())
+            if (c.label == "Windows") checkPrefix(Url::QueryParam(c.downloadUrl, "query"), "subject:(\"windows game\"", "Windows: by subject");
+
+        ArchiveScraper::Item item;
+        check(ArchiveScraper::ParseItem(fixture("archive/item_windows.json"), item), "Windows item parsed");
+        GameDetails d = ArchiveScraper::ItemDetails(item, false);
+        checkEq(d.consoleName, "Windows", "console from its subjects");
+        checkEq(d.mappedFolder, "PC", "PC folder (\"windows\" on Android)");
+        checkEq(d.downloadUrl, ia + "/download/HeroesofMightandMagicIITheSuccessionWars_1020/h2demo.zip", "the game's zip");
+
+        Blacklist::SetAndroidOnlyShown(false);
+        d = ArchiveScraper::ItemDetails(item, false);
+        check(d.downloadUrl.empty(), "elsewhere: not a console Plunder lists");
+        Blacklist::SetEnabled(true);
     });
     test("archive: rom pack (free, one file per game)", [&] {
         ArchiveScraper::Item item;

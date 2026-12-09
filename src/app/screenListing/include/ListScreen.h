@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #include <string>
 #include <fstream>           
 #include <iostream>   
@@ -113,6 +114,13 @@ private:
     std::unique_ptr<GlobalSearchController> global;
     std::string sourceNote;
     std::string consoleUrl;               // console this list came from
+    // Covers that couldn't be had (guarded by downloadMutex), and site logos
+    // drawn in their place (by site id).
+    std::set<std::string> failedImages;
+    std::set<std::string> coversInFlight;   // being downloaded by a loader thread
+    void queueCover(int index);
+    std::map<std::string, SDL_Texture*> logoTextures;
+    SDL_Texture* logoFor(SDL_Renderer* renderer, const std::string& site);
 
     // --- On-screen keyboard integration ---
     bool showOnscreenKeyboard = false;

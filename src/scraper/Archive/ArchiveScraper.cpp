@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <set>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 const char* const ArchiveScraper::kId = "Internet Archive";
 
@@ -26,8 +28,13 @@ const long long kBrowseZipBytes = 300LL << 20;  // bigger zips in a pack can be 
 struct ConsoleDef {
     const char* label;
     std::vector<std::string> tags;   // IA emulator tags
-    const char* folder;              // Trimui ROM folder
+    const char* folder;              // Trimui ROM folder ("@name": a folder named after it)
+    std::string query = {};          // IA query when it isn't the emulator tags
 };
+
+// Windows games: IA has no emulator for them; uploaders tag them like this.
+const std::string kWindowsQuery =
+    "subject:(\"windows game\" OR \"windows games\" OR \"pc game\" OR \"pc games\" OR \"windows pc game\")";
 
 const std::vector<ConsoleDef>& consoles() {
     static const std::vector<ConsoleDef> list = {
@@ -56,6 +63,24 @@ const std::vector<ConsoleDef>& consoles() {
         {"Vectrex", {"vectrex"}, "VECTREX"},
         {"Watara Supervision", {"svision"}, "SUPERVISION"},
         {"Fairchild Channel F", {"channelf"}, "CHANNELF"},
+        // Android only (res/blacklist.txt): computers and PC games, left to the user's own
+        // emulators / Winlator. Windows 3.x games come packaged for DOSBox.
+        {"Windows", {}, "PC", kWindowsQuery},
+        {"Windows 3.x", {}, "DOS", "collection:softwarelibrary_win3_games"},
+        {"DOS", {"dosbox", "dosbox-x", "sb486"}, "DOS"},
+        {"Commodore 64", {"vice", "vice-resid"}, "C64"},
+        {"Commodore PET", {"pet", "vice-pet"}, "CPET"},
+        {"Amiga", {"sae-a500p", "sae-a1200"}, "AMIGA"},
+        {"Atari 800", {"a800", "a800xl", "a800xlp"}, "ATARI800"},
+        {"Atari ST", {"pce-atarist-color"}, "ATARIST"},
+        {"Apple II", {"apple2", "apple2e", "apple2ee"}, "APPLE2"},
+        {"Apple IIgs", {"apple2gs"}, "APPLE2GS"},
+        {"Amstrad CPC", {"cpc6128"}, "CPC"},
+        {"ZX81", {"zx81"}, "ZX81"},
+        {"TRS-80 Color Computer", {"coco3disk"}, "COCO"},
+        {"TRS-80 MC-10", {"mc10"}, "@trs80mc10"},
+        {"Macintosh", {"pce-macplus", "vmac-colormac"}, "@macintosh"},
+        {"Flash", {"ruffle-swf", "ruffle_swf"}, "@flash"},
     };
     return list;
 }
@@ -68,10 +93,20 @@ std::string join(const std::vector<std::string>& parts, const std::string& sep) 
 
 std::string emulatorQuery(const std::vector<std::string>& tags) { return "emulator:(" + join(tags, " OR ") + ")"; }
 
+std::string consoleQuery(const ConsoleDef& c) { return c.query.empty() ? emulatorQuery(c.tags) : c.query; }
+
+// Listed on this device (Android-only consoles are hidden elsewhere).
+bool shown(const ConsoleDef& c) { return !Blacklist::Hides(ArchiveScraper::kId, c.label); }
+
 std::string allConsolesQuery() {
-    std::vector<std::string> tags;
-    for (const auto& c : consoles()) tags.insert(tags.end(), c.tags.begin(), c.tags.end());
-    return emulatorQuery(tags);
+    std::vector<std::string> tags, queries;
+    for (const auto& c : consoles()) {
+        if (!shown(c)) continue;
+        if (c.query.empty()) tags.insert(tags.end(), c.tags.begin(), c.tags.end());
+        else queries.push_back("(" + c.query + ")");
+    }
+    queries.insert(queries.begin(), emulatorQuery(tags));
+    return queries.size() == 1 ? queries[0] : join(queries, " OR ");
 }
 
 // ROM sets. The Trimui build leaves out consoles it can't play; Knulli and
@@ -182,6 +217,9 @@ std::string advancedSearchUrl(const std::string& q, const std::string& sort, int
 }
 
 std::string fetch(const std::string& url) { return HttpUtils::fetchWebContent(url, ArchiveAccount::CookieFileFor(url)); }
+// The scrape API (10,000 games a call, catalog crawler only): deep pages can take
+// over 15 s before the first byte.
+std::string fetchBulk(const std::string& url) { return HttpUtils::fetchWebContent(url, ArchiveAccount::CookieFileFor(url), 180); }
 
 // ---- JSON --------------------------------------------------------------------------------
 
@@ -252,7 +290,17 @@ const ConsoleDef* consoleForEmulator(const std::string& emulator) {
     std::string tag = lower(emulator);
     for (const auto& c : consoles())
         for (const auto& t : c.tags)
-            if (t == tag) return &c;
+            if (t == tag && shown(c)) return &c;
+    return nullptr;
+}
+
+// Windows games have no emulator tag: they are known by their subjects.
+const ConsoleDef* consoleForSubjects(const std::string& subjects) {
+    std::string s = " " + lower(subjects) + " ";
+    for (const char* tag : {"windows game", "pc game", "windows pc game"})
+        if (s.find(tag) != std::string::npos)
+            for (const auto& c : consoles())
+                if (c.query == kWindowsQuery && shown(c)) return &c;
     return nullptr;
 }
 
@@ -426,6 +474,13 @@ bool ArchiveScraper::ParseItem(const std::string& json, Item& item) {
     item.date = jsonText(meta, "date");
     if (item.date.empty()) item.date = jsonText(meta, "year");
     item.emulator = jsonText(meta, "emulator");
+    json_object* subject = nullptr;   // a string ("a;b") or an array of them
+    if (json_object_object_get_ex(meta, "subject", &subject) && json_object_is_type(subject, json_type_array)) {
+        for (size_t i = 0; i < json_object_array_length(subject); ++i)
+            item.subjects += (i ? ";" : "") + std::string(json_object_get_string(json_object_array_get_idx(subject, i)));
+    } else {
+        item.subjects = jsonText(meta, "subject");
+    }
     item.restricted = lower(jsonText(meta, "access-restricted-item")) == "true";
     if (json_object_object_get_ex(root, "files", &files)) {
         for (size_t i = 0; i < json_object_array_length(files); ++i) {
@@ -497,6 +552,7 @@ GameDetails ArchiveScraper::ItemDetails(const Item& item, bool loggedIn) {
     for (const File& f : item.files) if (!rom || f.size > rom->size) rom = &f;
 
     const ConsoleDef* console = consoleForEmulator(item.emulator);
+    if (!console) console = consoleForSubjects(item.subjects);
     std::string folder = console ? console->folder : (rom ? GuessFolder(rom->name, item.title, item.emulator) : "");
     d.consoleName = console ? console->label : folder;
     d.mappedFolder = folder;
@@ -615,9 +671,10 @@ std::vector<ListItem> ArchiveScraper::fetchConsoles() {
     packs.downloadUrl = searchUrl(packsQuery());
     out.push_back(packs);
     for (const auto& c : consoles()) {
+        if (!shown(c)) continue;
         ListItem it;
         it.label = c.label;
-        it.downloadUrl = searchUrl(emulatorQuery(c.tags));
+        it.downloadUrl = searchUrl(consoleQuery(c));
         out.push_back(it);
     }
     return out;
@@ -746,8 +803,14 @@ std::vector<ListItem> ArchiveScraper::fetchAllGames(const std::string& consoleUr
     for (int round = 0; round < 50; ++round) {
         std::string url = kBase + "/services/search/v1/scrape?fields=identifier,title,emulator,downloads&count=10000&q=" +
                           Url::EncodeQuery(fullQuery(query, "", false)) + (cursor.empty() ? "" : "&cursor=" + Url::EncodeQuery(cursor));
-        std::string json = fetch(url);
+        std::string json = fetchBulk(url);
         auto page = parseSearch(json, false).first;
+        // A failed request mid-way (archive.org throttles) would cut the console short.
+        for (int retry = 0; retry < 3 && page.empty() && !cursor.empty(); ++retry) {
+            std::this_thread::sleep_for(std::chrono::seconds(5 * (retry + 1)));
+            json = fetchBulk(url);
+            page = parseSearch(json, false).first;
+        }
         if (page.empty()) break;
         std::vector<long long> downloads;
         json_object* root = json_tokener_parse(json.c_str());

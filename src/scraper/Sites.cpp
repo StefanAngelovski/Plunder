@@ -19,4 +19,13 @@ std::shared_ptr<SiteScraper> Create(const std::string& id) {
     return nullptr;
 }
 
+std::string LogoPath(const std::string& id) {
+    if (id == "Hexrom") return "images/consoles/hexrom.png";
+    if (id == "Romspedia") return "images/consoles/romspedia.png";
+    if (id == ArchiveScraper::kId) return "images/consoles/archive.png";
+    if (id == VimmScraper::kId) return "images/consoles/vimm.png";
+    if (id == ConsoleRomsScraper::kId) return "images/consoles/consoleroms.png";
+    return "";
+}
+
 }  // namespace Sites

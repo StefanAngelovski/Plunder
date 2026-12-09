@@ -17,7 +17,11 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ### Improvements in this update
 - New ROM site: **ConsoleRoms**. 51 consoles (42 on the Trimui), with covers, search and direct downloads, no checks or waiting.
+- Android: the Internet Archive now lists **Windows** games (about 23,000, as ISOs and installers for Winlator or similar) and Windows 3.x games, plus DOS, Commodore 64, Amiga, Atari 800 / ST, Apple II / IIgs, Amstrad CPC, ZX81, TRS-80, Macintosh and Flash.
+- Games without cover art show their site's logo instead of an empty box.
+- Fixed covers that showed up cut off or scrambled, mostly on Vimm's Lair.
 - Game lists on Romspedia now show their real page count ("Page 1 of 41" instead of "Page 1 of 3").
+- The nightly catalog no longer drops the end of very large Internet Archive consoles.
 
 ## v2.9.0
 

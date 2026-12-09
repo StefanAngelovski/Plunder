@@ -55,9 +55,14 @@ class GameDetailsScreen : public Screen {
         void handleTap(int id, MenuSystem& menuSystem) override;
         bool scrollBy(int dyPixels) override;
         void tick() override;
+        // Drawn in place of the cover when the game has none (the site's logo).
+        void setPlaceholderLogo(const std::string& path) { placeholderPath_ = path; }
 
     private:
         GameDetails details;
+        std::string placeholderPath_;
+        SDL_Texture* placeholder_ = nullptr;   // owned, loaded on first use
+        bool placeholderTried_ = false;
         SDL_Texture* iconTexture = nullptr;
         int aboutScrollOffset = 0;      // first fully visible line (for the D-pad)
         float aboutScrollPx = 0.0f;     // smooth scroll position of the About text, in pixels

@@ -13,7 +13,8 @@
 // Consoles: games tagged with one of IA's in-browser emulators ("gba",
 // "snes", ...). Only tags mapped to a Trimui ROM folder are listed, so
 // untagged uploads (multi-console sets, BIOS packs, PC software, videos)
-// never show up there.
+// never show up there. Android also lists computers (DOS, C64, Amiga, ...)
+// and Windows games, found by their subject tags (res/blacklist.txt).
 //
 // "ROM packs": large ROM sets. Opening a pack lists its files; a big .zip in
 // a pack can be opened too (IA lists the files inside it), so single games
@@ -57,6 +58,7 @@ public:
     };
     struct Item {
         std::string id, title, description, date, emulator;
+        std::string subjects;   // "windows game;strategy" (Windows games have no emulator tag)
         bool restricted = false;
         std::vector<File> files;   // original uploads only, metadata files removed
     };

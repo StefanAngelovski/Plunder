@@ -1,6 +1,7 @@
 #include <cmath>
 #include "../../utils/include/Touch.h"
 #include "include/GameDetailsScreen.h"
+#include "../../utils/include/ImageLoader.h"
 #include "../../scraper/engine/Url.h"
 #include <algorithm>
 #include "../../utils/include/Theme.h"
@@ -25,6 +26,7 @@ GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* ic
 }
 
 GameDetailsScreen::~GameDetailsScreen() {
+    if (placeholder_) SDL_DestroyTexture(placeholder_);
     if (cancelSound) {
         Mix_FreeChunk(cancelSound);
         cancelSound = nullptr;
@@ -139,7 +141,27 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         SDL_RenderCopy(renderer, iconTexture, &src, &cover);
     } else {
         FillRoundedRect(renderer, cover, 14, Lighten(t.cardBackground, 0.05f));
-        RenderTextCentered(renderer, GetFont(16), "No cover art", cover.x + cover.w / 2, cover.y + cover.h / 2, Color(t.textSecondary));
+        if (!placeholderTried_ && !placeholderPath_.empty()) {
+            placeholderTried_ = true;
+            if (SDL_Surface* surface = ImageLoader::Load(placeholderPath_)) {
+                placeholder_ = SDL_CreateTextureFromSurface(renderer, surface);
+                SDL_FreeSurface(surface);
+                if (placeholder_) SDL_SetTextureBlendMode(placeholder_, SDL_BLENDMODE_BLEND);
+            }
+        }
+        int lw = 0, lh = 0;
+        if (placeholder_) SDL_QueryTexture(placeholder_, nullptr, nullptr, &lw, &lh);
+        if (lw > 0 && lh > 0) {
+            // The site's logo, whole and centred, a little faded: "no cover art".
+            float scale = std::min((float)(cover.w * 3 / 4) / lw, (float)(cover.h / 2) / lh);
+            SDL_Rect dst{0, 0, (int)(lw * scale), (int)(lh * scale)};
+            dst.x = cover.x + (cover.w - dst.w) / 2;
+            dst.y = cover.y + (cover.h - dst.h) / 2;
+            SDL_SetTextureAlphaMod(placeholder_, 170);
+            SDL_RenderCopy(renderer, placeholder_, nullptr, &dst);
+        } else {
+            RenderTextCentered(renderer, GetFont(16), "No cover art", cover.x + cover.w / 2, cover.y + cover.h / 2, Color(t.textSecondary));
+        }
     }
     MaskCorners(renderer, cover, 14, t.cardBackground);
 

@@ -333,7 +333,9 @@ void MenuApplication::handleGamesLoaded(GameListData* gameData) {
 void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex) {
     if (!detailsWithTex) return;
     menuSystem->popScreen();
-    menuSystem->pushScreen(std::make_shared<GameDetailsScreen>(detailsWithTex->details, detailsWithTex->texture));
+    auto screen = std::make_shared<GameDetailsScreen>(detailsWithTex->details, detailsWithTex->texture);
+    screen->setPlaceholderLogo(Sites::LogoPath(currentSite));
+    menuSystem->pushScreen(screen);
     delete detailsWithTex;
 }
 
