@@ -1,4 +1,5 @@
 #include "include/SettingsScreen.h"
+#include "../../art/CoverShape.h"
 #include "../../Version.h"
 #include "../../utils/include/Theme.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
@@ -46,6 +47,10 @@ void SettingsScreen::updateCheckboxLabel() {
     addItem("Disable Intro", "images/settingsmenu/disableintro.png", [this]() {
         introDisabled = !introDisabled;
         setIntroDisabled(introDisabled);
+    });
+    // Card shape for game covers (one art download, cropped to fit)
+    addItem("Cover Shape", "images/settingsmenu/covershape.png", [this]() {
+        Art::SetCurrentCoverShape(Art::NextCoverShape(Art::CurrentCoverShape()));
     });
     // Add Clear Cache button
     addItem("Clear Cache", "images/settingsmenu/clearcache.png", [this]() {
@@ -213,6 +218,11 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
         d.badge = introDisabled ? "On" : "Off";
         d.badgeOn = introDisabled;
         d.sublabel = introDisabled ? "Intro video is skipped" : "Intro video plays on launch";
+    } else if (label == "Cover Shape") {
+        const Art::CoverShape shape = Art::CurrentCoverShape();
+        d.badge = Art::CoverShapeName(shape);
+        d.badgeOn = shape != Art::CoverShape::Wide;
+        d.sublabel = shape == Art::CoverShape::Wide ? "Wide game cards" : shape == Art::CoverShape::Square ? "Square game cards" : "Tall game cards, like boxes";
     } else if (label == "Clear Cache") {
         d.sublabel = "Remove cached cover images";
         if (cacheClearedFlash) {

@@ -1,5 +1,6 @@
 // Cover art pack tests: title matching, pack install/lookup, screen state logic.
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -8,6 +9,7 @@
 
 #include "art/ArtMatch.h"
 #include "art/ArtPacks.h"
+#include "art/CoverShape.h"
 
 #include <sys/stat.h>
 
@@ -237,6 +239,42 @@ void testApplyCovers() {
     Art::ApplyCovers(consoles, 0, "", keyFor, store);
     checkEq(consoles[0].imagePath, "images/x.png", "no console: untouched (console lists)");
 }
+
+void testCoverShape() {
+    std::printf("art: cover shape\n");
+    using Art::CoverShape;
+    const std::string dir = tempRoot("shape");
+    const std::string path = dir + "/cover_shape";
+    check(Art::LoadCoverShape(path) == CoverShape::Wide, "missing file: wide");
+    check(Art::SaveCoverShape(path, CoverShape::Portrait), "save");
+    check(Art::LoadCoverShape(path) == CoverShape::Portrait, "round trip portrait");
+    Art::SaveCoverShape(path, CoverShape::Square);
+    check(Art::LoadCoverShape(path) == CoverShape::Square, "round trip square");
+    { std::ofstream(path) << "banana"; }
+    check(Art::LoadCoverShape(path) == CoverShape::Wide, "garbage: wide");
+    check(Art::NextCoverShape(CoverShape::Wide) == CoverShape::Square, "next: square");
+    check(Art::NextCoverShape(CoverShape::Square) == CoverShape::Portrait, "next: portrait");
+    check(Art::NextCoverShape(CoverShape::Portrait) == CoverShape::Wide, "next: wide");
+    checkEq(Art::CoverShapeName(CoverShape::Portrait), "Portrait", "name");
+
+    auto wide = Art::LayoutFor(CoverShape::Wide, 1184, 24);
+    check(wide.columns == 4 && wide.cardH == 254, "wide at 1184: today's layout",
+          std::to_string(wide.columns) + " cols, h " + std::to_string(wide.cardH));
+    check(wide.artH == wide.cardH - 16 - 58, "wide: art height");
+    auto sq = Art::LayoutFor(CoverShape::Square, 1184, 24);
+    check(std::abs((sq.cardW - 16) - sq.artH) <= 1, "square art is square", std::to_string(sq.cardW) + "x" + std::to_string(sq.artH));
+    check(sq.columns > wide.columns, "square: more columns");
+    auto pt = Art::LayoutFor(CoverShape::Portrait, 1184, 24);
+    const float ratio = (float)pt.artH / (pt.cardW - 16);
+    check(ratio > 1.45f && ratio < 1.55f, "portrait art is 2:3", std::to_string(ratio));
+    check(pt.columns > sq.columns, "portrait: more columns");
+    for (auto shape : {CoverShape::Wide, CoverShape::Square, CoverShape::Portrait}) {
+        auto small = Art::LayoutFor(shape, 600, 24);
+        check(small.columns >= 2 && small.columns <= 8, "columns 2-8 at 600 px");
+        check(small.columns * small.cardW + (small.columns - 1) * 24 <= 600, "fits 600 px");
+        check(small.cardH == small.artH + 16 + 58, "card = art + strip");
+    }
+}
 }  // namespace
 
 int main() {
@@ -247,6 +285,7 @@ int main() {
     testStore();
     testFolderHasGames();
     testApplyCovers();
+    testCoverShape();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

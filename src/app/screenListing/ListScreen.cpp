@@ -9,6 +9,7 @@
 #include "../../utils/include/Touch.h"
 #include "include/ListScreen.h"
 #include "../../art/ArtPacks.h"
+#include "../../art/CoverShape.h"
 #include <set>
 #include <sys/stat.h>  
 #include "../../utils/include/Theme.h"
@@ -305,9 +306,11 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     int gridColumns, cardW, cardH, gapX, gapY, visibleRows;
     if (imageMode) {
         gapX = 24; gapY = 24;
-        gridColumns = std::max(2, std::min(6, (SCREEN_W - 2 * MARGIN_X + gapX) / (260 + gapX)));   // 4 on 16:9
-        cardW = (SCREEN_W - 2 * MARGIN_X - (gridColumns - 1) * gapX) / gridColumns;
-        cardH = 254;
+        // Settings -> Cover Shape: wide (4 columns on 16:9), square or portrait cards.
+        const Art::GridLayout grid = Art::LayoutFor(Art::CurrentCoverShape(), SCREEN_W - 2 * MARGIN_X, gapX);
+        gridColumns = grid.columns;
+        cardW = grid.cardW;
+        cardH = grid.cardH;
     } else {
         gapX = 16; gapY = 12;
         gridColumns = std::max(2, std::min(5, (SCREEN_W - 2 * MARGIN_X + gapX) / (340 + gapX)));   // 3 on 16:9
