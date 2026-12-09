@@ -13,6 +13,16 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Improvements in this update
+- New **download manager**. Press Download and keep browsing: games download in the background while you look around, and a small pill at the top shows how far along they are. A short message pops up when a game is saved.
+- A new **Downloads** screen (main menu, or tap the pill) lists every download with its progress, speed and time left. Pause, resume, cancel, retry, or move a game to the top of the queue.
+- Downloads pick up where they stopped: after a pause, a network hiccup, or closing Plunder. Unfinished downloads come back paused the next time you open Plunder; press **Resume all** to go on.
+- Network errors are retried on their own (up to 5 times), and expired download links are fetched again from the game page.
+- Plunder checks there's enough free space before a big download starts.
+- Android: downloads keep going when you switch to another app, with their progress in a notification. Tap it to get back to your downloads.
+
 ## v2.10.1
 
 ### Improvements in this update
