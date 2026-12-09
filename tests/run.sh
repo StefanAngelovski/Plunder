@@ -16,3 +16,6 @@ g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
     src/utils/HttpUtils.cpp src/net/Http.cpp \
     "$out/htmlq.o" -o "$out/scraper_tests" -ljson-c -lcurl
 "$out/scraper_tests"   # run from the repo root: fixtures and res/blacklist.txt are relative
+
+g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/net/Http.cpp -o "$out/download_tests" -lcurl -lpthread
+"$out/download_tests"

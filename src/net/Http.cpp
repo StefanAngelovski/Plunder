@@ -6,6 +6,8 @@
 #include <mutex>
 #include <thread>
 
+#include <sys/stat.h>
+
 #include <curl/curl.h>
 
 namespace Http {
@@ -75,6 +77,7 @@ size_t toString(char* data, size_t size, size_t n, void* user) {
 struct FileSink {
     FILE* file;
     const std::function<bool(long long, long long)>* progress;
+    long long offset = 0;   // bytes already in the file when resuming
 };
 
 size_t toFile(char* data, size_t size, size_t n, void* user) {
@@ -83,7 +86,9 @@ size_t toFile(char* data, size_t size, size_t n, void* user) {
 
 int onProgress(void* user, curl_off_t total, curl_off_t now, curl_off_t, curl_off_t) {
     auto* sink = static_cast<FileSink*>(user);
-    if (sink->progress && *sink->progress && !(*sink->progress)((long long)now, (long long)total)) return 1;  // cancel
+    long long base = sink->offset;
+    if (sink->progress && *sink->progress &&
+        !(*sink->progress)(base + (long long)now, total > 0 ? base + (long long)total : 0)) return 1;  // cancel
     return 0;
 }
 
@@ -120,27 +125,51 @@ Response Fetch(const Request& request) {
 }
 
 Result Download(const Request& request, const std::string& path,
-                const std::function<bool(long long, long long)>& progress, std::string* error) {
+                const std::function<bool(long long, long long)>& progress, std::string* error, long* httpStatus) {
     Request r = request;
     r.compressed = false;          // keep the file byte-for-byte
     r.failOnHttpError = true;      // never save an error page as the file
+    if (httpStatus) *httpStatus = 0;
+    const bool resume = r.resume;
+    bool startedOver = false;
     const int attempts = 3;
     for (int attempt = 1; attempt <= attempts; ++attempt) {
-        FILE* f = std::fopen(path.c_str(), "wb");
+        long long offset = 0;
+        if (resume) {
+            struct stat st{};
+            if (stat(path.c_str(), &st) == 0) offset = (long long)st.st_size;
+        }
+        FILE* f = std::fopen(path.c_str(), offset > 0 ? "ab" : "wb");
         if (!f) { if (error) *error = "can't write " + path; return Result::Failed; }
-        FileSink sink{f, &progress};
+        FileSink sink{f, &progress, offset};
         Handle h;
-        if (!h.curl) { std::fclose(f); std::remove(path.c_str()); if (error) *error = "curl_easy_init failed"; return Result::Failed; }
+        if (!h.curl) {
+            std::fclose(f);
+            if (!resume) std::remove(path.c_str());
+            if (error) *error = "curl_easy_init failed";
+            return Result::Failed;
+        }
         setup(h, r);
         curl_easy_setopt(h.curl, CURLOPT_WRITEFUNCTION, toFile);
         curl_easy_setopt(h.curl, CURLOPT_WRITEDATA, &sink);
         curl_easy_setopt(h.curl, CURLOPT_XFERINFOFUNCTION, onProgress);
         curl_easy_setopt(h.curl, CURLOPT_XFERINFODATA, &sink);
         curl_easy_setopt(h.curl, CURLOPT_NOPROGRESS, 0L);
+        if (offset > 0) curl_easy_setopt(h.curl, CURLOPT_RESUME_FROM_LARGE, (curl_off_t)offset);
         CURLcode code = curl_easy_perform(h.curl);
+        long status = 0;
+        curl_easy_getinfo(h.curl, CURLINFO_RESPONSE_CODE, &status);
+        if (httpStatus) *httpStatus = status;
         bool closed = std::fclose(f) == 0;
         if (code == CURLE_OK && closed) return Result::Ok;
-        std::remove(path.c_str());
+        if (code == CURLE_RANGE_ERROR && offset > 0) {
+            // The server can't continue a file: start this one again from zero.
+            std::fprintf(stderr, "[Http] %s: no resume support, starting over\n", r.url.c_str());
+            std::remove(path.c_str());
+            if (!startedOver) { startedOver = true; --attempt; }   // doesn't use up a retry
+            continue;
+        }
+        if (!resume) std::remove(path.c_str());
         if (code == CURLE_ABORTED_BY_CALLBACK) return Result::Canceled;
         if (error) *error = code == CURLE_OK ? "write error" : describe(code, h);
         if (code == CURLE_OK || !transient(code) || attempt == attempts) return Result::Failed;

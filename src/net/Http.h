@@ -18,6 +18,7 @@ struct Request {
     long timeoutSeconds = 0;           // whole transfer; 0 = no limit (a stalled transfer still stops after 60 s)
     bool failOnHttpError = true;       // status >= 400 is a failure (and its body isn't kept)
     bool compressed = true;            // ask for gzip; off for file downloads
+    bool resume = false;               // Download: continue an existing file (HTTP Range)
 };
 
 struct Response {
@@ -34,8 +35,13 @@ enum class Result { Ok, Failed, Canceled };
 // Download into `path` (replaced). `progress(received, total)` is called as data
 // arrives (total 0 if unknown); returning false cancels. A failed or canceled
 // download leaves no file behind. Transient network errors are retried twice.
+// With `request.resume`, an existing `path` is continued (HTTP Range) and kept
+// when the download fails or is canceled; a server that sends the whole file
+// instead makes it start again from zero. `received`/`total` then count the
+// whole file. `httpStatus` gets the last HTTP status (0 if none).
 Result Download(const Request& request, const std::string& path,
-                const std::function<bool(long long, long long)>& progress = nullptr, std::string* error = nullptr);
+                const std::function<bool(long long, long long)>& progress = nullptr, std::string* error = nullptr,
+                long* httpStatus = nullptr);
 
 // What a HEAD request (after redirects) tells about the file at the URL.
 struct RemoteFile {
