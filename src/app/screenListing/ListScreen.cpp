@@ -20,19 +20,6 @@
 // === Helpers (anonymous namespace) ============================================================
 namespace {
 
-// Extract file extension from URL, defaulting to .jpg if unknown / unsupported.
-std::string getFileExtension(const std::string& url) {
-    size_t lastDot = url.find_last_of('.');
-    if (lastDot == std::string::npos) return ".jpg";
-    size_t lastSlash = url.find_last_of('/');
-    if (lastSlash != std::string::npos && lastDot < lastSlash) return ".jpg";
-    std::string ext = url.substr(lastDot);
-    // Only allow common image extensions
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp" || ext == ".gif")
-        return ext;
-    return ".jpg";
-}
-
 } // namespace
 // ==============================================================================================
 
@@ -184,8 +171,7 @@ void ListScreen::startImageLoaderThreads(SDL_Renderer* renderer) {
                     }
                 }
                 if (idx >= 0 && !url.empty()) {
-                    std::string ext = getFileExtension(url);
-                    std::string filename = "cache/images/" + std::to_string(std::hash<std::string>{}(url)) + ext;
+                    std::string filename = ImageLoader::CachePath(url);
                     struct stat st;
                     bool cached = stat(filename.c_str(), &st) == 0 && st.st_size > 0;
                     bool ok = cached || HttpUtils::downloadImage(url, filename);
@@ -258,8 +244,7 @@ void ListScreen::loadTexture(SDL_Renderer* renderer, int index) {
     // If image is already cached locally, load instantly
     std::string filename;
     if (!items[index].imagePath.empty() && items[index].imagePath.find("http") == 0) {
-        std::string ext = getFileExtension(items[index].imagePath);
-        filename = "cache/images/" + std::to_string(std::hash<std::string>{}(items[index].imagePath)) + ext;
+        filename = ImageLoader::CachePath(items[index].imagePath);
         std::ifstream file(filename);
         if (file.good()) {
             file.close();

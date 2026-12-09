@@ -58,12 +58,14 @@ class GameDetailsScreen : public Screen {
         void tick() override;
         // Drawn in place of the cover when the game has none (the site's logo).
         void setPlaceholderLogo(const std::string& path) { placeholderPath_ = path; }
-        // Where the game came from (a Sites id and the game page): its downloads entry.
-        void setSource(const std::string& site, const std::string& gameUrl) { site_ = site; gameUrl_ = gameUrl; }
+        // Where the game came from (a Sites id, the game page, the list's cover): its downloads entry.
+        void setSource(const std::string& site, const std::string& gameUrl, const std::string& listCoverUrl = "") {
+            site_ = site; gameUrl_ = gameUrl; listCoverUrl_ = listCoverUrl;
+        }
 
     private:
         GameDetails details;
-        std::string site_, gameUrl_;
+        std::string site_, gameUrl_, listCoverUrl_;
         std::optional<Downloads::Entry> queueEntry() const;   // this game in the download queue
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
         std::string placeholderPath_;

@@ -1,4 +1,5 @@
 #include "../../downloads/Downloads.h"
+#include "../downloadsScreen/include/DownloadsScreen.h"
 #include <sys/stat.h>
 #include "include/MenuApplication.h"
 #include "../ControllerButtons.h"
@@ -16,7 +17,7 @@
 #include <regex>
 
 // ===================== Internal helper structs & constants ===================== //
-struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl; };
+struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl, listCoverUrl; };
 enum EventCode { 
     EVENT_CONSOLES_LOADED = 1, 
     EVENT_GAMES_LOADED = 2, 
@@ -344,7 +345,7 @@ void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex
     menuSystem->popScreen();
     auto screen = std::make_shared<GameDetailsScreen>(detailsWithTex->details, detailsWithTex->texture);
     screen->setPlaceholderLogo(Sites::LogoPath(currentSite));
-    screen->setSource(currentSite, detailsWithTex->gameUrl);
+    screen->setSource(currentSite, detailsWithTex->gameUrl, detailsWithTex->listCoverUrl);
     menuSystem->pushScreen(screen);
     delete detailsWithTex;
 }
@@ -438,7 +439,7 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
             details.mappedFolder = getFolderForScrapedConsole(details.consoleName);
         }
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl};
+        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl, game.imagePath};
         SDL_PushEvent(&event);
     }).detach();
 }
@@ -550,6 +551,7 @@ void MenuApplication::setupScreens() {
         };
         menuSystem->pushScreen(search);
     });
+    carousel->addItem("Downloads", "images/mainmenu/downloads.png", [this]() { menuSystem->openDownloads(); });
     carousel->addItem("Patch Notes", "", [this]() {
         auto patchScreen = std::make_shared<PatchNotesScreen>();
         menuSystem->pushScreen(patchScreen);
@@ -569,4 +571,9 @@ void MenuApplication::setupScreens() {
     });
     carousel->addItem("Exit", "", [this]() { running = false; });
     menuSystem->pushScreen(carousel);
+    // The Downloads screen, from the carousel, the downloads pill or a game page (never twice on top).
+    menuSystem->setOpenDownloads([this]() {
+        if (std::dynamic_pointer_cast<DownloadsScreen>(menuSystem->getCurrentScreen())) return;
+        menuSystem->pushScreen(std::make_shared<DownloadsScreen>());
+    });
 }

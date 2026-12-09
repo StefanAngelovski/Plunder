@@ -422,7 +422,9 @@ void GameDetailsScreen::startDownloadNow() {
         return;
     }
     if (gameUrl_.empty()) gameUrl_ = details.downloadUrl;   // opened without a game page: the file names the entry
-    if (q->add(Downloads::EntryFor(details, site_, gameUrl_)) ==
+    Downloads::Entry entry = Downloads::EntryFor(details, site_, gameUrl_);
+    if (!listCoverUrl_.empty()) entry.coverUrl = listCoverUrl_;   // the list already cached this one
+    if (q->add(entry) ==
         Downloads::Queue::AddResult::AlreadyThere) {
         showDownloadPopup = true;
         downloadPopupMessage = "Already in your downloads.";

@@ -1,3 +1,4 @@
+#include <functional>
 #include "include/ImageLoader.h"
 
 #include <SDL2/SDL_image.h>
@@ -55,4 +56,18 @@ SDL_Surface* Load(const std::string& path) {
     return rw ? IMG_Load_RW(rw, 1) : nullptr;
 }
 
+}  // namespace ImageLoader
+
+namespace ImageLoader {
+std::string CachePath(const std::string& url) {
+    // The URL's image extension, .jpg when it has none (or not an image one).
+    std::string ext = ".jpg";
+    size_t lastDot = url.find_last_of('.');
+    size_t lastSlash = url.find_last_of('/');
+    if (lastDot != std::string::npos && (lastSlash == std::string::npos || lastDot > lastSlash)) {
+        std::string e = url.substr(lastDot);
+        if (e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".webp" || e == ".bmp" || e == ".gif") ext = e;
+    }
+    return "cache/images/" + std::to_string(std::hash<std::string>{}(url)) + ext;
+}
 }  // namespace ImageLoader

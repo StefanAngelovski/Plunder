@@ -12,4 +12,6 @@
 namespace ImageLoader {
     // Returns a new surface (caller frees with SDL_FreeSurface) or nullptr.
     SDL_Surface* Load(const std::string& path);
+    // Where a cover downloaded from `url` is cached: "cache/images/<hash>.<ext>".
+    std::string CachePath(const std::string& url);
 }
