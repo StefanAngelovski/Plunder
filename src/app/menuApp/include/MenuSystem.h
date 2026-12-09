@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <functional>
 #include <memory>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
@@ -10,7 +11,11 @@ private:
     std::vector<std::shared_ptr<Screen>> screenStack;
     SDL_Renderer* renderer;
     TTF_Font* font;
+    std::function<void()> openDownloads_;
 public:
+    // What opens the Downloads screen (the header pill, the game page).
+    void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }
+    void openDownloads() { if (openDownloads_) openDownloads_(); }
     MenuSystem(SDL_Renderer* r, TTF_Font* f);
     void pushScreen(std::shared_ptr<Screen> screen);
     void popScreen();

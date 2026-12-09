@@ -632,6 +632,32 @@ void testQueue() {
     }
 }
 void testGameParts() {
+    std::printf("progress line\n");
+    {
+        Downloads::Entry e;
+        e.parts = {{"u", "a.iso"}};
+        e.bytesDone = 1181116006LL;      // 1.1 GB
+        e.bytesTotal = 6764573491LL;     // 6.3 GB
+        e.bytesPerSecond = 2202009.6;    // 2.1 MB/s -> 5.6 GB left / 2.1 MB/s = ~43 min
+        checkEq(Downloads::ProgressLine(e), "1.1 GB of 6.3 GB \xC2\xB7 2.1 MB/s \xC2\xB7 43 min", "progress: sizes, speed, time left");
+        e.bytesPerSecond = 0;
+        checkEq(Downloads::ProgressLine(e), "1.1 GB of 6.3 GB", "progress: no speed yet");
+        e.bytesTotal = 0;
+        checkEq(Downloads::ProgressLine(e), "1.1 GB", "progress: size unknown");
+        e.parts.push_back({"u2", "b.iso"});
+        e.currentPart = 1;
+        checkEq(Downloads::ProgressLine(e), "Disc 2 of 2 \xC2\xB7 1.1 GB", "progress: disc");
+        e.status = "Retrying in 15 s";
+        checkEq(Downloads::ProgressLine(e), "Disc 2 of 2 \xC2\xB7 Retrying in 15 s", "progress: retrying");
+        Downloads::Entry f;
+        f.parts = {{"u", "a"}};
+        f.bytesDone = 0; f.bytesTotal = 100 << 20; f.bytesPerSecond = 1 << 20;   // 100 s
+        checkEq(Downloads::ProgressLine(f), "0 B of 100 MB \xC2\xB7 1 MB/s \xC2\xB7 2 min", "progress: minutes round up");
+        f.bytesPerSecond = 100 << 20;
+        checkEq(Downloads::ProgressLine(f), "0 B of 100 MB \xC2\xB7 100 MB/s \xC2\xB7 1 s", "progress: seconds");
+        f.bytesTotal = 20LL << 30; f.bytesPerSecond = 1 << 20;   // 20480 s = 5 h 41.3 min
+        checkEq(Downloads::ProgressLine(f), "0 B of 20 GB \xC2\xB7 1 MB/s \xC2\xB7 5 h 42 min", "progress: hours");
+    }
     std::printf("game parts\n");
     GameDetails d;
     d.title = "Final Fantasy VII";
@@ -648,6 +674,17 @@ void testGameParts() {
     }
     d.downloadFileName = "Site Name.7z";
     checkEq(Downloads::PartsFor(d)[0].fileName, "Site Name.7z", "parts: the site's file name wins");
+    d.iconUrl = "https://example.org/cover.jpg";
+    d.consoleName = "PlayStation (1234)";
+    d.mappedFolder = "PS";
+    Downloads::Entry e = Downloads::EntryFor(d, "Vimm's Lair", "https://vimm.net/vault/123");
+    checkEq(e.title, "Final Fantasy VII", "entry: title");
+    checkEq(e.site, "Vimm's Lair", "entry: site");
+    checkEq(e.gameUrl, "https://vimm.net/vault/123", "entry: game page");
+    checkEq(e.coverUrl, "https://example.org/cover.jpg", "entry: cover");
+    checkEq(e.consoleId, "PS", "entry: ROM folder id");
+    checkEq(e.consoleName, "PlayStation", "entry: console name without the count");
+    checkNum((long long)e.parts.size(), 4, "entry: parts");
     GameDetails empty;
     empty.downloadUrl = "https://example.org/";
     checkEq(Downloads::PartsFor(empty)[0].fileName, "download.bin", "parts: no name at all");

@@ -114,6 +114,9 @@ private:
 int DefaultSlots();
 // "8 GB", "6.4 GB", "512 MB".
 std::string HumanSize(long long bytes);
+// "Disc 2 of 3 · 1.1 GB of 6.3 GB · 2.1 MB/s · 43 min" (what's known of it),
+// or the retry message while waiting to retry.
+std::string ProgressLine(const Entry& entry);
 // The real network, ROM folders, installer and scrapers.
 Hooks RealHooks();
 

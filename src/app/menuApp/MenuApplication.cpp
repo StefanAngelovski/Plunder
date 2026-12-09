@@ -1,3 +1,5 @@
+#include "../../downloads/Downloads.h"
+#include <sys/stat.h>
 #include "include/MenuApplication.h"
 #include "../ControllerButtons.h"
 #include "../../platform/Platform.h"
@@ -14,7 +16,7 @@
 #include <regex>
 
 // ===================== Internal helper structs & constants ===================== //
-struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; };
+struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl; };
 enum EventCode { 
     EVENT_CONSOLES_LOADED = 1, 
     EVENT_GAMES_LOADED = 2, 
@@ -59,6 +61,13 @@ bool MenuApplication::initialize() {
     }
     initController(); // Ensure controller is initialized
     menuSystem = new MenuSystem(renderer, font);
+    // Downloads continue in the background on every screen; unfinished ones from
+    // last time come back paused.
+    mkdir(Platform::AppPath("downloads").c_str(), 0755);
+    downloads_ = std::make_unique<Downloads::Queue>(Downloads::RealHooks(), Platform::AppPath("downloads/queue.json"),
+                                                   Downloads::DefaultSlots());
+    downloads_->load();
+    Downloads::SetApp(downloads_.get());
     buildSiteRegistry();
     setupScreens();
     
@@ -335,6 +344,7 @@ void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex
     menuSystem->popScreen();
     auto screen = std::make_shared<GameDetailsScreen>(detailsWithTex->details, detailsWithTex->texture);
     screen->setPlaceholderLogo(Sites::LogoPath(currentSite));
+    screen->setSource(currentSite, detailsWithTex->gameUrl);
     menuSystem->pushScreen(screen);
     delete detailsWithTex;
 }
@@ -428,7 +438,7 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
             details.mappedFolder = getFolderForScrapedConsole(details.consoleName);
         }
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture};
+        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl};
         SDL_PushEvent(&event);
     }).detach();
 }
@@ -475,6 +485,9 @@ void MenuApplication::showNoInternetAndExit() {
 }
 
 void MenuApplication::cleanup() {
+    // Stop the downloads first (they keep their partial files and come back paused).
+    Downloads::SetApp(nullptr);
+    downloads_.reset();
     UiUtils::ShutdownFonts();
     font = nullptr;
     if (renderer) SDL_DestroyRenderer(renderer);

@@ -8,6 +8,8 @@
 #include "../../platform/Platform.h"
 #include "../../scraper/Vimm/include/VimmAccount.h"
 #include "../../scraper/Vimm/include/VimmScraper.h"
+#include "../../downloads/Downloads.h"
+#include "../../downloads/GameParts.h"
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
     : details(details), iconTexture(iconTexture), triedSession_(VimmAccount::Generation()) {
@@ -122,8 +124,11 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         if (tw > 0 && th > 0) { hasCover = true; coverH = std::min(300, th * coverW / tw); }
     }
     if (!hasCover) coverH = 180;
-    const bool downloading = downloadManager.isDownloading();
-    const int actionH = downloading ? 132 : 56;
+    using Downloads::State;
+    const std::optional<Downloads::Entry> queued = queueEntry();
+    const State qs = queued ? queued->state : State::Canceled;
+    const bool downloading = qs == State::Downloading || qs == State::Finishing;
+    const int actionH = downloading ? 112 : 56;
     SDL_Rect panel{colX, top, colW, inset + coverH + 16 + actionH + inset};
     DrawShadow(renderer, panel, 22, 26, 120, 10);
     FillRoundedRect(renderer, panel, 22, t.cardBackground);
@@ -168,17 +173,19 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const int actionY = cover.y + cover.h + 16;
     const SDL_Rect actionArea{colX + inset, actionY, coverW, actionH};
     if (!downloading) {
-        const bool needsCheck = details.downloadUrl.empty() && !details.verifyUrl.empty();
-        bool available = !details.downloadUrl.empty() || needsCheck;
+        const bool idle = !queued || qs == State::Canceled;
+        const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
+        bool available = !idle || !details.downloadUrl.empty() || needsCheck;
         SDL_Rect btn = actionArea;
         const bool showFocus = buttonFocused && !TouchMode();
+        SDL_Color tone = qs == State::Failed ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
         if (showFocus) {
             DrawShadow(renderer, btn, 14, 18, 120, 6);
-            FillRoundedRect(renderer, btn, 14, available ? t.accentPrimary : Lighten(t.cardBackground, 0.12f));
-            DrawFocusRing(renderer, btn, 14, t.accentPrimary, 3, 3);
+            FillRoundedRect(renderer, btn, 14, available ? tone : Lighten(t.cardBackground, 0.12f));
+            DrawFocusRing(renderer, btn, 14, tone, 3, 3);
         } else {
-            FillRoundedRect(renderer, btn, 14, available ? WithAlpha(t.accentPrimary, 40) : Lighten(t.cardBackground, 0.08f));
-            StrokeRoundedRect(renderer, btn, 14, 2, available ? WithAlpha(t.accentPrimary, 140) : WithAlpha(t.textSecondary, 60));
+            FillRoundedRect(renderer, btn, 14, available ? WithAlpha(tone, 40) : Lighten(t.cardBackground, 0.08f));
+            StrokeRoundedRect(renderer, btn, 14, 2, available ? WithAlpha(tone, 140) : WithAlpha(t.textSecondary, 60));
         }
         SDL_Color fg = !available ? t.textSecondary : (showFocus ? t.backgroundDark : t.textPrimary);
         bool checking;
@@ -187,36 +194,37 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             checking = refetch_->busy;
         }
         const char* label = !available ? "Unavailable" : checking ? "Loading..." : browserOpen_ ? "Checking..." :
-                            needsCheck ? "Pass check & download" : "Download";
+                            needsCheck ? "Pass check & download" :
+                            qs == State::Queued ? "Queued" :
+                            qs == State::Paused ? "Paused \xE2\x80\x94 Resume" :
+                            qs == State::Failed ? "Failed \xE2\x80\x94 Retry" :
+                            qs == State::Done ? "Installed \xE2\x9C\x93" : "Download";
         RenderTextCenteredInBox(renderer, GetFont(19, true), label, btn, Color(fg));
         Touch::AddItem(btn, 0);
     } else {
-        std::string progressText = downloadManager.getProgressText();
-        bool unzipping = progressText.find("Unzipping") != std::string::npos;
-        float progress = -1.0f;
-        std::string pct;
-        if (downloadManager.getTotalBytes() > 0) {
-            progress = std::min(1.0f, float(downloadManager.getCurrentBytes()) / float(downloadManager.getTotalBytes()));
-            pct = std::to_string((int)(progress * 100)) + "%";
-        }
-        if (unzipping) progress = -1.0f;
+        // Downloading: progress and what's happening; the button opens Downloads.
+        const Downloads::Entry& q = *queued;
+        float progress = q.bytesTotal > 0 ? std::min(1.0f, float(q.bytesDone) / float(q.bytesTotal)) : -1.0f;
+        if (qs == State::Finishing) progress = -1.0f;
+        std::string pct = progress >= 0.0f ? std::to_string((int)(progress * 100)) + "%" : "";
         TTF_Font* lf = GetFont(17, true);
-        DrawText(renderer, lf, unzipping ? "Unzipping…" : "Downloading…", actionArea.x, actionArea.y, t.textPrimary);
-        if (!pct.empty() && !unzipping) {
+        DrawText(renderer, lf, qs == State::Finishing ? "Finishing\xE2\x80\xA6" : "Downloading\xE2\x80\xA6", actionArea.x, actionArea.y, t.textPrimary);
+        if (!pct.empty()) {
             int pw = TextWidth(lf, pct);
             DrawText(renderer, lf, pct, actionArea.x + actionArea.w - pw, actionArea.y, t.accentPrimary);
         }
         SDL_Rect bar{actionArea.x, actionArea.y + 30, actionArea.w, 10};
         DrawProgressBar(renderer, bar, progress);
         TTF_Font* sf = GetFont(14);
-        DrawText(renderer, sf, Ellipsize(sf, progressText, actionArea.w), actionArea.x, bar.y + 18, t.textSecondary);
-        SDL_Rect cancel{actionArea.x, actionArea.y + actionArea.h - 44, actionArea.w, 44};
-        bool cancelFocused = downloadManager.getButtonFocus() == 1 && !TouchMode();
-        SDL_Color red{239, 93, 93, 255};
-        FillRoundedRect(renderer, cancel, 12, cancelFocused ? red : WithAlpha(red, 36));
-        if (cancelFocused) DrawFocusRing(renderer, cancel, 12, red, 3, 3);
-        RenderTextCenteredInBox(renderer, GetFont(17, true), "Cancel", cancel, Color(cancelFocused ? SDL_Color{255, 255, 255, 255} : red));
-        Touch::AddItem(cancel, 1);
+        DrawText(renderer, sf, Ellipsize(sf, qs == State::Finishing ? q.status : Downloads::ProgressLine(q), actionArea.w),
+                 actionArea.x, bar.y + 18, t.textSecondary);
+        SDL_Rect open{actionArea.x, actionArea.y + actionArea.h - 36, actionArea.w, 36};
+        const bool showFocus = buttonFocused && !TouchMode();
+        FillRoundedRect(renderer, open, 12, showFocus ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
+        if (showFocus) DrawFocusRing(renderer, open, 12, t.accentPrimary, 3, 3);
+        RenderTextCenteredInBox(renderer, GetFont(16, true), "View downloads", open,
+                                Color(showFocus ? t.backgroundDark : t.textPrimary));
+        Touch::AddItem(actionArea, 0);
     }
 
     // ---- Right column: facts + about ------------------------------------------------
@@ -294,14 +302,16 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // ---- Footer (the popup draws its own hints) ---------------------------------------
     if (showDownloadPopup) {
         // skip
-    } else if (downloading) {
-        DrawHints(renderer, {{"DPAD", "Focus"}, {"A", "Confirm"}, {"B", "Back"}});
     } else if (buttonFocused) {
-        DrawHints(renderer, {{"DPAD", "Read about"}, {"A", "Download"}, {"B", "Back"}});
+        const char* action = downloading || qs == State::Queued ? "View downloads" : qs == State::Paused ? "Resume" :
+                             qs == State::Failed ? "Retry" : qs == State::Done ? "Details" : "Download";
+        DrawHints(renderer, {{"DPAD", "Read about"}, {"A", action}, {"B", "Back"}});
     } else {
         DrawHints(renderer, {{"DPAD", "Scroll, down to Download"}, {"B", "Back"}});
     }
 
+    if (!showDownloadPopup && (qs == State::Failed || qs == State::Done || qs == State::NeedsCheck))
+        DrawFooterStatus(renderer, queued->status);   // why it failed / where it went
     if (showDownloadPopup) {
         RenderDownloadPopup(renderer, downloadPopupMessage);
         Touch::Block();
@@ -311,12 +321,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
 
 void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 2) { showDownloadPopup = false; return; }
-    if (id == 1) {
-        if (downloadManager.isDownloading()) downloadManager.setButtonFocus(1);
-        else return;
-    } else {
-        buttonFocused = true;
-    }
+    buttonFocused = true;
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
@@ -326,36 +331,6 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
 }
 
 void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
-    // --- Download/cancel button navigation always takes priority when downloading ---
-    if (downloadManager.isDownloading()) {
-        if (e.type == SDL_KEYDOWN || e.type == SDL_CONTROLLERBUTTONDOWN) {
-            // Left/right to move focus
-            if ((e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_LEFT) ||
-                (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == BUTTON_DPAD_LEFT)) {
-                int focus = downloadManager.getButtonFocus();
-                if (focus > 0) downloadManager.setButtonFocus(focus - 1);
-                return;
-            }
-            if ((e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_RIGHT) ||
-                (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == BUTTON_DPAD_RIGHT)) {
-                int focus = downloadManager.getButtonFocus();
-                if (focus < 1) downloadManager.setButtonFocus(focus + 1);
-                return;
-            }
-            // A or B or X on Cancel
-            if (downloadManager.getButtonFocus() == 1 &&
-                ((e.type == SDL_KEYDOWN && (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_SPACE || e.key.keysym.sym == SDLK_x)) ||
-                 (e.type == SDL_CONTROLLERBUTTONDOWN && (e.cbutton.button == BUTTON_A || e.cbutton.button == BUTTON_B || e.cbutton.button == BUTTON_X)))) {
-                if (cancelSound) {
-                    Mix_PlayChannel(-1, cancelSound, 0);
-                }
-                downloadManager.cancelDownload();
-                return;
-            }
-        }
-        // Block all other input while downloading
-        return;
-    }
     // Result/error message: confirm or back closes it.
     if (showDownloadPopup) {
         if (e.type == SDL_CONTROLLERBUTTONDOWN &&
@@ -371,14 +346,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         }
         // Activate download button (A = select)
         if (buttonFocused && e.cbutton.button == BUTTON_A) {
-            if (downloadManager.isDownloading()) return; // Guard
-            if (details.downloadUrl.empty() && !details.verifyUrl.empty()) { downloadNeedsCheck(); return; }
-            if (details.downloadUrl.empty()) {
-                showDownloadPopup = true;
-                downloadPopupMessage = details.downloadNote.empty() ? "No download link available." : details.downloadNote;
-                return;
-            }
-            startDownloadNow();
+            pressAction(menuSystem);
             return;
         }
         // Down scrolls the About text; at its end it moves on to the Download button.
@@ -406,33 +374,59 @@ bool GameDetailsScreen::scrollBy(int dyPixels) {
     return true;
 }
 
-// Starts details.downloadUrl (and any further discs) into downloads/, moved to the ROM folder when done.
-void GameDetailsScreen::startDownloadNow() {
-    const std::string url = details.downloadUrl;
-    if (!details.mappedFolder.empty())
-        printf("[Download] Will attempt move to mapped folder '%s' after completion.\n", details.mappedFolder.c_str());
-    else
-        printf("[Download] No mapped folder stored; file will be deleted after download per policy.\n");
-    // File name: the site's (Content-Disposition) or the URL's last part.
-    std::string filename = details.downloadFileName;
-    if (filename.empty()) {
-        size_t slash = url.find_last_of('/');
-        if (slash != std::string::npos && slash + 1 < url.size()) filename = url.substr(slash + 1);
-        size_t q = filename.find('?'); if (q != std::string::npos) filename = filename.substr(0, q);
-        // "Super%20Mario%20World%20(USA).sfc" -> "Super Mario World (USA).sfc"
-        filename = Url::Decode(filename);
-    }
-    std::replace(filename.begin(), filename.end(), '/', '_');   // no path separators
-    if (filename.empty() || filename == "." || filename == "..") filename = "download.bin";
-    mkdir("downloads", 0755);
-    downloadManager.startDownload(url, std::string("downloads/") + filename, details);
+std::optional<Downloads::Entry> GameDetailsScreen::queueEntry() const {
+    Downloads::Queue* q = Downloads::App();
+    if (!q || gameUrl_.empty()) return std::nullopt;
+    return q->forGame(gameUrl_);
+}
 
-    // Completion popup
-    std::thread([this]() {
-        while (downloadManager.isDownloading()) SDL_Delay(500);
-        downloadPopupMessage = downloadManager.getProgressText();
+// The Download button: what it does depends on where the game is in the queue.
+void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
+    using Downloads::State;
+    std::optional<Downloads::Entry> queued = queueEntry();
+    Downloads::Queue* q = Downloads::App();
+    if (queued && q) {
+        switch (queued->state) {
+            case State::Queued: case State::Downloading: case State::Finishing:
+                menuSystem.openDownloads();
+                return;
+            case State::Paused: q->resume(queued->id); return;
+            case State::Failed: q->retry(queued->id); return;
+            case State::Done:
+                showDownloadPopup = true;
+                downloadPopupMessage = queued->status;
+                return;
+            case State::NeedsCheck:
+                if (details.verifyUrl.empty()) details.verifyUrl = gameUrl_;   // Vimm's check is on the game page
+                downloadNeedsCheck();
+                return;
+            case State::Canceled: break;   // download again
+        }
+    }
+    if (details.downloadUrl.empty() && !details.verifyUrl.empty()) { downloadNeedsCheck(); return; }
+    if (details.downloadUrl.empty()) {
         showDownloadPopup = true;
-    }).detach();
+        downloadPopupMessage = details.downloadNote.empty() ? "No download link available." : details.downloadNote;
+        return;
+    }
+    startDownloadNow();
+}
+
+// Queues details.downloadUrl (and any further discs); the queue moves it into the ROM folder.
+void GameDetailsScreen::startDownloadNow() {
+    Downloads::Queue* q = Downloads::App();
+    if (!q) return;
+    std::optional<Downloads::Entry> queued = queueEntry();
+    if (queued && queued->state == Downloads::State::NeedsCheck) {   // check passed: go on with fresh links
+        q->retry(queued->id);
+        return;
+    }
+    if (gameUrl_.empty()) gameUrl_ = details.downloadUrl;   // opened without a game page: the file names the entry
+    if (q->add(Downloads::EntryFor(details, site_, gameUrl_)) ==
+        Downloads::Queue::AddResult::AlreadyThere) {
+        showDownloadPopup = true;
+        downloadPopupMessage = "Already in your downloads.";
+    }
 }
 
 // ---- Human check (Vimm's Lair) ----------------------------------------------------------------

@@ -18,6 +18,7 @@
 #include "../../../scraper/Sites.h"
 #include "../../../scraper/GithubReleases/include/GitHubReleasesScraper.h"
 #include "../../consolePolicies/ConsoleFolderMap.h"
+#include "../../../downloads/DownloadQueue.h"
 
 // SDL
 #include <SDL2/SDL.h>
@@ -51,6 +52,7 @@ private:
     int currentSiteIndex = -1; // index into siteRegistry
     std::string currentSite;   // cached convenience (display or id)
     std::string currentConsoleName; // track current console for persistence
+    std::unique_ptr<Downloads::Queue> downloads_;   // the app-wide download queue
 public:
     MenuApplication();
     ~MenuApplication();

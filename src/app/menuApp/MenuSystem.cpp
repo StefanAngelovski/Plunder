@@ -1,6 +1,7 @@
 #include "include/MenuSystem.h"
 #include "../../utils/include/Touch.h"
 #include "../screenListing/include/OnscreenKeyboard.h"
+#include "../downloadsScreen/DownloadsOverlay.h"
 
 MenuSystem::MenuSystem(SDL_Renderer* r, TTF_Font* f) : renderer(r), font(f) {}
 void MenuSystem::pushScreen(std::shared_ptr<Screen> screen) { screenStack.push_back(screen); }
@@ -9,9 +10,18 @@ void MenuSystem::replaceScreen(std::shared_ptr<Screen> screen) { if (!screenStac
 void MenuSystem::render() {
     Touch::BeginFrame();
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
+    DownloadsOverlay::Draw(renderer);
     OnscreenKeyboard::EndFrame();
     SDL_RenderPresent(renderer);
 }
-void MenuSystem::handleInput(const SDL_Event& e) { if (!screenStack.empty()) screenStack.back()->handleInput(e, *this); }
+void MenuSystem::handleInput(const SDL_Event& e) {
+    if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) {
+        if (e.cbutton.button == DownloadsOverlay::kOpenDownloadsButton) {   // the downloads pill was tapped
+            if (e.type == SDL_CONTROLLERBUTTONDOWN) openDownloads();
+            return;
+        }
+    }
+    if (!screenStack.empty()) screenStack.back()->handleInput(e, *this);
+}
 bool MenuSystem::isRunning() const { return !screenStack.empty(); }
 SDL_Renderer* MenuSystem::getRenderer() const { return renderer; }

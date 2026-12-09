@@ -14,6 +14,7 @@
 #include <limits.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -40,7 +41,7 @@
 #include "../../../utils/include/HttpUtils.h"
 #include "../../../utils/include/StringUtils.h"
 #include "../../ControllerButtons.h"
-#include "DownloadManager.h"
+#include "../../../downloads/DownloadQueue.h"
 
 /// ========================================================== ///
 class MenuSystem;
@@ -57,9 +58,14 @@ class GameDetailsScreen : public Screen {
         void tick() override;
         // Drawn in place of the cover when the game has none (the site's logo).
         void setPlaceholderLogo(const std::string& path) { placeholderPath_ = path; }
+        // Where the game came from (a Sites id and the game page): its downloads entry.
+        void setSource(const std::string& site, const std::string& gameUrl) { site_ = site; gameUrl_ = gameUrl; }
 
     private:
         GameDetails details;
+        std::string site_, gameUrl_;
+        std::optional<Downloads::Entry> queueEntry() const;   // this game in the download queue
+        void pressAction(MenuSystem& menuSystem);              // the Download / status button
         std::string placeholderPath_;
         SDL_Texture* placeholder_ = nullptr;   // owned, loaded on first use
         bool placeholderTried_ = false;
@@ -93,7 +99,7 @@ class GameDetailsScreen : public Screen {
         std::shared_ptr<Refetch> refetch_ = std::make_shared<Refetch>();
         int triedSession_ = 0;          // VimmAccount::Generation() the details were last fetched with
         bool browserOpen_ = false;      // waiting for the check in the browser (Android)
-        void startDownloadNow();        // details.downloadUrl -> DownloadManager
+        void startDownloadNow();        // details.downloadUrl -> the download queue
         void downloadNeedsCheck();      // Download pressed while the site wants the check
         void openCheck();               // the browser (Android) or how to do it (elsewhere)
         void startRefetch();
@@ -103,9 +109,7 @@ class GameDetailsScreen : public Screen {
         Mix_Chunk* cancelSound = nullptr;
         Mix_Music* cancelMusic = nullptr;
         bool mixerInitialized = false;
-        
-        // Download manager
-        DownloadManager downloadManager;
+
     public:
         void setAboutScrollOffset(int offset) { aboutScrollOffset = offset; }
         int getAboutScrollOffset() const { return aboutScrollOffset; }

@@ -72,6 +72,24 @@ std::string HumanSize(long long bytes) {
     return buf;
 }
 
+std::string ProgressLine(const Entry& e) {
+    const std::string dot = " \xC2\xB7 ";
+    std::string prefix = discPrefix(e);
+    if (e.status.rfind("Retrying", 0) == 0) return prefix + e.status;
+    std::string line = HumanSize(e.bytesDone);
+    if (e.bytesTotal > 0) line += " of " + HumanSize(e.bytesTotal);
+    if (e.bytesPerSecond >= 1.0) {
+        line += dot + HumanSize((long long)e.bytesPerSecond) + "/s";
+        if (e.bytesTotal > e.bytesDone) {
+            long long secs = (long long)std::ceil((e.bytesTotal - e.bytesDone) / e.bytesPerSecond);
+            if (secs < 60) line += dot + std::to_string(secs) + " s";
+            else if (secs < 3600) line += dot + std::to_string((secs + 59) / 60) + " min";
+            else line += dot + std::to_string(secs / 3600) + " h " + std::to_string((secs % 3600 + 59) / 60) + " min";
+        }
+    }
+    return prefix + line;
+}
+
 Queue::Queue(Hooks hooks, std::string stateFile, int slots) : hooks_(std::move(hooks)), stateFile_(std::move(stateFile)) {
     for (int i = 0; i < std::max(1, slots); ++i) workers_.emplace_back(&Queue::worker, this);
 }

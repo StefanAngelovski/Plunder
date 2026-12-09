@@ -1,6 +1,7 @@
 #include "GameParts.h"
 
 #include <algorithm>
+#include <cctype>
 
 #include "../scraper/engine/Url.h"
 
@@ -11,7 +12,27 @@ std::string plainName(std::string name, const std::string& fallback) {
     if (name.empty() || name == "." || name == "..") return fallback;
     return name;
 }
+// "PlayStation (1234)" -> "PlayStation"
+std::string withoutCount(const std::string& label) {
+    size_t open = label.rfind(" (");
+    if (open == std::string::npos || label.empty() || label.back() != ')') return label;
+    for (size_t i = open + 2; i + 1 < label.size(); ++i)
+        if (!std::isdigit((unsigned char)label[i])) return label;
+    return label.substr(0, open);
+}
 }  // namespace
+
+Entry EntryFor(const GameDetails& details, const std::string& site, const std::string& gameUrl) {
+    Entry e;
+    e.title = details.title;
+    e.site = site;
+    e.gameUrl = gameUrl;
+    e.coverUrl = details.iconUrl;
+    e.consoleId = details.mappedFolder;
+    e.consoleName = withoutCount(details.consoleName);
+    e.parts = PartsFor(details);
+    return e;
+}
 
 std::vector<Part> PartsFor(const GameDetails& details) {
     std::vector<Part> parts;

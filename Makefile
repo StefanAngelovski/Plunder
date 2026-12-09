@@ -38,7 +38,7 @@ CXX = $(TOOLCHAIN_DIR)/bin/aarch64-linux-gnu-g++
 CC = $(TOOLCHAIN_DIR)/bin/aarch64-linux-gnu-gcc
 CFLAGS = -O2
 # -O2: optimised build so the app runs as fast as possible on the handheld
-CXXFLAGS = -O2 -I$(DEPS_DIR)/include -I$(SDL_DIR)/include -I$(SYSROOT_DIR)/include -I$(WEBP_DIR)/include -I.
+CXXFLAGS = -O2 -std=gnu++17 -I$(DEPS_DIR)/include -I$(SDL_DIR)/include -I$(SYSROOT_DIR)/include -I$(WEBP_DIR)/include -I.
 LDFLAGS = -L$(SYSROOT_DIR)/lib -L$(SYSROOT_DIR)/lib/mali -Wl,-rpath-link=$(SYSROOT_DIR)/lib -Wl,-rpath-link=$(SYSROOT_DIR)/lib/mali
 LIBS = $(WEBP_DIR)/lib/libwebpdecoder.a $(DEPS_LIBS) -lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -lmad -lfreetype -lGLESv2 -lEGL -lIMGegl -lsrv_um -lusc -lglslcompiler -lm -lpthread $(JSONC_LIB)
 
