@@ -340,6 +340,7 @@ void MenuApplication::handleGamesLoaded(GameListData* gameData) {
         onPageChange,
         gameData->pagination
     );
+    newListScreen->setArtConsole(Catalog::ConsoleKeyFor(gameData->consoleName));   // installed cover pack, if any
     newListScreen->onItemSelected2 = [this, newListScreen](const ListItem& game, int index) {
         auto scraper = currentScraper();
         if (scraper && scraper->opensList(game.downloadUrl)) {   // a ROM pack (or a zip in one): list its files

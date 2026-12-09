@@ -8,6 +8,7 @@
 #include <cmath>
 #include "../../utils/include/Touch.h"
 #include "include/ListScreen.h"
+#include "../../art/ArtPacks.h"
 #include <set>
 #include <sys/stat.h>  
 #include "../../utils/include/Theme.h"
@@ -42,6 +43,7 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
     textures.resize(items.size(), nullptr);
     mkdir("cache", 0755);
     mkdir("cache/images", 0755);
+    applyArt(0);   // global search items carry their console
     queueInitialDownloads();
     startImageLoaderThreads(renderer);
     moveSound = Mix_LoadWAV("sounds/move.wav");
@@ -68,6 +70,7 @@ ListScreen::~ListScreen() {
 void ListScreen::applyNewResult(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination, bool replace) {
     if (replace) {
         items = newItems;
+        applyArt(0);
         pagination = newPagination;
         selectedIndex = 0;
         scrollPos = scrollTarget = 0.0f;
@@ -129,12 +132,17 @@ void ListScreen::runSitePaginate(int page) {
 }
 
 // Queue up images for visible and just-offscreen items (preload extra rows).
+namespace {
+// Covers the loader thread can fetch: site URLs and pack files (absolute paths).
+bool isCoverSource(const std::string& path) { return path.find("http") == 0 || (!path.empty() && path[0] == '/'); }
+}  // namespace
+
 void ListScreen::queueInitialDownloads() {
     int preloadRows = VISIBLE_ROWS + 2; // Preload 2 extra rows
     for (int row = 0; row < preloadRows; row++) {
         for (int col = 0; col < GRID_COLUMNS; col++) {
             int index = getIndexFromGrid(row, col, GRID_COLUMNS);
-            if (index >= 0 && index < items.size() && !items[index].imagePath.empty() && items[index].imagePath.find("http") == 0) {
+            if (index >= 0 && index < items.size() && isCoverSource(items[index].imagePath)) {
                 queueCover(index);
             }
         }
@@ -146,7 +154,7 @@ void ListScreen::queueInitialDownloads() {
 void ListScreen::queueCover(int index) {
     if (index < 0 || index >= (int)items.size()) return;
     const std::string& url = items[index].imagePath;
-    if (url.compare(0, 4, "http") != 0) return;
+    if (!isCoverSource(url)) return;   // site URLs and pack files
     std::lock_guard<std::mutex> lock(downloadMutex);
     if (coversInFlight.count(url) || failedImages.count(url) || pendingDownloads.count(index)) return;
     pendingDownloads[index] = url;
@@ -171,9 +179,17 @@ void ListScreen::startImageLoaderThreads(SDL_Renderer* renderer) {
                     }
                 }
                 if (idx >= 0 && !url.empty()) {
-                    std::string filename = ImageLoader::CachePath(url);
+                    // A pack cover is already a local file; site covers are cached downloads.
+                    const bool local = url[0] == '/';
+                    std::string filename = local ? url : ImageLoader::CachePath(url);
                     struct stat st;
                     bool cached = stat(filename.c_str(), &st) == 0 && st.st_size > 0;
+                    if (local && !cached) {
+                        std::lock_guard<std::mutex> lock(downloadMutex);
+                        failedImages.insert(url);
+                        coversInFlight.erase(url);
+                        continue;
+                    }
                     bool ok = cached || HttpUtils::downloadImage(url, filename);
                     // Vimm answers missing box art with a tiny "Image not found" picture.
                     if (ok && url.find("vimm.net/image.php") != std::string::npos &&
@@ -342,7 +358,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         for (int col = 0; col < gridColumns; ++col) {
             int index = getIndexFromGrid(scrollBase + row, col, gridColumns);
             if (index >= 0 && index < (int)items.size() && !textures[index] &&
-                items[index].imagePath.find("http") == 0) {
+                isCoverSource(items[index].imagePath)) {
                 queueCover(index);
             }
         }
@@ -532,6 +548,18 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (modalVisible) filterForm->render(renderer);
 }
 
+// Installed cover packs replace site covers (items[from..]).
+void ListScreen::applyArt(size_t from) {
+    Art::ApplyCovers(items, from, artConsole_, Catalog::ConsoleKeyFor, Art::Packs());
+}
+
+void ListScreen::setArtConsole(const std::string& folderKey) {
+    artConsole_ = folderKey;
+    applyArt(0);
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    pendingDownloads.clear();   // queued site covers some items no longer use
+}
+
 void ListScreen::appendItems(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination) {
     // Prevent multiple appends at once
     if (loadingMore) {
@@ -542,6 +570,7 @@ void ListScreen::appendItems(const std::vector<ListItem>& newItems, const Pagina
 
     // Append new items and textures
     items.insert(items.end(), newItems.begin(), newItems.end());
+    applyArt(prevSize);
     textures.resize(items.size(), nullptr);
     pagination = newPagination;
 
@@ -668,7 +697,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                     {
                         if (!scraper) return;
                         auto result = scraper->fetchGames(pagination.baseUrl, targetPage);
-                        items = result.first; pagination = result.second;
+                        items = result.first; pagination = result.second; applyArt(0);
                         selectedIndex = 0; scrollPos = scrollTarget = 0.0f; textures.clear(); textures.resize(items.size(), nullptr);
                     }
                     return;

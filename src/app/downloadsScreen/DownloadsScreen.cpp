@@ -1,4 +1,5 @@
 #include "include/DownloadsScreen.h"
+#include "../../downloads/GameParts.h"
 
 #include <algorithm>
 #include <sys/stat.h>
@@ -64,9 +65,11 @@ SDL_Texture* DownloadsScreen::coverFor(SDL_Renderer* renderer, const Downloads::
     isLogo = false;
     struct stat st{};
     if (!e.coverUrl.empty()) {
-        std::string cached = ImageLoader::CachePath(e.coverUrl);
+        // A pack cover is a local file; a site cover is in the image cache.
+        std::string cached = e.coverUrl[0] == '/' ? e.coverUrl : ImageLoader::CachePath(e.coverUrl);
         if (stat(cached.c_str(), &st) == 0 && st.st_size > 0) path = cached;
     }
+    if (path.empty() && Downloads::IsArtEntry(e.consoleId)) { path = "images/settingsmenu/artwork.png"; isLogo = true; }
     if (path.empty()) { path = Sites::LogoPath(e.site); isLogo = true; }
     if (path.empty()) return nullptr;
     auto it = covers_.find(path);

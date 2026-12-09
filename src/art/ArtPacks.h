@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -6,6 +7,7 @@
 #include <vector>
 
 #include "../downloads/Installer.h"
+#include "../model/ListItem.h"
 #include "ArtMatch.h"
 
 // Installed cover packs (AppDir()/art/<KEY>/: index.tsv, covers/, version) and
@@ -53,6 +55,12 @@ private:
     mutable std::mutex m_;
     std::map<std::string, std::shared_ptr<const Pack>> packs_;
 };
+
+// Swaps in pack covers for items[from..]: an item's console is item.console
+// (through keyFor: site label -> device folder key) or else defaultKey.
+// Items with neither, or without a match, keep their cover.
+void ApplyCovers(std::vector<ListItem>& items, size_t from, const std::string& defaultKey,
+                 const std::function<std::string(const std::string& consoleLabel)>& keyFor, const Store& store);
 
 // The app's store, rooted at AppDir()/art (ArtPacksApp.cpp).
 Store& Packs();

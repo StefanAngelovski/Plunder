@@ -23,7 +23,8 @@ std::string Key(const std::string& title);
 // The part before a subtitle (" - ", ": "); "" when there is none.
 std::string BeforeSubtitle(const std::string& title);
 
-// False for libretro names tagged Beta, Proto, Demo, Sample, Kiosk, Pirate, Unl or Hack.
+// False for libretro names tagged Beta, Proto, Demo, Sample, Kiosk, Pirate, Unl, Hack,
+// DPAD, Translated, Aftermarket, Homebrew or Patched (not the retail game).
 bool IsRetail(const std::string& libretroName);
 
 // USA 0, World 1, Europe 2, Japan 3, anything else 4.

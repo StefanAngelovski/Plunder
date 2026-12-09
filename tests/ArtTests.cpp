@@ -35,6 +35,7 @@ void testKeys() {
     checkEq(Key("Crash Bandicoot (Disc 1) [SCUS-94900]"), Key("Crash Bandicoot"), "disc and serial");
     checkEq(Key("Sonic & Knuckles"), Key("Sonic and Knuckles"), "& = and");
     checkEq(Key("Advance Wars GBA"), Key("Advance Wars"), "trailing console word");
+    checkEq(Key("Mario Kart DS"), Key("Mario Kart"), "trailing DS");
     checkEq(Key("Metal Slug Disc 2"), Key("Metal Slug"), "bare Disc N");
     check(!Key("Tetris").empty(), "plain title has a key");
     checkEq(Key("Super Mario Bros."), "supermariobros", "shape of a key");
@@ -44,7 +45,8 @@ void testRetailAndChoice() {
     std::printf("art: retail and choosing covers\n");
     check(Art::IsRetail("Metroid Fusion (USA)"), "retail");
     for (const char* n : {"Metroid Fusion (USA) (Beta)", "Tetris (World) (Unl)", "Game (Proto)", "Game (Demo)",
-                          "Game (Kiosk)", "Game (Pirate)", "Game (Hack)", "Game (Sample)", "Game (USA) (Beta 2)"})
+                          "Game (Kiosk)", "Game (Pirate)", "Game (Hack)", "Game (Sample)", "Game (USA) (Beta 2)",
+                          "Zelda (USA) (DPAD)", "Game (Japan) (Translated En)", "Game (World) (Aftermarket)", "Game (Homebrew)", "Game (USA) (Patched)"})
         check(!Art::IsRetail(n), std::string("not retail: ") + n);
     check(Art::RegionRank("X (USA)") < Art::RegionRank("X (World)"), "USA before World");
     check(Art::RegionRank("X (World)") < Art::RegionRank("X (Europe)"), "World before Europe");
@@ -205,6 +207,36 @@ void testFolderHasGames() {
     { std::ofstream(root + "/Game.gba") << "x"; }
     check(Art::FolderHasGames(root), "game file");
 }
+
+void testApplyCovers() {
+    std::printf("art: covers in lists\n");
+    const std::string root = tempRoot("apply");
+    Art::Store store(root);
+    check(store.Install("tests/fixtures/art/GBA.zip", "GBA", "v1").ok, "apply: pack installed");
+    std::vector<ListItem> items(4);
+    items[0].label = "Golden Sun";     items[0].imagePath = "https://site/gs.webp";
+    items[1].label = "Unknown Game";   items[1].imagePath = "https://site/u.webp";
+    items[2].label = "Advance Wars";   items[2].imagePath = "https://site/aw.webp"; items[2].console = "Nintendo GBA ROMs";
+    items[3].label = "Advance Wars";   items[3].imagePath = "https://site/aw2.webp"; items[3].console = "NES ROMs";
+    auto keyFor = [](const std::string& label) { return label.find("GBA") != std::string::npos ? std::string("GBA") : std::string("NES"); };
+    Art::ApplyCovers(items, 0, "GBA", keyFor, store);
+    check(items[0].imagePath.find("/GBA/covers/Golden Sun") != std::string::npos, "default console: pack cover", items[0].imagePath);
+    checkEq(items[1].imagePath, "https://site/u.webp", "miss keeps the site cover");
+    check(items[2].imagePath.find("/GBA/covers/Advance Wars") != std::string::npos, "item console used", items[2].imagePath);
+    checkEq(items[3].imagePath, "https://site/aw2.webp", "item console without a pack keeps the site cover");
+
+    std::vector<ListItem> more(2);
+    more[0].label = "Golden Sun"; more[0].imagePath = "https://site/1";
+    more[1].label = "Golden Sun"; more[1].imagePath = "https://site/2";
+    Art::ApplyCovers(more, 1, "GBA", keyFor, store);
+    checkEq(more[0].imagePath, "https://site/1", "items before 'from' untouched");
+    check(more[1].imagePath.find("/covers/") != std::string::npos, "items from 'from' updated");
+
+    std::vector<ListItem> consoles(1);
+    consoles[0].label = "Golden Sun"; consoles[0].imagePath = "images/x.png";
+    Art::ApplyCovers(consoles, 0, "", keyFor, store);
+    checkEq(consoles[0].imagePath, "images/x.png", "no console: untouched (console lists)");
+}
 }  // namespace
 
 int main() {
@@ -214,6 +246,7 @@ int main() {
     testManifest();
     testStore();
     testFolderHasGames();
+    testApplyCovers();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

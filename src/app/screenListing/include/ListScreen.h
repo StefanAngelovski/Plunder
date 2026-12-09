@@ -114,6 +114,8 @@ private:
     std::unique_ptr<GlobalSearchController> global;
     std::string sourceNote;
     std::string consoleUrl;               // console this list came from
+    std::string artConsole_;              // device folder key for cover packs ("" = per item / none)
+    void applyArt(size_t from);
     // Covers that couldn't be had (guarded by downloadMutex), and site logos
     // drawn in their place (by site id).
     std::set<std::string> failedImages;
@@ -151,6 +153,8 @@ public:
     // Tall grid mode for games listing
     bool tallGridMode = false;
     void setTallGridMode(bool tall) { tallGridMode = tall; }
+    // Game lists of one console: installed cover packs for it replace site covers.
+    void setArtConsole(const std::string& folderKey);
 
     void updateAnalogScroll();
 

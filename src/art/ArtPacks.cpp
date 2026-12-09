@@ -202,4 +202,22 @@ bool Store::Remove(const std::string& key) {
     return !isDir(root_ + "/" + key);
 }
 
+void ApplyCovers(std::vector<ListItem>& items, size_t from, const std::string& defaultKey,
+                 const std::function<std::string(const std::string& consoleLabel)>& keyFor, const Store& store) {
+    if (store.Installed().empty()) return;   // the common case: no packs, nothing to do
+    std::map<std::string, std::string> keys;   // console label -> folder key (a list has a handful)
+    for (size_t i = from; i < items.size(); ++i) {
+        ListItem& item = items[i];
+        std::string key = defaultKey;
+        if (!item.console.empty()) {
+            auto it = keys.find(item.console);
+            if (it == keys.end()) it = keys.emplace(item.console, keyFor ? keyFor(item.console) : "").first;
+            key = it->second;
+        }
+        if (key.empty()) continue;
+        const std::string path = store.CoverPath(key, item.label);
+        if (!path.empty()) item.imagePath = path;
+    }
+}
+
 }  // namespace Art

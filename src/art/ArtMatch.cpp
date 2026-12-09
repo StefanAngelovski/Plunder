@@ -71,7 +71,7 @@ const char* romanToNumber(const std::string& w) {
 }
 
 bool isConsoleWord(const std::string& w) {
-    static const char* const words[] = {"gba", "snes", "nes", "32x", "psx", "ps1", "genesis", "md", "sfc", "fc", "n64", "nds", "gb", "gbc"};
+    static const char* const words[] = {"gba", "snes", "nes", "32x", "psx", "ps1", "genesis", "md", "sfc", "fc", "n64", "nds", "ds", "gb", "gbc"};
     for (const char* x : words) if (w == x) return true;
     return false;
 }
@@ -149,7 +149,8 @@ std::string BeforeSubtitle(const std::string& title) {
 }
 
 bool IsRetail(const std::string& libretroName) {
-    static const char* const bad[] = {"beta", "proto", "demo", "sample", "kiosk", "pirate", "unl", "hack"};
+    static const char* const bad[] = {"beta", "proto", "demo", "sample", "kiosk", "pirate", "unl", "hack",
+                                      "dpad", "translat", "aftermarket", "homebrew", "patch"};
     for (const auto& tag : tagsOf(libretroName))
         for (const char* b : bad)
             if (tag.compare(0, std::strlen(b), b) == 0) return false;
