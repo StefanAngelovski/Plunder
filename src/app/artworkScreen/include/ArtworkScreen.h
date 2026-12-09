@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -38,13 +39,16 @@ private:
     };
 
     std::vector<Row> rows() const;
-    std::vector<std::string> myConsolesToGet() const;
+    // Listed packs to get for consoles that already have games (Download or Update).
+    std::vector<const Row*> myConsolesToGet(const std::vector<Row>& list);
     void act(const Row& row, Action action, MenuSystem& menuSystem);
     void queuePack(const Art::PackInfo& pack);
 
     std::shared_ptr<Loaded> loaded_;
+    std::map<std::string, bool> hasGames_;   // pack key -> ROM folder has games (checked once)
+    bool hasGamesChecked_ = false;
     std::thread loader_;
-    int focus_ = 0;            // row index; -1 = the "Download all" button
+    int focus_ = -1;           // row index; -1 = the "Download all" button (starts there when shown)
     int focusAction_ = 0;
     int scroll_ = 0;
     std::string confirmRemove_;   // pack key waiting for "Remove?" confirmation

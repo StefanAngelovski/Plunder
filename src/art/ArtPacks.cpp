@@ -1,5 +1,6 @@
 #include "ArtPacks.h"
 
+#include <cctype>
 #include <cerrno>
 #include <climits>
 #include <cstdio>
@@ -81,24 +82,50 @@ std::string PackKeyFor(const std::string& folderKey) {
     return folderKey;
 }
 
+namespace {
+std::string lower(std::string s) {
+    for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
+// Hidden entries and the files/folders firmwares keep in empty system folders
+// (Knulli/Batocera "_info.txt", "gamelist.xml", artwork folders, Trimui "Imgs").
+bool firmwareEntry(const std::string& name, bool isFolder) {
+    if (name.empty() || name[0] == '.' || name[0] == '_') return true;
+    const std::string n = lower(name);
+    if (isFolder) {
+        for (const char* f : {"imgs", "images", "media", "videos", "manuals", "snap", "snaps", "boxart", "thumbnails"})
+            if (n == f) return true;
+        return false;
+    }
+    const size_t dot = n.rfind('.');
+    if (dot == std::string::npos) return false;
+    const std::string ext = n.substr(dot + 1);
+    for (const char* e : {"txt", "xml", "cfg", "ini", "json", "md", "pdf", "png", "jpg", "jpeg", "webp", "gif", "bmp", "mp4", "db", "log"})
+        if (ext == e) return true;
+    return false;
+}
+}  // namespace
+
 bool FolderHasGames(const std::string& dir) {
     DIR* d = opendir(dir.c_str());
     if (!d) return false;
     bool found = false;
     std::vector<std::string> subdirs;
     while (dirent* e = readdir(d)) {
-        if (e->d_name[0] == '.') continue;   // hidden (and . / ..)
         const std::string p = dir + "/" + e->d_name;
-        if (isFile(p)) { found = true; break; }
-        if (isDir(p)) subdirs.push_back(p);
+        const bool folder = isDir(p);
+        if (firmwareEntry(e->d_name, folder)) continue;
+        if (!folder && isFile(p)) { found = true; break; }
+        if (folder) subdirs.push_back(p);
     }
     closedir(d);
     for (size_t i = 0; !found && i < subdirs.size(); ++i) {
         DIR* s = opendir(subdirs[i].c_str());
         if (!s) continue;
         while (dirent* e = readdir(s)) {
-            if (e->d_name[0] == '.') continue;
-            if (isFile(subdirs[i] + "/" + e->d_name)) { found = true; break; }
+            const std::string p = subdirs[i] + "/" + e->d_name;
+            if (!firmwareEntry(e->d_name, false) && isFile(p)) { found = true; break; }
         }
         closedir(s);
     }
@@ -169,7 +196,9 @@ Downloads::InstallResult Store::Install(const std::string& zipPath, const std::s
         r.text = check.KeyVersion() > kKeyVersion ? "These covers need a newer Plunder." : "The cover pack is damaged.";
         return r;
     }
-    { std::ofstream(staging + "/version") << version << "\n"; }
+    // A pack carried over from an earlier week has its own version file; it wins over
+    // the release tag in the URL (otherwise the pack would always look out of date).
+    if (readVersion(staging).empty()) { std::ofstream(staging + "/version") << version << "\n"; }
     Downloads::RemoveTree(old);
     const bool hadOld = isDir(dest);
     if (hadOld && std::rename(dest.c_str(), old.c_str()) != 0) {

@@ -96,10 +96,15 @@ std::string Key(const std::string& title) {
     // Drop (...) and [...]
     std::string s;
     int depth = 0;
-    for (char c : t) {
+    for (size_t i = 0; i < t.size(); ++i) {
+        const char c = t[i];
         if (c == '(' || c == '[') { ++depth; s += ' '; continue; }
         if ((c == ')' || c == ']') && depth > 0) { --depth; s += ' '; continue; }
-        if (depth == 0) s += c == '_' ? ' ' : c;
+        if (depth != 0) continue;
+        if (c != '_') { s += c; continue; }
+        // libretro file names write "&" as "_": "Mario _ Luigi" is "Mario & Luigi".
+        const bool alone = (i == 0 || t[i - 1] == ' ') && (i + 1 == t.size() || t[i + 1] == ' ');
+        s += alone ? '&' : ' ';
     }
     // ", the" anywhere ("Legend of Zelda, The - ...")
     for (size_t p; (p = s.find(", the")) != std::string::npos;) {

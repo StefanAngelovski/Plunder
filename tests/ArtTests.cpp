@@ -37,6 +37,9 @@ void testKeys() {
     checkEq(Key("Pokemon - Emerald Version (USA, Europe)"), Key("Pokémon Emerald Version"), "accents and dash");
     checkEq(Key("Crash Bandicoot (Disc 1) [SCUS-94900]"), Key("Crash Bandicoot"), "disc and serial");
     checkEq(Key("Sonic & Knuckles"), Key("Sonic and Knuckles"), "& = and");
+    // libretro file names can't hold "&": they write "_" ("Mario _ Luigi - Superstar Saga (USA)").
+    checkEq(Key("Mario _ Luigi - Superstar Saga (USA)"), Key("Mario & Luigi - Superstar Saga"), "libretro _ = &");
+    checkEq(Key("Sonic_Knuckles"), Key("Sonic Knuckles"), "_ inside a word is a space");
     checkEq(Key("Advance Wars GBA"), Key("Advance Wars"), "trailing console word");
     checkEq(Key("Mario Kart DS"), Key("Mario Kart"), "trailing DS");
     checkEq(Key("Metal Slug Disc 2"), Key("Metal Slug"), "bare Disc N");
@@ -180,6 +183,13 @@ void testStore() {
     checkEq(store.Installed()["GBA"], "2026-12-20", "updated version");
     check(!exists(root + "/.old-GBA"), "old copy removed");
 
+    // A pack the builder carried over from an earlier week says so in its own
+    // "version" file; that wins over the release tag in the download URL, or the
+    // pack would show "Update" forever.
+    auto carried = store.Install("tests/fixtures/art/GBA-carried.zip", "GBA", "2026-12-27");
+    check(carried.ok, "carried-over pack ok", carried.text);
+    checkEq(store.Installed()["GBA"], "2026-12-06", "carried-over pack keeps its own version");
+
     // A new Store (app restart) finds it.
     Art::Store reopened(root);
     check(!reopened.CoverPath("GBA", "Advance Wars").empty(), "found after restart");
@@ -211,6 +221,20 @@ void testFolderHasGames() {
     check(Art::FolderHasGames(root), "game one folder down");
     { std::ofstream(root + "/Game.gba") << "x"; }
     check(Art::FolderHasGames(root), "game file");
+
+    // Firmware files in empty system folders aren't games (Knulli/Batocera, Trimui).
+    const std::string fw = tempRoot("firmware");
+    { std::ofstream(fw + "/_info.txt") << "x"; }
+    { std::ofstream(fw + "/gamelist.xml") << "x"; }
+    { std::ofstream(fw + "/notes.cfg") << "x"; }
+    { std::ofstream(fw + "/cover.png") << "x"; }
+    for (const char* sub : {"/Imgs", "/images", "/media", "/_extra"}) {
+        mkdir((fw + sub).c_str(), 0755);
+        { std::ofstream(fw + sub + "/Game.gba") << "x"; }
+    }
+    check(!Art::FolderHasGames(fw), "only firmware files: no games");
+    { std::ofstream(fw + "/Game.zip") << "x"; }
+    check(Art::FolderHasGames(fw), "a zip next to firmware files is a game");
 }
 
 void testApplyCovers() {

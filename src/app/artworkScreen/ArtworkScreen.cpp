@@ -121,20 +121,26 @@ std::vector<ArtworkScreen::Row> ArtworkScreen::rows() const {
     return out;
 }
 
-std::vector<std::string> ArtworkScreen::myConsolesToGet() const {
-    Art::Manifest m;
+std::vector<const ArtworkScreen::Row*> ArtworkScreen::myConsolesToGet(const std::vector<Row>& list) {
+    std::vector<Art::PackInfo> manifestPacks;
     {
         std::lock_guard<std::mutex> l(loaded_->m);
         if (!loaded_->done || !loaded_->manifest.ok) return {};
-        m = loaded_->manifest;
+        manifestPacks = loaded_->manifest.packs;
     }
-    std::vector<std::string> keys;
-    for (const auto& row : rows())
-        if (row.listed && (row.state == Art::RowState::Download || row.state == Art::RowState::Update)) keys.push_back(row.pack.key);
-    std::vector<Art::PackInfo> wanted;
-    for (const auto& p : m.packs)
-        if (std::find(keys.begin(), keys.end(), p.key) != keys.end()) wanted.push_back(p);
-    return Art::MyConsoles(wanted, consoleHasGames);
+    // The ROM folders are looked at once, not every frame (SD cards are slow).
+    if (!hasGamesChecked_) {
+        hasGames_.clear();
+        auto mine = Art::MyConsoles(manifestPacks, consoleHasGames);
+        for (const auto& k : mine) hasGames_[k] = true;
+        hasGamesChecked_ = true;
+    }
+    std::vector<const Row*> out;
+    for (const auto& row : list)
+        if (row.listed && hasGames_.count(row.pack.key) &&
+            (row.state == Art::RowState::Download || row.state == Art::RowState::Update))
+            out.push_back(&row);
+    return out;
 }
 
 void ArtworkScreen::queuePack(const Art::PackInfo& pack) {
@@ -146,10 +152,8 @@ void ArtworkScreen::queuePack(const Art::PackInfo& pack) {
 void ArtworkScreen::act(const Row& row, Action a, MenuSystem& menuSystem) {
     switch (a) {
         case Action::DownloadAll: {
-            Art::Manifest m;
-            { std::lock_guard<std::mutex> l(loaded_->m); m = loaded_->manifest; }
-            for (const auto& key : myConsolesToGet())
-                for (const auto& p : m.packs) if (p.key == key) queuePack(p);
+            auto list = rows();
+            for (const Row* r : myConsolesToGet(list)) queuePack(r->pack);
             break;
         }
         case Action::Download: case Action::Update: queuePack(row.pack); break;
@@ -181,7 +185,7 @@ void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         return;
     }
     auto list = rows();
-    const bool hasAll = !myConsolesToGet().empty();
+    const bool hasAll = !myConsolesToGet(list).empty();
     const int first = hasAll ? -1 : 0;
     focus_ = std::max(first, std::min(focus_, (int)list.size() - 1));
     switch (e.cbutton.button) {
@@ -215,7 +219,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         if (done) m = loaded_->manifest;
     }
     auto list = rows();
-    const auto mine = myConsolesToGet();
+    const auto mine = myConsolesToGet(list);
     const bool hasAll = !mine.empty();
     const int first = hasAll ? -1 : 0;
     focus_ = std::max(first, std::min(focus_, std::max(first, (int)list.size() - 1)));
@@ -238,7 +242,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         FillRoundedRect(r, btn, 14, on ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
         if (on) DrawFocusRing(r, btn, 14, t.accentPrimary, 2, 2);
         long long bytes = 0;
-        for (const auto& k : mine) for (const auto& p : m.packs) if (p.key == k) bytes += p.bytes;
+        for (const Row* row : mine) bytes += row->pack.bytes;
         std::string text = "Download all for my consoles (" + std::to_string(mine.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes) + ")";
         RenderTextCenteredInBox(r, GetFont(17, true), text, btn, Color(on ? t.backgroundDark : t.textPrimary));
         Touch::AddItem(btn, kTapAll);
