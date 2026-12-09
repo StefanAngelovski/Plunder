@@ -128,7 +128,9 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const std::optional<Downloads::Entry> queued = queueEntry();
     const State qs = queued ? queued->state : State::Canceled;
     const bool downloading = qs == State::Downloading || qs == State::Finishing;
-    const int actionH = downloading ? 112 : 56;
+    const bool installed = qs == State::Done && queued && !queued->installedFiles.empty();
+    if (!installed) actionFocus_ = 0;
+    const int actionH = downloading ? 112 : installed ? 56 + 10 + 48 : 56;
     SDL_Rect panel{colX, top, colW, inset + coverH + 16 + actionH + inset};
     DrawShadow(renderer, panel, 22, 26, 120, 10);
     FillRoundedRect(renderer, panel, 22, t.cardBackground);
@@ -176,8 +178,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
         bool available = !idle || !details.downloadUrl.empty() || needsCheck;
-        SDL_Rect btn = actionArea;
-        const bool showFocus = buttonFocused && !TouchMode();
+        SDL_Rect btn{actionArea.x, actionArea.y, actionArea.w, 56};
+        const bool showFocus = buttonFocused && actionFocus_ == 0 && !TouchMode();
         SDL_Color tone = qs == State::Failed ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
         if (showFocus) {
             DrawShadow(renderer, btn, 14, 18, 120, 6);
@@ -201,6 +203,17 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                             qs == State::Done ? "Installed \xE2\x9C\x93" : "Download";
         RenderTextCenteredInBox(renderer, GetFont(19, true), label, btn, Color(fg));
         Touch::AddItem(btn, 0);
+        if (installed) {
+            // Remove game: deletes what this download put into the ROM folder (asks first).
+            SDL_Rect rm{actionArea.x, btn.y + btn.h + 10, actionArea.w, 48};
+            const SDL_Color red{239, 93, 93, 255};
+            const bool on = buttonFocused && actionFocus_ == 1 && !TouchMode();
+            FillRoundedRect(renderer, rm, 12, on ? red : WithAlpha(red, 30));
+            if (on) DrawFocusRing(renderer, rm, 12, red, 3, 3);
+            else StrokeRoundedRect(renderer, rm, 12, 2, WithAlpha(red, 140));
+            RenderTextCenteredInBox(renderer, GetFont(17, true), "Remove game", rm, Color(on ? SDL_Color{255, 255, 255, 255} : red));
+            Touch::AddItem(rm, 3);
+        }
     } else {
         // Downloading: progress and what's happening; the button opens Downloads.
         const Downloads::Entry& q = *queued;
@@ -300,28 +313,85 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
 
     // ---- Footer (the popup draws its own hints) ---------------------------------------
-    if (showDownloadPopup) {
-        // skip
+    if (showDownloadPopup || (confirmRemove_ && installed)) {
+        // the popup / confirmation draws its own hints
     } else if (buttonFocused) {
         const char* action = downloading || qs == State::Queued ? "View downloads" : qs == State::Paused ? "Resume" :
-                             qs == State::Failed ? "Retry" : qs == State::Done ? "Details" : "Download";
+                             qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : qs == State::Done ? "Details" : "Download";
         DrawHints(renderer, {{"DPAD", "Read about"}, {"A", action}, {"B", "Back"}});
     } else {
         DrawHints(renderer, {{"DPAD", "Scroll, down to Download"}, {"B", "Back"}});
     }
 
-    if (!showDownloadPopup && (qs == State::Failed || qs == State::Done || qs == State::NeedsCheck))
+    if (!showDownloadPopup && !(confirmRemove_ && installed) && (qs == State::Failed || qs == State::Done || qs == State::NeedsCheck))
         DrawFooterStatus(renderer, queued->status);   // why it failed / where it went
     if (showDownloadPopup) {
         RenderDownloadPopup(renderer, downloadPopupMessage);
         Touch::Block();
         Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 2);   // tap anywhere closes it
+    } else if (confirmRemove_ && installed) {
+        renderRemoveConfirm(renderer, *queued);
+    } else {
+        confirmRemove_ = false;
     }
+}
+
+// "Remove <game>?" with the files that would be deleted; Remove / Keep.
+void GameDetailsScreen::renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry) {
+    using namespace UiUtils;
+    const ThemeColors& t = Theme::getInstance().colors();
+    DrawScrim(renderer);
+    Touch::Block();
+    const int w = PanelWidth(760), x = (SCREEN_W - w) / 2;
+    TTF_Font* body = GetFont(17);
+    std::vector<std::string> lines;
+    for (const auto& f : entry.installedFiles) {
+        if (lines.size() == 4) { lines.push_back("and " + std::to_string(entry.installedFiles.size() - 4) + " more"); break; }
+        const size_t slash = f.find_last_of('/');
+        lines.push_back(Ellipsize(body, slash == std::string::npos ? f : f.substr(slash + 1), w - 64));
+    }
+    const int h = 200 + (int)lines.size() * 25;
+    const int y = (SCREEN_H - h) / 2;
+    DrawPanel(renderer, SDL_Rect{x, y, w, h}, 24);
+    TTF_Font* titleFont = GetFont(23, true);
+    DrawText(renderer, titleFont, Ellipsize(titleFont, "Remove " + entry.title + "?", w - 64), x + 32, y + 28, t.textPrimary);
+    std::string folder = entry.installedFiles.empty() ? "" : entry.installedFiles.front();
+    folder = folder.substr(0, folder.find_last_of('/') == std::string::npos ? 0 : folder.find_last_of('/'));
+    if (const size_t cut = folder.find_last_of('/'); cut != std::string::npos) folder = folder.substr(cut + 1);
+    DrawText(renderer, body, Ellipsize(body, folder.empty() ? "These files will be deleted:" : "These files will be deleted from " + folder + ":", w - 64),
+             x + 32, y + 70, t.textSecondary);
+    int ty = y + 100;
+    for (const auto& l : lines) { DrawText(renderer, body, l, x + 32, ty, t.textPrimary); ty += 25; }
+    const SDL_Color red{239, 93, 93, 255};
+    SDL_Rect keep{x + w - 32 - 150, y + h - 72, 150, 48}, remove{keep.x - 16 - 170, keep.y, 170, 48};
+    FillRoundedRect(renderer, remove, 12, red);
+    RenderTextCenteredInBox(renderer, GetFont(18, true), "Remove", remove, Color(SDL_Color{255, 255, 255, 255}));
+    FillRoundedRect(renderer, keep, 12, WithAlpha(t.textSecondary, 50));
+    RenderTextCenteredInBox(renderer, GetFont(18, true), "Keep", keep, Color(t.textPrimary));
+    Touch::AddItem(remove, 4);
+    Touch::AddItem(keep, 5);
+    DrawHints(renderer, {{"A", "Remove"}, {"B", "Keep"}});
+}
+
+void GameDetailsScreen::removeInstalledGame() {
+    confirmRemove_ = false;
+    actionFocus_ = 0;
+    std::optional<Downloads::Entry> queued = queueEntry();
+    Downloads::Queue* q = Downloads::App();
+    if (!q || !queued) return;
+    std::string message;
+    q->uninstall(queued->gameUrl, message);
+    showDownloadPopup = true;
+    downloadPopupMessage = message;
 }
 
 void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 2) { showDownloadPopup = false; return; }
+    if (id == 3) { buttonFocused = true; actionFocus_ = 1; confirmRemove_ = true; return; }
+    if (id == 4) { removeInstalledGame(); return; }
+    if (id == 5) { confirmRemove_ = false; return; }
     buttonFocused = true;
+    actionFocus_ = 0;
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
@@ -338,6 +408,13 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             showDownloadPopup = false;
         return;
     }
+    if (confirmRemove_) {
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+            if (e.cbutton.button == BUTTON_A) removeInstalledGame();
+            else if (e.cbutton.button == BUTTON_B) confirmRemove_ = false;
+        }
+        return;
+    }
     int totalLines = aboutTotalLines;  // measured in render() with the real font
     if (e.type == SDL_CONTROLLERBUTTONDOWN) {
         // Back/close (now B is back)
@@ -346,8 +423,18 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         }
         // Activate download button (A = select)
         if (buttonFocused && e.cbutton.button == BUTTON_A) {
-            pressAction(menuSystem);
+            if (actionFocus_ == 1) confirmRemove_ = true;
+            else pressAction(menuSystem);
             return;
+        }
+        // Installed: Down/Up move between the Installed button and Remove game.
+        {
+            auto entry = queueEntry();
+            const bool hasRemove = entry && entry->state == Downloads::State::Done && !entry->installedFiles.empty();
+            if (buttonFocused && hasRemove) {
+                if (e.cbutton.button == BUTTON_DPAD_DOWN && actionFocus_ == 0) { actionFocus_ = 1; return; }
+                if (e.cbutton.button == BUTTON_DPAD_UP && actionFocus_ == 1) { actionFocus_ = 0; return; }
+            }
         }
         // Down scrolls the About text; at its end it moves on to the Download button.
         // Up leaves the button, then scrolls back up.

@@ -85,7 +85,8 @@ InstallResult Install(const std::string& file, const std::string& romDir, const 
                     std::string name = de->d_name;
                     if (name == "." || name == ".." || isSiteExtra(name)) continue;   // extras go with the temp folder
                     std::string from = tempDir + "/" + name, to = romDir + "/" + name;
-                    if (!MoveFile(from, to)) std::printf("[Download] Could not move %s\n", from.c_str());
+                    if (MoveFile(from, to)) out.files.push_back(to);
+                    else std::printf("[Download] Could not move %s\n", from.c_str());
                 }
                 closedir(d);
             }
@@ -100,6 +101,7 @@ InstallResult Install(const std::string& file, const std::string& romDir, const 
         if (MoveFile(file, target)) {
             out.ok = true;
             out.finalPath = target;
+            out.files.push_back(target);
             out.text = "Saved to " + target + " (zip kept)";
         } else {
             std::remove(file.c_str());
@@ -110,6 +112,7 @@ InstallResult Install(const std::string& file, const std::string& romDir, const 
     if (MoveFile(file, target)) {
         out.ok = true;
         out.finalPath = target;
+        out.files.push_back(target);
         out.text = "Saved to " + target;
     } else {
         std::remove(file.c_str());

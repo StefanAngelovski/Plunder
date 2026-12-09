@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 // Putting a finished download into the console's ROM folder: moved as-is, or
 // extracted when the console's emulators want plain files (ConsoleZipPolicy).
@@ -9,6 +10,7 @@ struct InstallResult {
     bool ok = false;
     std::string text;        // "Saved to …", "Extracted to …", or why it failed
     std::string finalPath;   // the file in the ROM folder ("" when extracted)
+    std::vector<std::string> files;   // everything put into the ROM folder (files or folders)
 };
 
 // `file` is the complete download; `consoleId` the ROM folder id ("PS", "GBA");

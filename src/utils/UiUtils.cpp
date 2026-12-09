@@ -439,16 +439,21 @@ static std::string upper(std::string s) {
 }
 
 void DrawHeader(SDL_Renderer* renderer, const std::string& title, const std::string& subtitle, const std::string& rightPill) {
+    // Centered at the top: the small label (site, "Plunder", ...) above the page title.
     const ThemeColors& t = T();
-    int x = MARGIN_X;
     int titleY = 40;
     if (!subtitle.empty()) {
-        DrawText(renderer, GetFont(15, true), upper(subtitle), x, 26, t.accentPrimary);
-        titleY = 46;
+        TTF_Font* sf = GetFont(16, true);
+        std::string label = upper(subtitle);
+        DrawText(renderer, sf, label, (SCREEN_W - TextWidth(sf, label)) / 2, 22, t.accentPrimary);
+        titleY = 44;
     }
-    int maxTitleW = SCREEN_W - 2 * MARGIN_X - (rightPill.empty() ? 0 : PillWidth(GetFont(17), rightPill, 14) + 24);
+    // Room on both sides for the pill on the right (and the back button on the left).
+    int side = MARGIN_X + 72;
+    if (!rightPill.empty()) side = std::max(side, MARGIN_X + PillWidth(GetFont(17), rightPill, 14) + 24);
     TTF_Font* titleFont = GetFont(32, true);
-    DrawText(renderer, titleFont, Ellipsize(titleFont, title, maxTitleW), x, titleY, t.textPrimary);
+    std::string shown = Ellipsize(titleFont, title, SCREEN_W - 2 * side);
+    DrawText(renderer, titleFont, shown, (SCREEN_W - TextWidth(titleFont, shown)) / 2, titleY, t.textPrimary);
     if (!rightPill.empty()) {
         TTF_Font* f = GetFont(17);
         int w = PillWidth(f, rightPill, 14);
@@ -491,8 +496,34 @@ void drawHintIcon(SDL_Renderer* r, const std::string& b, int x, int cy) {
 }
 }  // namespace
 
-void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& hints) {
+namespace {
+// Touch screens: a round back button at the top left (instead of "B Back" in the corner).
+void drawBackButton(SDL_Renderer* renderer) {
     const ThemeColors& t = T();
+    const int r = 24, cx = MARGIN_X - 8 + r, cy = 52;
+    FillCircle(renderer, cx, cy, r, WithAlpha(t.cardBackground, 230));
+    SDL_SetRenderDrawColor(renderer, t.textPrimary.r, t.textPrimary.g, t.textPrimary.b, 255);
+    // A "<" chevron, 3 px thick.
+    for (int d = -1; d <= 1; ++d) {
+        SDL_RenderDrawLine(renderer, cx + 5, cy - 10 + d, cx - 5, cy + d);
+        SDL_RenderDrawLine(renderer, cx - 5, cy + d, cx + 5, cy + 10 + d);
+        SDL_RenderDrawLine(renderer, cx + 5 + d, cy - 10, cx - 5 + d, cy);
+        SDL_RenderDrawLine(renderer, cx - 5 + d, cy, cx + 5 + d, cy + 10);
+    }
+    Touch::AddButton(SDL_Rect{cx - r - 12, cy - r - 12, 2 * r + 24, 2 * r + 24}, BUTTON_B);
+}
+}  // namespace
+
+void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& allHints) {
+    const ThemeColors& t = T();
+    // Touch screens: you tap things directly, so "Navigate" and "Select" go, and
+    // Back becomes a button at the top left. Other buttons stay as tappable hints.
+    std::vector<Hint> hints;
+    for (const auto& h : allHints) {
+        if (TouchMode() && (h.button == "DPAD" || h.button == "A")) continue;
+        if (TouchMode() && h.button == "B") { drawBackButton(renderer); continue; }
+        hints.push_back(h);
+    }
     TTF_Font* f = GetFont(17);
     const int cy = SCREEN_H - FOOTER_H / 2;
     int total = 0;

@@ -68,6 +68,10 @@ class GameDetailsScreen : public Screen {
         std::string site_, gameUrl_, listCoverUrl_;
         std::optional<Downloads::Entry> queueEntry() const;   // this game in the download queue
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
+        int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game
+        bool confirmRemove_ = false;     // "Remove <game>?" is open
+        void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);
+        void removeInstalledGame();
         std::string placeholderPath_;
         SDL_Texture* placeholder_ = nullptr;   // owned, loaded on first use
         bool placeholderTried_ = false;

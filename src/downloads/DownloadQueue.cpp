@@ -246,6 +246,43 @@ void Queue::remove(int id) {
     cv_.notify_all();
 }
 
+bool Queue::uninstall(const std::string& gameUrl, std::string& message) {
+    std::vector<std::string> files;
+    std::string title;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        for (const auto& e : entries_)
+            if (e.gameUrl == gameUrl && !isFinal(e.state)) { message = "It's downloading again; cancel that first."; return false; }
+        auto it = installed_.find(gameUrl);
+        if (it == installed_.end()) { message = "Plunder didn't install this game."; return false; }
+        files = it->second.files;
+        title = it->second.title;
+        installed_.erase(it);
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                                      [&](const Entry& e) { return e.gameUrl == gameUrl && e.state == State::Done; }),
+                       entries_.end());
+        saveLocked();
+    }
+    int failed = 0;
+    for (const auto& f : files) {
+        struct stat st{};
+        if (lstat(f.c_str(), &st) != 0) continue;   // already gone
+        if (S_ISDIR(st.st_mode)) RemoveTree(f);
+        else if (std::remove(f.c_str()) != 0) ++failed;
+    }
+    if (hooks_.installed) hooks_.installed();   // the OS's game list changed
+    cv_.notify_all();
+    message = failed ? "Couldn't delete every file of " + title + "." : "Removed " + title + ".";
+    return failed == 0;
+}
+
+std::optional<InstalledGame> Queue::installedGame(const std::string& gameUrl) const {
+    std::lock_guard<std::mutex> l(m_);
+    auto it = installed_.find(gameUrl);
+    if (it == installed_.end()) return std::nullopt;
+    return it->second;
+}
+
 std::string Queue::workDirOf(const Entry& e) const {
     std::string romDir = hooks_.romDir ? hooks_.romDir(e.consoleId) : "";
     return romDir.empty() ? "" : workDir(e, romDir);
@@ -291,7 +328,20 @@ std::optional<Entry> Queue::forGame(const std::string& gameUrl) const {
     std::lock_guard<std::mutex> l(m_);
     for (auto it = entries_.rbegin(); it != entries_.rend(); ++it)
         if (it->gameUrl == gameUrl) return *it;
-    return std::nullopt;
+    // Installed earlier (a past session, or cleared from the list): show it as done.
+    auto in = installed_.find(gameUrl);
+    if (in == installed_.end()) return std::nullopt;
+    Entry e;
+    e.id = 0;   // not in the list
+    e.gameUrl = gameUrl;
+    e.title = in->second.title;
+    e.site = in->second.site;
+    e.consoleId = in->second.consoleId;
+    e.consoleName = in->second.consoleName;
+    e.state = State::Done;
+    e.status = in->second.text;
+    e.installedFiles = in->second.files;
+    return e;
 }
 
 Summary Queue::summary() const {
@@ -494,6 +544,7 @@ void Queue::run(int id) {
             lastText = installed.text;
             std::lock_guard<std::mutex> l(m_);
             if (Entry* p = find(id)) {
+                p->installedFiles.insert(p->installedFiles.end(), installed.files.begin(), installed.files.end());
                 p->partsDoneBytes += size;
                 p->bytesDone = p->partsDoneBytes;
                 ++p->currentPart;
@@ -565,6 +616,9 @@ void Queue::run(int id) {
     p->bytesDone = p->partsDoneBytes;
     if (p->bytesTotal <= 0) p->bytesTotal = p->bytesDone;
     finished_.push_back(p->title);
+    if (!p->installedFiles.empty())
+        installed_[p->gameUrl] = InstalledGame{p->gameUrl, p->title, p->site, p->coverUrl, p->consoleId,
+                                               p->consoleName, text, p->installedFiles};
     setFinal(*p, State::Done, text);
 }
 
@@ -602,6 +656,23 @@ void Queue::saveLocked() {
     json_object_object_add(root, "version", json_object_new_int(1));
     json_object_object_add(root, "nextId", json_object_new_int(nextId_));   // ids (and work folders) are never reused
     json_object_object_add(root, "entries", list);
+    json_object* inst = json_object_new_array();
+    for (const auto& kv : installed_) {
+        const InstalledGame& g = kv.second;
+        json_object* o = json_object_new_object();
+        json_object_object_add(o, "gameUrl", json_object_new_string(g.gameUrl.c_str()));
+        json_object_object_add(o, "title", json_object_new_string(g.title.c_str()));
+        json_object_object_add(o, "site", json_object_new_string(g.site.c_str()));
+        json_object_object_add(o, "coverUrl", json_object_new_string(g.coverUrl.c_str()));
+        json_object_object_add(o, "consoleId", json_object_new_string(g.consoleId.c_str()));
+        json_object_object_add(o, "consoleName", json_object_new_string(g.consoleName.c_str()));
+        json_object_object_add(o, "text", json_object_new_string(g.text.c_str()));
+        json_object* files = json_object_new_array();
+        for (const auto& f : g.files) json_object_array_add(files, json_object_new_string(f.c_str()));
+        json_object_object_add(o, "files", files);
+        json_object_array_add(inst, o);
+    }
+    json_object_object_add(root, "installed", inst);
     const std::string tmp = stateFile_ + ".tmp";
     if (json_object_to_file_ext(tmp.c_str(), root, JSON_C_TO_STRING_PLAIN) == 0) std::rename(tmp.c_str(), stateFile_.c_str());
     json_object_put(root);
@@ -614,6 +685,26 @@ void Queue::load() {
     {
         std::lock_guard<std::mutex> l(m_);
         nextId_ = std::max(nextId_, (int)jsonInt(root, "nextId"));
+        json_object* inst = nullptr;
+        if (json_object_object_get_ex(root, "installed", &inst) && json_object_is_type(inst, json_type_array)) {
+            for (size_t i = 0; i < json_object_array_length(inst); ++i) {
+                json_object* o = json_object_array_get_idx(inst, i);
+                InstalledGame g{jsonString(o, "gameUrl"), jsonString(o, "title"), jsonString(o, "site"),
+                                jsonString(o, "coverUrl"), jsonString(o, "consoleId"), jsonString(o, "consoleName"),
+                                jsonString(o, "text"), {}};
+                json_object* files = nullptr;
+                bool anyLeft = false;
+                if (json_object_object_get_ex(o, "files", &files) && json_object_is_type(files, json_type_array))
+                    for (size_t j = 0; j < json_object_array_length(files); ++j) {
+                        const char* f = json_object_get_string(json_object_array_get_idx(files, j));
+                        if (!f) continue;
+                        g.files.push_back(f);
+                        struct stat st{};
+                        anyLeft |= lstat(f, &st) == 0;
+                    }
+                if (!g.gameUrl.empty() && anyLeft) installed_[g.gameUrl] = g;   // deleted elsewhere: forget it
+            }
+        }
         if (json_object_object_get_ex(root, "entries", &list) && json_object_is_type(list, json_type_array)) {
             for (size_t i = 0; i < json_object_array_length(list); ++i) {
                 json_object* o = json_object_array_get_idx(list, i);

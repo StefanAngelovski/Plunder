@@ -156,6 +156,7 @@ void testInstall() {
         check(!exists(dir + "/a.gba"), "plain: source gone");
         checkEq(r.text.substr(0, 9), "Saved to ", "plain: text");
         checkEq(r.finalPath, rom + "/a.gba", "plain: final path");
+        check(r.files == std::vector<std::string>{rom + "/a.gba"}, "plain: installed files");
     }
     {   // a console that keeps zips gets the zip as-is
         std::string dir = tempDir("install_keepzip"), rom = tempDir("install_keepzip/roms");
@@ -173,6 +174,7 @@ void testInstall() {
         check(!exists(rom + "/game.zip") && !exists(dir + "/game.zip"), "extract: zip removed");
         check(!exists(dir + "/extract"), "extract: temp folder removed");
         checkEq(r.text.substr(0, 13), "Extracted to ", "extract: text");
+        check(r.files == std::vector<std::string>{rom + "/Game (USA).gba"}, "extract: installed files (no site extra)");
     }
     {   // a broken archive is kept as a zip
         std::string dir = tempDir("install_broken"), rom = tempDir("install_broken/roms");
@@ -841,6 +843,80 @@ void testQueueFixes() {
         checkNum(refreshes, 2, "discs refresh: refreshed for disc 1 and disc 3");
     }
 }
+
+void testUninstall() {
+    std::printf("queue: remove an installed game\n");
+    const std::string zip = readFile("tests/fixtures/downloads/game.zip");
+    const std::string url = "https://example.org/G";
+    {   // extracted game: its files go, other games stay
+        std::string rom = tempDir("u_extract");
+        writeFile(rom + "/Other Game.bin", "keep me");
+        FakeNet net;
+        net.files["u/game.zip"] = zip;
+        net.files["u/d2.bin"] = pattern(1000, 1);
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("G", {"u/game.zip", "u/d2.bin"}, "PS"));
+        check(q.waitIdle(5000), "uninstall: downloaded");
+        check(exists(rom + "/Game (USA).gba") && exists(rom + "/d2.bin"), "uninstall: installed");
+        auto g = q.installedGame(url);
+        checkNum(g ? (long long)g->files.size() : -1, 2, "uninstall: knows its files");
+        std::string message;
+        check(q.uninstall(url, message), "uninstall: ok", message);
+        check(!exists(rom + "/Game (USA).gba") && !exists(rom + "/d2.bin"), "uninstall: files deleted");
+        check(exists(rom + "/Other Game.bin"), "uninstall: other games untouched");
+        check(!q.installedGame(url).has_value(), "uninstall: no longer installed");
+        check(!q.forGame(url).has_value(), "uninstall: no Done row left (the game can be downloaded again)");
+    }
+    {   // the record outlives Clear finished and a restart
+        std::string rom = tempDir("u_persist");
+        std::string stateFile = rom + "/queue.json";
+        FakeNet net;
+        net.files["u/game.zip"] = zip;
+        {
+            Downloads::Queue q(net.hooks(rom), stateFile, 2);
+            q.add(game("G", {"u/game.zip"}));
+            q.waitIdle(5000);
+            q.clearFinished();
+            check(q.installedGame(url).has_value(), "installed persist: kept after Clear finished");
+        }
+        Downloads::Queue q(net.hooks(rom), stateFile, 2);
+        q.load();
+        check(q.installedGame(url).has_value(), "installed persist: kept after restart");
+        auto e = q.forGame(url);
+        check(e && e->state == State::Done, "installed persist: game page sees it as installed");
+        std::string message;
+        check(q.uninstall(url, message), "installed persist: removable after restart", message);
+        check(!exists(rom + "/Game (USA).gba"), "installed persist: files deleted");
+    }
+    {   // files deleted outside Plunder: the record goes on the next start
+        std::string rom = tempDir("u_gone");
+        std::string stateFile = rom + "/queue.json";
+        FakeNet net;
+        net.files["u/a.gba"] = pattern(1000, 3);
+        {
+            Downloads::Queue q(net.hooks(rom), stateFile, 2);
+            q.add(game("G", {"u/a.gba"}));
+            q.waitIdle(5000);
+        }
+        std::remove((rom + "/a.gba").c_str());
+        Downloads::Queue q(net.hooks(rom), stateFile, 2);
+        q.load();
+        check(!q.installedGame(url).has_value(), "installed gone: record dropped");
+    }
+    {   // only finished games can be removed this way
+        std::string rom = tempDir("u_notdone");
+        FakeNet net;
+        net.files["u/a.gba"] = pattern(80000, 2);
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        check(waitFor([&] { return net.holdingNow() == 1; }), "uninstall busy: downloading");
+        std::string message;
+        check(!q.uninstall("https://example.org/A", message), "uninstall busy: refused while downloading");
+        net.release();
+        q.waitIdle(5000);
+    }
+}
 }  // namespace
 
 int main() {
@@ -848,6 +924,7 @@ int main() {
     testInstall();
     testQueue();
     testQueueFixes();
+    testUninstall();
     testGameParts();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

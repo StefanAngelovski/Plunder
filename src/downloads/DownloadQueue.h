@@ -32,6 +32,7 @@ struct Entry {
     double bytesPerSecond = 0;
     std::string status;                        // "Disc 2 of 3 · 61%", "Retrying in 15 s", "Saved to …"
     int retries = 0;
+    std::vector<std::string> installedFiles;   // what the finished download put into the ROM folder
 };
 
 // Everything the queue does outside itself; RealHooks() wires the real ones,
@@ -55,6 +56,12 @@ struct Hooks {
     std::function<void()> installed;
 };
 
+// A game this queue put into a ROM folder, kept (and saved) so it can be removed later.
+struct InstalledGame {
+    std::string gameUrl, title, site, coverUrl, consoleId, consoleName, text;
+    std::vector<std::string> files;
+};
+
 struct Summary { int active = 0; int percent = -1; };   // active = queued+downloading+finishing; percent -1 = unknown
 
 class Queue {
@@ -67,7 +74,11 @@ public:
     void pause(int id);
     void resume(int id);
     void cancel(int id);
-    void remove(int id);                       // cancel if running, delete its partial files, drop it from the list
+    void remove(int id);
+    // Deletes an installed game's files from its ROM folder and forgets it.
+    // False (with `message`) if it isn't installed or is downloading again.
+    bool uninstall(const std::string& gameUrl, std::string& message);
+    std::optional<InstalledGame> installedGame(const std::string& gameUrl) const;                       // cancel if running, delete its partial files, drop it from the list
     void retry(int id);
     void moveToTop(int id);
     void resumeAll();
@@ -104,6 +115,7 @@ private:
     mutable std::mutex m_;
     std::condition_variable cv_;       // work to do / state changes
     std::vector<Entry> entries_;       // in queue order
+    std::map<std::string, InstalledGame> installed_;   // by gameUrl
     std::map<int, Control> control_;
     std::vector<std::string> finished_;
     std::vector<std::thread> workers_;
