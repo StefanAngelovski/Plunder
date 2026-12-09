@@ -16,6 +16,7 @@
 #include "app/consolePolicies/ConsoleFolderMap.h"
 
 #include <cstdio>
+#include <unistd.h>
 #include <fstream>
 #include <map>
 #include <set>
@@ -58,6 +59,11 @@ int index(const std::string& namesPath, const std::string& outDir) {
 }
 
 int report(const std::string& packsDir, const std::string& catalogPath, const std::string& mapPath) {
+    // The console map logs to stdout; the table is published as-is, so send
+    // everything but the table to stderr.
+    std::fflush(stdout);
+    const int table = dup(1);
+    dup2(2, 1);
     std::map<std::string, std::string> packFor;   // folder key -> pack key
     {
         std::ifstream in(mapPath);
@@ -73,6 +79,7 @@ int report(const std::string& packsDir, const std::string& catalogPath, const st
     if (!in) { std::fprintf(stderr, "cannot read %s\n", catalogPath.c_str()); return 1; }
     for (std::string line; std::getline(in, line);) {
         auto f = split(line);
+        if (f.empty()) continue;
         if (f[0] == "C" && f.size() >= 4) { consoleLabel[{f[1], f[3]}] = f[2]; continue; }
         if (f[0] != "G" || f.size() < 4) continue;
         auto label = consoleLabel.find({f[1], f[2]});
@@ -89,6 +96,9 @@ int report(const std::string& packsDir, const std::string& catalogPath, const st
         ++c.second;
         if (!it->second.Find(f[3]).empty()) ++c.first;
     }
+    std::fflush(stdout);
+    dup2(table, 1);
+    close(table);
     std::printf("| Console | Site | Covers | Games | Rate |\n|---|---|---|---|---|\n");
     for (const auto& kv : counts) {
         const int matched = kv.second.first, total = kv.second.second;

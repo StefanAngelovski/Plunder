@@ -27,7 +27,7 @@
 1. A sequel or subtitle variant ("Final Fantasy II" against an index that only has "Final Fantasy"; "Castlevania - Aria of Sorrow" when both it and "Castlevania" exist) must never get another game's cover: Layer 2 refuses when the full key exists, and "II" and "2" give the same key.
 2. A pack download interrupted or failing mid-extract must leave the previous pack (or none) in place and usable, never a half-filled `art/<KEY>`.
 3. Removing or updating a pack while a list shows its covers must not crash (textures/paths held by the list).
-4. Devices whose ROM folder key differs from the pack key (Trimui "FC"/"SFC", PS folders) must still find the pack.
+4. Pack keys must be Plunder's own console folder keys (FC = NES, SFC = SNES, NGC = Neo Geo Pocket Color, PANASONIC = 3DO); a wrong key gives one console another's covers.
 5. Settings → Artwork offline, or with a manifest that fails to parse or has an unknown keyVersion, must show installed packs and a clear message, not hang or crash.
 
 ---

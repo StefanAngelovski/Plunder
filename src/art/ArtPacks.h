@@ -29,8 +29,8 @@ struct Manifest {
 
 Manifest ParseManifest(const std::string& json);
 
-// Pack key for a device ROM folder key: folders that differ between firmwares
-// ("FC" on the Trimui) share the pack of the same console ("NES").
+// Pack key for a console folder key ("GBA", "FC", "SFC", ...): the key itself, since
+// Plunder's folder keys don't change between OSes.
 std::string PackKeyFor(const std::string& folderKey);
 
 // True if `dir` holds a game: a non-hidden file in it or one folder down.

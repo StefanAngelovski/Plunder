@@ -138,9 +138,11 @@ void testManifest() {
     check(!bad.ok && !bad.error.empty(), "bad JSON: not ok, with a reason");
     auto nopacks = Art::ParseManifest(R"({"format":1})");
     check(!nopacks.ok, "no packs list: not ok");
-    checkEq(Art::PackKeyFor("SFC"), "SNES", "alias SFC");
-    checkEq(Art::PackKeyFor("FC"), "NES", "alias FC");
-    checkEq(Art::PackKeyFor("GBA"), "GBA", "no alias");
+    // Folder keys are the same on every OS (Knulli renames folders, not keys): packs use them as-is.
+    checkEq(Art::PackKeyFor("SFC"), "SFC", "SFC is the SNES key");
+    checkEq(Art::PackKeyFor("FC"), "FC", "FC is the NES key");
+    checkEq(Art::PackKeyFor("NGC"), "NGC", "NGC is Neo Geo Pocket Color, not GameCube");
+    checkEq(Art::PackKeyFor("GBA"), "GBA", "GBA");
 }
 
 void testStore() {
@@ -156,7 +158,7 @@ void testStore() {
     check(path[0] == '/', "absolute path", path);
     checkEq(store.CoverPath("GBA", "Golden Sun 2"), "", "miss");
     checkEq(store.CoverPath("NES", "Golden Sun"), "", "other console");
-    checkEq(store.CoverPath("SFC", "x"), "", "alias of a missing pack");
+    checkEq(store.CoverPath("SFC", "x"), "", "another console's pack");
     check(store.Installed().count("GBA") && store.Installed().at("GBA") == "2026-12-13", "installed version");
 
     // A broken download leaves the installed pack alone.

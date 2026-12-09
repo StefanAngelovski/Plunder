@@ -46,15 +46,10 @@ std::string withCommas(long long n) {
     return s;
 }
 
-// Device ROM folders that use this pack ("NES" also covers the Trimui's "FC").
+// The console's ROM folder (the user's own, or this OS's usual one) already has a game.
 bool consoleHasGames(const std::string& packKey) {
-    std::vector<std::string> folders{packKey};
-    for (const char* alias : {"FC", "SFC", "PSX", "NGC"})
-        if (Art::PackKeyFor(alias) == packKey) folders.push_back(alias);
-    for (const auto& f : folders) {
-        for (const std::string& dir : {Platform::CustomRomDir(f), Platform::DefaultRomDir(f)})
-            if (!dir.empty() && Art::FolderHasGames(dir)) return true;
-    }
+    for (const std::string& dir : {Platform::CustomRomDir(packKey), Platform::DefaultRomDir(packKey)})
+        if (!dir.empty() && Art::FolderHasGames(dir)) return true;
     return false;
 }
 }  // namespace

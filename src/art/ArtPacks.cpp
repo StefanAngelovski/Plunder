@@ -76,10 +76,9 @@ Manifest ParseManifest(const std::string& json) {
 }
 
 std::string PackKeyFor(const std::string& folderKey) {
-    static const std::map<std::string, std::string> aliases = {
-        {"FC", "NES"}, {"SFC", "SNES"}, {"PSX", "PS"}, {"NGC", "GAMECUBE"}};
-    auto it = aliases.find(folderKey);
-    return it == aliases.end() ? folderKey : it->second;
+    // Plunder's console folder keys are the same on every OS (Knulli maps them to its
+    // own folder names in Platform::RomDir), so a pack is named after the key itself.
+    return folderKey;
 }
 
 bool FolderHasGames(const std::string& dir) {

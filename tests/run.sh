@@ -43,4 +43,6 @@ refuse fetch.tsv 'Advance Wars (Europe)'
 mkdir -p "$out/artpack_packs/GBA" && cp "$out/artpack_out/index.tsv" "$out/artpack_packs/GBA/"
 "$out/artpack" report "$out/artpack_packs" tests/fixtures/art/catalog.tsv tests/fixtures/art/consolemap.tsv > "$out/artpack_report.md"
 grep -qE '^\| GBA \| Hexrom \| 2 \| 3 \|' "$out/artpack_report.md" || { echo "  FAIL artpack report:"; cat "$out/artpack_report.md"; fail=1; }
+# The report is published as-is: nothing but the Markdown table on stdout.
+grep -qv '^|' "$out/artpack_report.md" && { echo "  FAIL artpack report has non-table lines:"; grep -v '^|' "$out/artpack_report.md" | head -3; fail=1; }
 [ $fail = 0 ] && echo "artpack checks passed" || exit 1
