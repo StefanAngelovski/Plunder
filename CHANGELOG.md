@@ -13,7 +13,7 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v2.10.0
 
 ### Improvements in this update
 - New ROM site: **ConsoleRoms**. 51 consoles (42 on the Trimui), with covers, search and direct downloads, no checks or waiting.
