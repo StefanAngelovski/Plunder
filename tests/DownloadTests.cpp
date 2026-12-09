@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "net/Http.h"
+#include "downloads/Installer.h"
 
 namespace {
 int g_failures = 0, g_checks = 0;
@@ -131,10 +132,67 @@ void testResume() {
         check(!exists(dir + "/out4.bin"), "no resume: failed download removed");
     }
 }
+void copyFile(const std::string& from, const std::string& to) { writeFile(to, readFile(from)); }
+
+void testInstall() {
+    std::printf("install\n");
+    const std::string zip = readFile("tests/fixtures/downloads/game.zip");
+    {   // install_moves_plain_file
+        std::string dir = tempDir("install_plain"), rom = tempDir("install_plain/roms");
+        writeFile(dir + "/a.gba", "rom");
+        Downloads::InstallResult r = Downloads::Install(dir + "/a.gba", rom, "GBA", dir + "/x");
+        check(r.ok, "plain: ok", r.text);
+        check(exists(rom + "/a.gba"), "plain: in the ROM folder");
+        check(!exists(dir + "/a.gba"), "plain: source gone");
+        checkEq(r.text.substr(0, 9), "Saved to ", "plain: text");
+        checkEq(r.finalPath, rom + "/a.gba", "plain: final path");
+    }
+    {   // a console that keeps zips gets the zip as-is
+        std::string dir = tempDir("install_keepzip"), rom = tempDir("install_keepzip/roms");
+        writeFile(dir + "/game.zip", zip);
+        Downloads::InstallResult r = Downloads::Install(dir + "/game.zip", rom, "GBA", dir + "/x");
+        check(r.ok && exists(rom + "/game.zip"), "keep zip: zip moved", r.text);
+    }
+    {   // install_extracts_and_skips_site_extra
+        std::string dir = tempDir("install_extract"), rom = tempDir("install_extract/roms");
+        writeFile(dir + "/game.zip", zip);
+        Downloads::InstallResult r = Downloads::Install(dir + "/game.zip", rom, "PS", dir + "/extract");
+        check(r.ok, "extract: ok", r.text);
+        check(exists(rom + "/Game (USA).gba"), "extract: game file in the ROM folder");
+        check(!exists(rom + "/Vimm's Lair.txt"), "extract: site extra skipped");
+        check(!exists(rom + "/game.zip") && !exists(dir + "/game.zip"), "extract: zip removed");
+        check(!exists(dir + "/extract"), "extract: temp folder removed");
+        checkEq(r.text.substr(0, 13), "Extracted to ", "extract: text");
+    }
+    {   // a broken archive is kept as a zip
+        std::string dir = tempDir("install_broken"), rom = tempDir("install_broken/roms");
+        writeFile(dir + "/bad.zip", "not a zip");
+        Downloads::InstallResult r = Downloads::Install(dir + "/bad.zip", rom, "PS", dir + "/extract");
+        check(r.ok && exists(rom + "/bad.zip"), "broken: zip kept", r.text);
+        check(r.text.find("(zip kept)") != std::string::npos, "broken: says so", r.text);
+    }
+    {   // two_installs_use_separate_temp_folders
+        std::string dir = tempDir("install_two"), rom = tempDir("install_two/roms");
+        writeFile(dir + "/a.zip", zip);
+        writeFile(dir + "/b.zip", zip);
+        Downloads::InstallResult ra, rb;
+        std::thread ta([&] { ra = Downloads::Install(dir + "/a.zip", rom, "PS", dir + "/t1"); });
+        std::thread tb([&] { rb = Downloads::Install(dir + "/b.zip", rom, "PS", dir + "/t2"); });
+        ta.join();
+        tb.join();
+        check(ra.ok && rb.ok, "two: both ok", ra.text + " | " + rb.text);
+        check(!exists(dir + "/t1") && !exists(dir + "/t2"), "two: temp folders removed");
+        check(exists(rom + "/Game (USA).gba"), "two: game in the ROM folder");
+    }
+    // is_archive_name
+    check(Downloads::IsArchiveName("A.ZIP") && Downloads::IsArchiveName("a.7z") && Downloads::IsArchiveName("a.rar"), "archive names");
+    check(!Downloads::IsArchiveName("a.gba") && !Downloads::IsArchiveName("a.iso") && !Downloads::IsArchiveName("7z"), "not archive names");
+}
 }  // namespace
 
 int main() {
     testResume();
+    testInstall();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

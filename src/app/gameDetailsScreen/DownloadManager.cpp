@@ -1,58 +1,12 @@
 #include "include/DownloadManager.h"
 #include "../../net/Http.h"
 #include "../../utils/include/Archive.h"
-#include "../../scraper/Archive/include/ArchiveAccount.h"
-#include "../../scraper/Vimm/include/VimmAccount.h"
 #include "../../platform/Platform.h"
+#include "../../downloads/Installer.h"
+#include "../../downloads/SiteRequests.h"
 
 #include <cerrno>
 
-namespace {
-// Deletes a folder and everything in it (a failed extraction's temp folder).
-void removeTree(const std::string& path) {
-    if (DIR* d = opendir(path.c_str())) {
-        while (dirent* de = readdir(d)) {
-            std::string name = de->d_name;
-            if (name == "." || name == "..") continue;
-            std::string child = path + "/" + name;
-            struct stat st{};
-            if (lstat(child.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) removeTree(child);
-            else std::remove(child.c_str());
-        }
-        closedir(d);
-    }
-    rmdir(path.c_str());
-}
-// rename(), or copy + delete when the two paths are on different filesystems
-// (Android: the app's private folder vs. shared storage).
-bool moveFile(const std::string& from, const std::string& to) {
-    if (rename(from.c_str(), to.c_str()) == 0) return true;
-    if (errno != EXDEV) return false;
-    std::ifstream in(from, std::ios::binary);
-    std::ofstream out(to, std::ios::binary | std::ios::trunc);
-    if (!in || !out) return false;
-    out << in.rdbuf();
-    out.close();
-    if (!out || in.bad()) { std::remove(to.c_str()); return false; }
-    std::remove(from.c_str());
-    return true;
-}
-
-// Headers and cookies a site wants on its download requests.
-void prepareRequest(Http::Request& request) {
-    request.userAgent = "Mozilla/5.0 (X11; Linux x86_64)";
-    if (VimmAccount::IsVimmUrl(request.url)) {
-        request.referer = "https://vimm.net/";   // Vimm's download server refuses other referers
-        request.cookieFile = VimmAccount::CookieFileFor(request.url);
-    } else {
-        request.referer = "https://hexrom.com/";
-        request.cookieFile = ArchiveAccount::CookieFileFor(request.url);   // Internet Archive login, archive.org only
-    }
-}
-
-// Files a site adds to every archive, not part of the game.
-bool isSiteExtra(const std::string& name) { return name == "Vimm's Lair.txt"; }
-}  // namespace
 
 DownloadManager::DownloadManager() {
     // Initialize state
@@ -134,7 +88,7 @@ bool DownloadManager::downloadOne(const std::string& url, const std::string& out
 
     Http::Request request;
     request.url = url;
-    prepareRequest(request);
+    Downloads::PrepareRequest(request);
 
     std::string error;
     Http::Result result = Http::Download(request, outPath, [this, prefix](long long now, long long total) {
@@ -163,91 +117,19 @@ bool DownloadManager::downloadOne(const std::string& url, const std::string& out
         downloadCurrentBytes = stFinal.st_size;
         if (downloadTotalBytes == 0) downloadTotalBytes = stFinal.st_size;
         
-        // Attempt relocate using persisted mappedFolder (if any)
-        if (!details.mappedFolder.empty()) {
-            // ROM folder on this OS ("GBA" -> /mnt/SDCARD/Roms/GBA, /userdata/roms/gba on Knulli)
-            std::string baseDir = Platform::RomDir(details.mappedFolder);
-            
-            if (!baseDir.empty()) {
-                std::string finalFileName = outPath.substr(outPath.find_last_of('/')+1);
-                std::string newPath = baseDir + "/" + finalFileName;
-                bool isArchive = false;
-                if (finalFileName.size() > 3) {
-                    std::string ext4 = finalFileName.size() > 4 ? finalFileName.substr(finalFileName.size()-4) : "";
-                    std::string ext3 = finalFileName.substr(finalFileName.size()-3);
-                    std::transform(ext4.begin(), ext4.end(), ext4.begin(), ::tolower);
-                    std::transform(ext3.begin(), ext3.end(), ext3.begin(), ::tolower);
-                    if (ext4 == ".zip" || ext4 == ".rar" || ext3 == ".7z") isArchive = true;
-                }
-                
-                bool unzip = isArchive && shouldUnzipForFolder(details.mappedFolder);
-                printf("[Download] Post-processing: file=%s isArchive=%d unzip=%d folder=%s\n", finalFileName.c_str(), (int)isArchive, (int)unzip, details.mappedFolder.c_str());
-                
-                if (unzip) {
-                    // Create temp extraction dir
-                    std::string tmpDir = baseDir + "/.__extract_tmp";
-                    removeTree(tmpDir);   // leftovers from an interrupted extraction
-                    mkdir(tmpDir.c_str(), 0755);
-                    
-                    // Show extraction message in UI
-                    downloadProgressText = prefix + "Extracting...";
-                    std::string extractError;
-                    int ret = Archive::Extract(outPath, tmpDir, &extractError) ? 0 : 1;
-                    if (ret != 0) {
-                        printf("[Download] Extraction failed: %s (keeping archive)\n", extractError.c_str());
-                        removeTree(tmpDir);
-                    }
-                    
-                    if (ret == 0) {
-                        // Move extracted files into baseDir
-                        DIR* d = opendir(tmpDir.c_str());
-                        if (d) {
-                            struct dirent* de;
-                            while ((de = readdir(d))) {
-                                if (std::string(de->d_name) == "." || std::string(de->d_name) == "..") continue;
-                                if (isSiteExtra(de->d_name)) continue;   // removed with the temp folder
-                                std::string from = tmpDir + "/" + de->d_name;
-                                std::string to = baseDir + "/" + de->d_name;
-                                rename(from.c_str(), to.c_str());
-                            }
-                            closedir(d);
-                        }
-                        // Delete original zip
-                        std::remove(outPath.c_str());
-                        // Remove temp dir (and anything that couldn't be moved)
-                        removeTree(tmpDir);
-                        downloadProgressText = prefix + std::string("Extracted to ") + baseDir;
-                        printf("[Download] Extracted contents to %s (removed zip)\n", baseDir.c_str());
-                    } else {
-                        // Extraction failed -> attempt plain move of zip
-                        if (moveFile(outPath, newPath)) {
-                            downloadOutPath = newPath;
-                            downloadProgressText = prefix + std::string("Saved to ") + newPath + " (zip kept)";
-                            printf("[Download] Extraction failed; moved zip to %s\n", newPath.c_str());
-                        } else {
-                            if (std::remove(outPath.c_str()) == 0) printf("[Download] Extraction+move failed; zip deleted %s\n", outPath.c_str());
-                            downloadProgressText = prefix + "Download failed (extract+move).";
-                        }
-                    }
-                } else {
-                    // Just move the zip or non-zip file
-                    if (moveFile(outPath, newPath)) {
-                        downloadOutPath = newPath;
-                        downloadProgressText = prefix + std::string("Saved to ") + newPath;
-                        printf("[Download] Moved file to %s\n", newPath.c_str());
-                    } else {
-                        if (std::remove(outPath.c_str()) == 0) printf("[Download] Move failed, file deleted: %s\n", outPath.c_str());
-                        downloadProgressText = prefix + "Download failed (move error).";
-                    }
-                }
-            } else {
-                if (std::remove(outPath.c_str()) == 0) printf("[Download] Console folder missing, file deleted: %s (mappedFolder=%s)\n", outPath.c_str(), details.mappedFolder.c_str());
-                downloadProgressText = prefix + "Download failed (console folder missing).";
-            }
-        } else {
-            // No mapping persisted -> delete per earlier rule
-            if (std::remove(outPath.c_str()) == 0) printf("[Download] No mapping (persisted empty), file deleted: %s\n", outPath.c_str());
+        // ROM folder on this OS ("GBA" -> /mnt/SDCARD/Roms/GBA, /userdata/roms/gba on Knulli)
+        std::string baseDir = details.mappedFolder.empty() ? "" : Platform::RomDir(details.mappedFolder);
+        if (details.mappedFolder.empty()) {
+            std::remove(outPath.c_str());
             downloadProgressText = prefix + "Download failed (no console mapping).";
+        } else if (baseDir.empty()) {
+            std::remove(outPath.c_str());
+            downloadProgressText = prefix + "Download failed (console folder missing).";
+        } else {
+            downloadProgressText = prefix + "Extracting...";
+            Downloads::InstallResult installed = Downloads::Install(outPath, baseDir, details.mappedFolder, baseDir + "/.__extract_tmp");
+            if (!installed.finalPath.empty()) downloadOutPath = installed.finalPath;
+            downloadProgressText = prefix + installed.text;
         }
     } else {
         downloadProgressText = prefix + "Download failed.";
@@ -278,7 +160,7 @@ std::string DownloadManager::humanReadableSize(long bytes) {
 long DownloadManager::getRemoteFileSize(const std::string& url) {
     Http::Request request;
     request.url = url;
-    prepareRequest(request);
+    Downloads::PrepareRequest(request);
     request.timeoutSeconds = 20;
     return (long)Http::RemoteSize(request);
 }
