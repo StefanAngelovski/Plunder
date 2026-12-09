@@ -13,7 +13,7 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v2.10.1
 
 ### Improvements in this update
 - Internet Archive: new consoles (like Windows on Android) show right after an update, without waiting for the nightly catalog.
