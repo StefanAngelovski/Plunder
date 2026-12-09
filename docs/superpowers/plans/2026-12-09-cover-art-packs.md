@@ -144,11 +144,30 @@
   - `void ListScreen::setArtConsole(const std::string& folderKey);` — for single-console game lists.
   - `void ListScreen::applyArt(std::vector<ListItem>& items, size_t from) const;` — for each item from `from`: key = `item.console.empty() ? artConsole_ : Catalog::ConsoleKeyFor(item.console)`; if `CoverPath` hits, `item.imagePath` = that path. Called in the constructor, `applyNewResult(replace)`, `appendItems`, and the shoulder-page path. Console lists (no art console, no item console) are untouched.
   - DownloadsScreen `coverFor`: a `coverUrl` that is a local existing file is used directly.
+  - Cards keep today's crop-to-fill drawing (the blurred-backdrop idea is replaced by Task 5b's shape setting).
   - Game page: unchanged — it receives the list's texture and `listCoverUrl_` (the local path), so downloads of that game get the pack cover too.
 - [ ] **Step 1: Failing test** (logic only, in ArtTests): a pure helper `Art::ApplyCovers(std::vector<ListItem>&, size_t from, const std::string& defaultKey, const std::function<std::string(const std::string&)>& keyFor, const Store&)` — ListScreen::applyArt calls it. Cases: item with pack hit gets the local path; miss keeps site URL; item.console overrides default key; `from` skips earlier items.
 - [ ] **Step 2: Run** — Expected: FAIL. **Step 3: Implement** helper + wiring. **Step 4: Run** — PASS.
 - [ ] **Step 5: Screenshot check** (desktop harness, locally built GBA/NES test pack installed into `build/Plunder/art/`): a game list where some cards show pack box art (portrait fitted over a blurred copy) and others keep site covers; global search showing a pack cover; the game page showing the same cover; 640×480 and 1920×1080.
 - [ ] **Step 6: Commit** `git commit -m "Covers: installed packs replace site covers in lists, search and downloads"`
+
+### Task 5b: Cover shape setting (the user's decision, added during Task 5)
+
+**Files:**
+- Create: `src/art/CoverShape.h`, `src/art/CoverShape.cpp`
+- Modify: `src/app/screenListing/ListScreen.cpp` (image-mode layout uses it), `src/app/settingsScreen/SettingsScreen.cpp` + header ("Cover Shape" card), `tests/ArtTests.cpp`, `tests/run.sh`
+- Create: `src/images/settingsmenu/covershape.png`
+
+**Interfaces:**
+- `enum class Art::CoverShape { Wide = 0, Square = 1, Portrait = 2 };`
+- `Art::CoverShape Art::LoadCoverShape(const std::string& path); bool Art::SaveCoverShape(const std::string& path, CoverShape);` (file holds "wide"/"square"/"portrait"; missing/unknown → Wide)
+- `const char* Art::CoverShapeName(CoverShape);` ("Wide", "Square", "Portrait"); `CoverShape Art::NextCoverShape(CoverShape)`.
+- `struct Art::GridLayout { int columns, cardW, cardH, artH; };`
+  `GridLayout Art::LayoutFor(CoverShape, int contentWidth, int gapX);` — Wide = today's (min card 260, card height 254); Square: art 1:1, min card 200; Portrait: art 2:3, min card 150; cardH = art + 16 + 58 (title strip); columns 2–8.
+- `Art::CoverShape& Art::CurrentCoverShape();` (app-wide, loaded at startup from `AppPath("settings/cover_shape")`).
+- [ ] **Step 1: Failing tests:** load/save round trip, missing file → Wide, garbage → Wide, Next cycles, LayoutFor: Wide at 1184 px matches today (4 columns, cardH 254), Square art is square (cardW-16 == artH ±1), Portrait art ≈ 2:3, columns never < 2 at 600 px.
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; ListScreen image mode takes columns/cardW/cardH from `LayoutFor(CurrentCoverShape(), …)`; Settings card shows the shape as its badge and cycles on press.
+- [ ] **Step 4: Run** — PASS. **Step 5: Screenshots** of a list in each shape at 1280×720 and 640×480. **Step 6: Commit** `git commit -m "Settings: cover shape (wide, square, portrait)"`
 
 ### Task 6: Settings → Artwork
 

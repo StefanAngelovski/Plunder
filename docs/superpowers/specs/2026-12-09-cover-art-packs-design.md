@@ -151,12 +151,14 @@ and is unit-tested with cases from the measurement (including sequels that must 
 - **Remove** deletes `art/<KEY>/` and the covers fall back to the site's.
 - **Update:** Settings compares the installed pack's `version` with the manifest's.
 
-### Look
+### Look (the user's decision)
 
-Box art is portrait and most site covers are wide. Game cards keep their current size;
-a portrait cover is drawn whole (fit, not cropped), centered over a blurred, darkened
-copy of itself filling the card, as Vimm's box art already needs. The builder may
-refine this.
+One art download; the **card shape** is a setting. Settings gets a **Cover Shape** card
+that cycles **Wide** (today's cards, the default) → **Square** → **Portrait**, saved
+across restarts. Covers are **cropped to fill** the card (as today: centred
+horizontally, a little towards the top vertically so box-art titles stay visible).
+Square and Portrait cards are narrower, so more columns fit; the title line under the
+cover stays. The shape applies to every game grid (site covers too) and to global search.
 
 ## Constraints
 
