@@ -214,6 +214,8 @@ struct FakeNet {
     std::vector<std::string> calls;                         // urls, in order
     std::vector<long long> startSizes;                      // .part size when each transfer started
     std::deque<std::pair<Http::Result, long>> failures;     // next transfers fail like this
+    std::map<int, long> failOnCall;                         // call number (1-based) -> HTTP status, before any data
+    std::map<int, long> failHalfwayOnCall;                  // call number -> HTTP status, after writing half
     std::vector<int> sleeps;
     long long freeBytes = -1;
     std::function<bool(Downloads::Entry&, bool&)> refresh;
@@ -231,6 +233,15 @@ struct FakeNet {
                 std::lock_guard<std::mutex> l(m);
                 calls.push_back(part.url);
                 startSizes.push_back(fileSize(path) < 0 ? 0 : fileSize(path));
+                const int callNo = (int)calls.size();
+                if (failOnCall.count(callNo)) { *status = failOnCall[callNo]; return Http::Result::Failed; }
+                if (failHalfwayOnCall.count(callNo)) {
+                    *status = failHalfwayOnCall[callNo];
+                    std::string c = files[part.url];
+                    std::ofstream out(path, std::ios::binary | std::ios::app);
+                    out.write(c.data(), (std::streamsize)(c.size() / 2));
+                    return Http::Result::Failed;
+                }
                 if (!failures.empty()) {
                     auto f = failures.front();
                     failures.pop_front();
@@ -712,12 +723,131 @@ void testGameParts() {
     empty.downloadUrl = "https://example.org/";
     checkEq(Downloads::PartsFor(empty)[0].fileName, "download.bin", "parts: no name at all");
 }
+
+void testQueueFixes() {
+    std::printf("queue: review fixes\n");
+    const std::string big = pattern(80000, 5);
+    {   // remove_failed_entry_deletes_work_folder
+        std::string rom = tempDir("f_remove");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.failHalfwayOnCall[1] = 404;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int id = idOf(q, "A");
+        check(q.waitIdle(5000), "remove: stops");
+        checkState(q, id, State::Failed, "remove: failed");
+        std::string work = rom + "/.plunder-downloads/" + std::to_string(id);
+        check(exists(work + "/a.gba.part"), "remove: partial kept for Retry");
+        q.remove(id);
+        check(!exists(work), "remove: work folder deleted");
+        check(!entry(q, id).has_value(), "remove: entry gone");
+    }
+    {   // clear_finished_deletes_failed_work_folders
+        std::string rom = tempDir("f_clear");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.failHalfwayOnCall[1] = 404;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int id = idOf(q, "A");
+        q.waitIdle(5000);
+        q.clearFinished();
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(id)), "clear: failed work folder deleted");
+    }
+    {   // remove_while_downloading_stops_and_deletes
+        std::string rom = tempDir("f_remove2");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int id = idOf(q, "A");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "remove active: halfway");
+        q.remove(id);
+        check(waitFor([&] { return !entry(q, id).has_value(); }), "remove active: entry gone");
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(id)), "remove active: work folder deleted");
+        net.release();
+    }
+    {   // failed_entries_survive_restart_and_retry_resumes
+        std::string rom = tempDir("f_persist");
+        std::string stateFile = rom + "/queue.json";
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.failHalfwayOnCall[1] = 404;
+        int id;
+        {
+            Downloads::Queue q(net.hooks(rom), stateFile, 2);
+            q.add(game("A", {"u/a.gba"}));
+            id = idOf(q, "A");
+            q.waitIdle(5000);
+        }
+        Downloads::Queue q(net.hooks(rom), stateFile, 2);
+        q.load();
+        checkState(q, id, State::Failed, "failed persist: still Failed after restart");
+        auto e = entry(q, id);
+        check(e && e->status.find("HTTP 404") != std::string::npos, "failed persist: reason kept", e ? e->status : "");
+        q.retry(id);
+        check(q.waitIdle(5000), "failed persist: retry finishes");
+        checkState(q, id, State::Done, "failed persist: done");
+        check(net.startSizes.size() == 2 && net.startSizes[1] == 40000, "failed persist: retry resumed from the .part");
+        check(readFile(rom + "/a.gba") == big, "failed persist: file right");
+    }
+    {   // readding_a_failed_game_cleans_the_old_attempt
+        std::string rom = tempDir("f_readd");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.failHalfwayOnCall[1] = 404;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int first = idOf(q, "A");
+        q.waitIdle(5000);
+        q.add(game("A", {"u/a.gba"}));
+        q.waitIdle(5000);
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(first)), "re-add: old work folder deleted");
+        check(readFile(rom + "/a.gba") == big, "re-add: downloaded");
+    }
+    {   // ids_never_reused_after_restart
+        std::string rom = tempDir("f_ids");
+        std::string stateFile = rom + "/queue.json";
+        FakeNet net;
+        net.files["u/a.gba"] = big; net.files["u/b.gba"] = big;
+        int a;
+        {
+            Downloads::Queue q(net.hooks(rom), stateFile, 2);
+            q.add(game("A", {"u/a.gba"}));
+            a = idOf(q, "A");
+            q.waitIdle(5000);   // done: not saved
+        }
+        Downloads::Queue q(net.hooks(rom), stateFile, 2);
+        q.load();
+        q.add(game("B", {"u/b.gba"}));
+        check(idOf(q, "B") > a, "ids: a new entry never takes an old id");
+        q.waitIdle(5000);
+    }
+    {   // each_disc_may_refresh_its_expired_link
+        std::string rom = tempDir("f_discs");
+        FakeNet net;
+        net.files["u/d1.bin"] = big; net.files["u/d2.bin"] = big; net.files["u/d3.bin"] = big;
+        net.failOnCall[1] = 403;   // disc 1's link expired
+        net.failOnCall[4] = 403;   // and later disc 3's
+        int refreshes = 0;
+        net.refresh = [&](Downloads::Entry&, bool&) { ++refreshes; return true; };
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("FF", {"u/d1.bin", "u/d2.bin", "u/d3.bin"}, "PS"));
+        int id = idOf(q, "FF");
+        check(q.waitIdle(5000), "discs refresh: stops");
+        checkState(q, id, State::Done, "discs refresh: all discs done");
+        checkNum(refreshes, 2, "discs refresh: refreshed for disc 1 and disc 3");
+    }
+}
 }  // namespace
 
 int main() {
     testResume();
     testInstall();
     testQueue();
+    testQueueFixes();
     testGameParts();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

@@ -67,6 +67,7 @@ public:
     void pause(int id);
     void resume(int id);
     void cancel(int id);
+    void remove(int id);                       // cancel if running, delete its partial files, drop it from the list
     void retry(int id);
     void moveToTop(int id);
     void resumeAll();
@@ -77,12 +78,12 @@ public:
     Summary summary() const;
     std::vector<std::string> takeFinishedTitles();   // for toasts, each title once
 
-    void load();                               // read stateFile; unfinished -> Paused
+    void load();                               // read stateFile; unfinished -> Paused, failed stay Failed
     bool waitIdle(int timeoutMs);              // true when nothing is queued/downloading/finishing
 
 private:
     struct Control {
-        bool pause = false, cancel = false;
+        bool pause = false, cancel = false, remove = false;
         std::chrono::steady_clock::time_point lastSample{}, lastText{};
         long long lastBytes = 0;
     };
@@ -95,6 +96,7 @@ private:
     void saveLocked();
     void wait(int ms, int id);
     std::string workDir(const Entry& e, const std::string& romDir) const;
+    std::string workDirOf(const Entry& e) const;   // "" if the console has no ROM folder
     void setFinal(Entry& e, State state, const std::string& status);
 
     Hooks hooks_;

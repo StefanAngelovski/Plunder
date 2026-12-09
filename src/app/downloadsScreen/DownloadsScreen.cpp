@@ -87,7 +87,8 @@ void DownloadsScreen::act(const Downloads::Entry& e, Action a) {
     switch (a) {
         case Action::Pause: q->pause(e.id); break;
         case Action::Resume: q->resume(e.id); break;
-        case Action::Cancel: case Action::Remove: q->cancel(e.id); break;
+        case Action::Cancel: q->cancel(e.id); break;
+        case Action::Remove: q->remove(e.id); break;   // also deletes a failed download's partial files
         case Action::Retry: q->retry(e.id); break;
         case Action::Top: q->moveToTop(e.id); break;
     }

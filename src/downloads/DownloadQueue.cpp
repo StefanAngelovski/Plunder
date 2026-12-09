@@ -141,11 +141,15 @@ bool Queue::busy() const {
 }
 
 Queue::AddResult Queue::add(Entry entry) {
+    std::vector<std::string> staleDirs;
     {
         std::lock_guard<std::mutex> l(m_);
         for (const auto& e : entries_)
             if (e.gameUrl == entry.gameUrl && !isFinal(e.state)) return AddResult::AlreadyThere;
-        // An earlier finished/failed attempt at the same game makes room for this one.
+        // An earlier finished/failed attempt at the same game makes room for this one
+        // (a failed one's partial files go with it).
+        for (const auto& e : entries_)
+            if (e.gameUrl == entry.gameUrl && e.state == State::Failed) staleDirs.push_back(workDirOf(e));
         entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
                                       [&](const Entry& e) { return e.gameUrl == entry.gameUrl; }),
                        entries_.end());
@@ -158,6 +162,7 @@ Queue::AddResult Queue::add(Entry entry) {
         entries_.push_back(entry);
         saveLocked();
     }
+    for (const auto& dir : staleDirs) if (!dir.empty()) RemoveTree(dir);
     cv_.notify_all();
     return AddResult::Added;
 }
@@ -220,6 +225,32 @@ void Queue::cancel(int id) {
     cv_.notify_all();
 }
 
+void Queue::remove(int id) {
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* e = find(id);
+        if (!e) return;
+        if (e->state == State::Downloading || e->state == State::Finishing) {
+            Control& c = control_[id];
+            c.cancel = c.remove = true;   // the worker stops, cleans up and drops it
+            cv_.notify_all();
+            return;
+        }
+        dir = workDirOf(*e);
+        control_.erase(id);
+        entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
+        saveLocked();
+    }
+    if (!dir.empty()) RemoveTree(dir);
+    cv_.notify_all();
+}
+
+std::string Queue::workDirOf(const Entry& e) const {
+    std::string romDir = hooks_.romDir ? hooks_.romDir(e.consoleId) : "";
+    return romDir.empty() ? "" : workDir(e, romDir);
+}
+
 void Queue::moveToTop(int id) {
     std::lock_guard<std::mutex> l(m_);
     auto it = std::find_if(entries_.begin(), entries_.end(), [id](const Entry& e) { return e.id == id; });
@@ -239,9 +270,16 @@ void Queue::resumeAll() {
 }
 
 void Queue::clearFinished() {
-    std::lock_guard<std::mutex> l(m_);
-    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [](const Entry& e) { return isFinal(e.state); }),
-                   entries_.end());
+    std::vector<std::string> dirs;   // failed ones' partial files
+    {
+        std::lock_guard<std::mutex> l(m_);
+        for (const auto& e : entries_)
+            if (e.state == State::Failed) dirs.push_back(workDirOf(e));
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [](const Entry& e) { return isFinal(e.state); }),
+                       entries_.end());
+        saveLocked();
+    }
+    for (const auto& dir : dirs) if (!dir.empty()) RemoveTree(dir);
 }
 
 std::vector<Entry> Queue::snapshot() const {
@@ -340,7 +378,14 @@ void Queue::run(int id) {
         bool pause = stop_ || (c != control_.end() && c->second.pause);
         if (cancel) {
             if (!work.empty()) RemoveTree(work);
-            setFinal(*p, State::Canceled, "Canceled");
+            if (c->second.remove) {
+                control_.erase(id);
+                entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
+                saveLocked();
+                cv_.notify_all();
+            } else {
+                setFinal(*p, State::Canceled, "Canceled");
+            }
             return true;
         }
         if (pause) {
@@ -453,6 +498,7 @@ void Queue::run(int id) {
                 p->bytesDone = p->partsDoneBytes;
                 ++p->currentPart;
                 p->retries = 0;
+                refreshed = false;   // the next disc's link may expire too
                 p->state = State::Downloading;
                 saveLocked();
             }
@@ -527,7 +573,7 @@ void Queue::saveLocked() {
     if (stateFile_.empty()) return;
     json_object* list = json_object_new_array();
     for (const auto& e : entries_) {
-        if (isFinal(e.state)) continue;
+        if (e.state == State::Done || e.state == State::Canceled) continue;   // failed ones stay, for Retry
         json_object* o = json_object_new_object();
         json_object_object_add(o, "id", json_object_new_int(e.id));
         json_object_object_add(o, "title", json_object_new_string(e.title.c_str()));
@@ -537,6 +583,7 @@ void Queue::saveLocked() {
         json_object_object_add(o, "consoleId", json_object_new_string(e.consoleId.c_str()));
         json_object_object_add(o, "consoleName", json_object_new_string(e.consoleName.c_str()));
         json_object_object_add(o, "state", json_object_new_string(stateKey(e.state)));
+        json_object_object_add(o, "status", json_object_new_string(e.status.c_str()));
         json_object_object_add(o, "currentPart", json_object_new_int(e.currentPart));
         json_object_object_add(o, "bytesDone", json_object_new_int64(e.bytesDone));
         json_object_object_add(o, "bytesTotal", json_object_new_int64(e.bytesTotal));
@@ -553,6 +600,7 @@ void Queue::saveLocked() {
     }
     json_object* root = json_object_new_object();
     json_object_object_add(root, "version", json_object_new_int(1));
+    json_object_object_add(root, "nextId", json_object_new_int(nextId_));   // ids (and work folders) are never reused
     json_object_object_add(root, "entries", list);
     const std::string tmp = stateFile_ + ".tmp";
     if (json_object_to_file_ext(tmp.c_str(), root, JSON_C_TO_STRING_PLAIN) == 0) std::rename(tmp.c_str(), stateFile_.c_str());
@@ -565,6 +613,7 @@ void Queue::load() {
     json_object* list = nullptr;
     {
         std::lock_guard<std::mutex> l(m_);
+        nextId_ = std::max(nextId_, (int)jsonInt(root, "nextId"));
         if (json_object_object_get_ex(root, "entries", &list) && json_object_is_type(list, json_type_array)) {
             for (size_t i = 0; i < json_object_array_length(list); ++i) {
                 json_object* o = json_object_array_get_idx(list, i);
@@ -588,9 +637,14 @@ void Queue::load() {
                         e.parts.push_back({jsonString(po, "url"), jsonString(po, "fileName")});
                     }
                 if (e.parts.empty() || e.currentPart < 0 || e.currentPart > (int)e.parts.size()) continue;
-                // Nothing downloads after a restart until the user says so.
-                e.state = State::Paused;
-                e.status = "Paused";
+                if (jsonString(o, "state") == "failed") {
+                    e.state = State::Failed;   // still failed; Retry continues from its partial files
+                    e.status = jsonString(o, "status");
+                } else {
+                    // Nothing downloads after a restart until the user says so.
+                    e.state = State::Paused;
+                    e.status = "Paused";
+                }
                 entries_.push_back(e);
                 nextId_ = std::max(nextId_, e.id + 1);
             }
