@@ -50,4 +50,29 @@ std::vector<Part> PartsFor(const GameDetails& details) {
         parts.push_back({extra.url, plainName(extra.fileName, "part" + std::to_string(parts.size() + 1) + ".bin")});
     return parts;
 }
+Entry EntryForPack(const Art::PackInfo& pack) {
+    Entry e;
+    e.title = pack.name + " covers";
+    e.site = "Plunder";
+    e.gameUrl = "plunder-art:" + pack.key;
+    e.consoleId = "art/" + pack.key;
+    e.consoleName = "Artwork";
+    e.parts.push_back({pack.url, pack.key + ".zip"});
+    e.bytesTotal = pack.bytes;
+    return e;
+}
+
+bool IsArtEntry(const std::string& consoleId) { return consoleId.compare(0, 4, "art/") == 0 && consoleId.size() > 4; }
+
+std::string PackKeyOf(const std::string& consoleId) { return IsArtEntry(consoleId) ? consoleId.substr(4) : ""; }
+
+std::string PackVersionFromUrl(const std::string& url) {
+    const std::string tag = "/packs-";
+    size_t p = url.find(tag);
+    if (p == std::string::npos) return "";
+    p += tag.size();
+    size_t end = url.find('/', p);
+    return end == std::string::npos ? "" : url.substr(p, end - p);
+}
+
 }  // namespace Downloads

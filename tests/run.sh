@@ -18,7 +18,7 @@ g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
 "$out/scraper_tests"   # run from the repo root: fixtures and res/blacklist.txt are relative
 
 g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/net/Http.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp \
-    src/scraper/engine/Url.cpp src/utils/Archive.cpp \
+    src/scraper/engine/Url.cpp src/utils/Archive.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp \
     -o "$out/download_tests" -lcurl -larchive -ljson-c -lpthread
 "$out/download_tests"
 

@@ -917,6 +917,66 @@ void testUninstall() {
         q.waitIdle(5000);
     }
 }
+
+void testArtPackEntries() {
+    std::printf("queue: cover packs\n");
+    Art::PackInfo info;
+    info.key = "GBA";
+    info.name = "Game Boy Advance";
+    info.url = "https://github.com/StefanAngelovski/plunder-art/releases/download/packs-2026-12-13/GBA.zip";
+    info.bytes = 80000;
+    Downloads::Entry e = Downloads::EntryForPack(info);
+    checkEq(e.consoleId, "art/GBA", "pack entry: console id");
+    checkEq(e.title, "Game Boy Advance covers", "pack entry: title");
+    checkEq(e.gameUrl, "plunder-art:GBA", "pack entry: game url");
+    checkEq(e.site, "Plunder", "pack entry: site");
+    checkEq(e.consoleName, "Artwork", "pack entry: console name");
+    check(e.parts.size() == 1 && e.parts[0].fileName == "GBA.zip" && e.parts[0].url == info.url, "pack entry: one zip part");
+    check(Downloads::IsArtEntry("art/GBA") && !Downloads::IsArtEntry("GBA") && !Downloads::IsArtEntry("PS"), "IsArtEntry");
+    checkEq(Downloads::PackVersionFromUrl(info.url), "2026-12-13", "version from url");
+    checkEq(Downloads::PackVersionFromUrl("https://x/y/GBA.zip"), "", "no version in url");
+
+    const std::string zip = pattern(80000, 9);
+    {   // a pack needs room for the zip and its contents
+        std::string rom = tempDir("art_space");
+        FakeNet net;
+        net.files[info.url] = zip;
+        net.freeBytes = 120000;   // 1.5x
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(e);
+        check(q.waitIdle(5000), "art space: stops");
+        auto got = q.forGame("plunder-art:GBA");
+        check(got && got->state == State::Failed && got->status.find("Not enough space") == 0, "art space: needs 2x",
+              got ? got->status : "");
+    }
+    {   // with room: installs through the hook; no game record, no ROM refresh
+        std::string rom = tempDir("art_ok");
+        FakeNet net;
+        net.files[info.url] = zip;
+        net.freeBytes = 200000;   // 2.5x
+        auto hooks = net.hooks(rom);
+        std::string installedFrom, installedConsole;
+        int romRefreshes = 0;
+        hooks.install = [&](const std::string& file, const std::string&, const std::string& consoleId, const std::string&) {
+            installedFrom = file;
+            installedConsole = consoleId;
+            Downloads::InstallResult r;
+            r.ok = true;
+            r.text = "GBA covers installed";
+            return r;
+        };
+        hooks.installed = [&] { ++romRefreshes; };
+        Downloads::Queue q(hooks, rom + "/queue.json", 2);
+        q.add(e);
+        check(q.waitIdle(5000), "art ok: stops");
+        auto got = q.forGame("plunder-art:GBA");
+        check(got && got->state == State::Done, "art ok: done", got ? got->status : "");
+        checkEq(installedConsole, "art/GBA", "art ok: install hook got the pack");
+        check(installedFrom.size() > 7 && installedFrom.compare(installedFrom.size() - 7, 7, "GBA.zip") == 0, "art ok: the zip", installedFrom);
+        check(!q.installedGame("plunder-art:GBA").has_value(), "art ok: not an installed game");
+        check(romRefreshes == 0, "art ok: no ROM list refresh");
+    }
+}
 }  // namespace
 
 int main() {
@@ -925,6 +985,7 @@ int main() {
     testQueue();
     testQueueFixes();
     testUninstall();
+    testArtPackEntries();
     testGameParts();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

@@ -1,4 +1,5 @@
 #include "DownloadQueue.h"
+#include "GameParts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,8 @@ std::string discPrefix(const Entry& e) {
 }
 // Extracted archives need room for the archive and its contents at once.
 long long roomFor(const Entry& e, const Part& p, long long size) {
-    return IsArchiveName(p.fileName) && shouldUnzipForFolder(e.consoleId) ? size * 2 : size;
+    const bool unpacked = IsArtEntry(e.consoleId) || (IsArchiveName(p.fileName) && shouldUnzipForFolder(e.consoleId));
+    return unpacked ? size * 2 : size;
 }
 
 const char* stateKey(State s) {
@@ -540,7 +542,7 @@ void Queue::run(int id) {
             }
             InstallResult installed = hooks_.install(file, romDir, e.consoleId, work + "/extract");
             if (!installed.ok) { fail(discPrefix(e) + installed.text); RemoveTree(work); return; }
-            if (hooks_.installed) hooks_.installed();
+            if (hooks_.installed && !IsArtEntry(e.consoleId)) hooks_.installed();   // packs aren't games
             lastText = installed.text;
             std::lock_guard<std::mutex> l(m_);
             if (Entry* p = find(id)) {
