@@ -1,0 +1,120 @@
+#pragma once
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "../net/Http.h"
+#include "Installer.h"
+
+// The app-wide download queue: games download in the background while the user
+// browses, can be paused, resumed (also after Plunder restarts) and canceled,
+// and retry by themselves on network errors.
+namespace Downloads {
+
+enum class State { Queued, Downloading, Paused, Finishing, Done, Failed, Canceled, NeedsCheck };
+
+struct Part { std::string url, fileName; };
+
+struct Entry {
+    int id = 0;
+    std::string title, site, gameUrl, coverUrl, consoleId, consoleName;   // consoleId = GameDetails::mappedFolder
+    std::vector<Part> parts;                                             // main file, then further discs
+    State state = State::Queued;
+    int currentPart = 0;
+    long long bytesDone = 0, bytesTotal = 0;   // whole entry (all parts); total 0 = unknown
+    long long partsDoneBytes = 0;              // bytes of the parts already installed
+    double bytesPerSecond = 0;
+    std::string status;                        // "Disc 2 of 3 · 61%", "Retrying in 15 s", "Saved to …"
+    int retries = 0;
+};
+
+// Everything the queue does outside itself; RealHooks() wires the real ones,
+// tests use fakes.
+struct Hooks {
+    // Downloads `part` into `partPath`, continuing what's there.
+    std::function<Http::Result(const Part&, const std::string& partPath,
+                               const std::function<bool(long long, long long)>& progress,
+                               long* httpStatus, std::string* error)> transfer;
+    // Fresh download links from the game page (they expire). Sets needsCheck when
+    // the site wants its human check first.
+    std::function<bool(Entry& entry, bool& needsCheck)> refreshLinks;
+    std::function<std::string(const std::string& consoleId)> romDir;   // "" = no folder
+    std::function<long long(const std::string& dir)> freeBytes;         // -1 = unknown
+    std::function<long long(const Part&)> remoteSize;                    // -1 = unknown
+    std::function<InstallResult(const std::string& file, const std::string& romDir,
+                                const std::string& consoleId, const std::string& tempDir)> install;
+    // Waits between retries. Unset: the queue waits itself (woken by pause/cancel).
+    std::function<void(int ms)> sleepMs;
+    // A game landed in a ROM folder (optional).
+    std::function<void()> installed;
+};
+
+struct Summary { int active = 0; int percent = -1; };   // active = queued+downloading+finishing; percent -1 = unknown
+
+class Queue {
+public:
+    Queue(Hooks hooks, std::string stateFile, int slots);
+    ~Queue();                                  // stops workers, keeps .part files
+
+    enum class AddResult { Added, AlreadyThere };
+    AddResult add(Entry entry);                // assigns id, state Queued, starts if a slot is free
+    void pause(int id);
+    void resume(int id);
+    void cancel(int id);
+    void retry(int id);
+    void moveToTop(int id);
+    void resumeAll();
+    void clearFinished();
+
+    std::vector<Entry> snapshot() const;
+    std::optional<Entry> forGame(const std::string& gameUrl) const;
+    Summary summary() const;
+    std::vector<std::string> takeFinishedTitles();   // for toasts, each title once
+
+    void load();                               // read stateFile; unfinished -> Paused
+    bool waitIdle(int timeoutMs);              // true when nothing is queued/downloading/finishing
+
+private:
+    struct Control {
+        bool pause = false, cancel = false;
+        std::chrono::steady_clock::time_point lastSample{}, lastText{};
+        long long lastBytes = 0;
+    };
+
+    void worker();
+    void run(int id);
+    Entry* find(int id);
+    const Entry* find(int id) const;
+    bool busy() const;
+    void saveLocked();
+    void wait(int ms, int id);
+    std::string workDir(const Entry& e, const std::string& romDir) const;
+    void setFinal(Entry& e, State state, const std::string& status);
+
+    Hooks hooks_;
+    std::string stateFile_;
+    mutable std::mutex m_;
+    std::condition_variable cv_;       // work to do / state changes
+    std::vector<Entry> entries_;       // in queue order
+    std::map<int, Control> control_;
+    std::vector<std::string> finished_;
+    std::vector<std::thread> workers_;
+    std::chrono::steady_clock::time_point lastSave_{};
+    int nextId_ = 1;
+    bool stop_ = false;
+};
+
+// 1 on the Trimui stock/CrossMix build (slow SD card and Wi-Fi), else 2.
+int DefaultSlots();
+// "8 GB", "6.4 GB", "512 MB".
+std::string HumanSize(long long bytes);
+// The real network, ROM folders, installer and scrapers.
+Hooks RealHooks();
+
+}  // namespace Downloads

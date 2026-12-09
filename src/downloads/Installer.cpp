@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <fstream>
+#include <mutex>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -70,7 +71,15 @@ InstallResult Install(const std::string& file, const std::string& romDir, const 
         RemoveTree(tempDir);   // leftovers from an interrupted extraction
         mkdir(tempDir.c_str(), 0755);
         std::string extractError;
-        if (Archive::Extract(file, tempDir, &extractError)) {
+        bool extracted;
+        {
+            // One extraction at a time: libarchive isn't proven safe across threads,
+            // and two at once on an SD card isn't faster anyway.
+            static std::mutex extracting;
+            std::lock_guard<std::mutex> lock(extracting);
+            extracted = Archive::Extract(file, tempDir, &extractError);
+        }
+        if (extracted) {
             if (DIR* d = opendir(tempDir.c_str())) {
                 while (dirent* de = readdir(d)) {
                     std::string name = de->d_name;

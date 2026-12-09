@@ -14,6 +14,16 @@
 
 #include "net/Http.h"
 #include "downloads/Installer.h"
+#include "downloads/DownloadQueue.h"
+#include "downloads/GameParts.h"
+
+#include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <optional>
+#include <mutex>
+#include <set>
 
 namespace {
 int g_failures = 0, g_checks = 0;
@@ -188,11 +198,467 @@ void testInstall() {
     check(Downloads::IsArchiveName("A.ZIP") && Downloads::IsArchiveName("a.7z") && Downloads::IsArchiveName("a.rar"), "archive names");
     check(!Downloads::IsArchiveName("a.gba") && !Downloads::IsArchiveName("a.iso") && !Downloads::IsArchiveName("7z"), "not archive names");
 }
+
+// ---- the queue, with a fake network ----
+using Downloads::State;
+
+// Serves files by URL into the .part path (continuing what's there), can hold a
+// transfer halfway until released, and can fail on purpose.
+struct FakeNet {
+    std::mutex m;
+    std::condition_variable cv;
+    std::map<std::string, std::string> files;               // url -> content
+    std::map<std::string, long long> sizes;                 // url -> HEAD size override
+    bool hold = false;                                      // stop transfers halfway until released
+    int holding = 0;                                        // transfers waiting halfway
+    std::vector<std::string> calls;                         // urls, in order
+    std::vector<long long> startSizes;                      // .part size when each transfer started
+    std::deque<std::pair<Http::Result, long>> failures;     // next transfers fail like this
+    std::vector<int> sleeps;
+    long long freeBytes = -1;
+    std::function<bool(Downloads::Entry&, bool&)> refresh;
+
+    void release() { { std::lock_guard<std::mutex> l(m); hold = false; } cv.notify_all(); }
+    int holdingNow() { std::lock_guard<std::mutex> l(m); return holding; }
+    std::vector<std::string> callList() { std::lock_guard<std::mutex> l(m); return calls; }
+
+    Downloads::Hooks hooks(const std::string& romDir) {
+        Downloads::Hooks h;
+        h.transfer = [this](const Downloads::Part& part, const std::string& path,
+                            const std::function<bool(long long, long long)>& progress, long* status, std::string* error) {
+            std::string content;
+            {
+                std::lock_guard<std::mutex> l(m);
+                calls.push_back(part.url);
+                startSizes.push_back(fileSize(path) < 0 ? 0 : fileSize(path));
+                if (!failures.empty()) {
+                    auto f = failures.front();
+                    failures.pop_front();
+                    *status = f.second;
+                    if (error) *error = "fake failure";
+                    return f.first;
+                }
+                content = files[part.url];
+            }
+            *status = 200;
+            long long have = std::max(0LL, fileSize(path));
+            std::ofstream out(path, std::ios::binary | std::ios::app);
+            const long long total = (long long)content.size();
+            const long long half = total / 2;
+            while (have < total) {
+                long long chunk = std::min<long long>(total - have, std::max<long long>(1, total / 8));
+                if (have < half && have + chunk > half) chunk = half - have;
+                out.write(content.data() + have, chunk);
+                out.flush();
+                have += chunk;
+                if (!progress(have, total)) return Http::Result::Canceled;
+                if (have == half) {
+                    std::unique_lock<std::mutex> l(m);
+                    if (hold) {
+                        ++holding;
+                        while (hold) {
+                            l.unlock();
+                            bool go = progress(have, total);
+                            l.lock();
+                            if (!go) { --holding; return Http::Result::Canceled; }
+                            cv.wait_for(l, std::chrono::milliseconds(10));
+                        }
+                        --holding;
+                    }
+                }
+            }
+            return Http::Result::Ok;
+        };
+        h.refreshLinks = [this](Downloads::Entry& e, bool& needsCheck) { return refresh ? refresh(e, needsCheck) : false; };
+        h.romDir = [romDir](const std::string& console) { return console == "NONE" ? std::string() : romDir; };
+        h.freeBytes = [this](const std::string&) { return freeBytes; };
+        h.remoteSize = [this](const Downloads::Part& p) {
+            std::lock_guard<std::mutex> l(m);
+            if (sizes.count(p.url)) return sizes[p.url];
+            return files.count(p.url) ? (long long)files[p.url].size() : -1LL;
+        };
+        h.install = Downloads::Install;
+        h.sleepMs = [this](int ms) { std::lock_guard<std::mutex> l(m); sleeps.push_back(ms); };
+        return h;
+    }
+};
+
+Downloads::Entry game(const std::string& name, const std::vector<std::string>& urls, const std::string& console = "GBA") {
+    Downloads::Entry e;
+    e.title = name;
+    e.site = "test";
+    e.gameUrl = "https://example.org/" + name;
+    e.consoleId = console;
+    e.consoleName = console;
+    for (const auto& u : urls) e.parts.push_back({u, u.substr(u.find_last_of('/') + 1)});
+    return e;
+}
+
+std::optional<Downloads::Entry> entry(const Downloads::Queue& q, int id) {
+    for (const auto& e : q.snapshot()) if (e.id == id) return e;
+    return std::nullopt;
+}
+State stateOf(const Downloads::Queue& q, int id) {
+    auto e = entry(q, id);
+    return e ? e->state : State::Canceled;
+}
+// Polls until `pred` holds (or 5 s pass).
+bool waitFor(const std::function<bool()>& pred) {
+    for (int i = 0; i < 500; ++i) {
+        if (pred()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return pred();
+}
+int idOf(const Downloads::Queue& q, const std::string& title) {
+    for (const auto& e : q.snapshot()) if (e.title == title) return e.id;
+    return -1;
+}
+std::string stateName(State s) {
+    const char* names[] = {"Queued", "Downloading", "Paused", "Finishing", "Done", "Failed", "Canceled", "NeedsCheck"};
+    return names[(int)s];
+}
+void checkState(const Downloads::Queue& q, int id, State want, const std::string& what) {
+    auto e = entry(q, id);
+    check(e && e->state == want, what, "expected " + stateName(want) + ", got " + (e ? stateName(e->state) + " (" + e->status + ")" : "no entry"));
+}
+
+void testQueue() {
+    std::printf("queue\n");
+    const std::string big = pattern(80000, 3);
+
+    {   // downloads_one_game_into_rom_folder
+        std::string rom = tempDir("q_one");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        check(q.add(game("A", {"u/a.gba"})) == Downloads::Queue::AddResult::Added, "one: added");
+        int id = idOf(q, "A");
+        check(q.waitIdle(5000), "one: finishes");
+        checkState(q, id, State::Done, "one: done");
+        check(readFile(rom + "/a.gba") == big, "one: file in the ROM folder");
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(id)), "one: work folder removed");
+        auto titles = q.takeFinishedTitles();
+        check(titles.size() == 1 && titles[0] == "A", "one: finished title for the toast");
+        check(q.takeFinishedTitles().empty(), "one: title given once");
+        auto e = entry(q, id);
+        check(e && e->status.rfind("Saved to ", 0) == 0, "one: status says where", e ? e->status : "");
+    }
+    {   // adding_the_same_game_twice
+        std::string rom = tempDir("q_twice");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        check(q.add(game("A", {"u/a.gba"})) == Downloads::Queue::AddResult::AlreadyThere, "twice: already there");
+        checkNum((long long)q.snapshot().size(), 1, "twice: one entry");
+        check(q.forGame("https://example.org/A").has_value(), "twice: forGame finds it");
+        net.release();
+        q.waitIdle(5000);
+    }
+    {   // two_slots_run_two_at_once (and one slot runs one)
+        for (int slots : {2, 1}) {
+            std::string rom = tempDir("q_slots" + std::to_string(slots));
+            FakeNet net;
+            net.files["u/a.gba"] = big; net.files["u/b.gba"] = big; net.files["u/c.gba"] = big;
+            net.hold = true;
+            Downloads::Queue q(net.hooks(rom), rom + "/queue.json", slots);
+            q.add(game("A", {"u/a.gba"})); q.add(game("B", {"u/b.gba"})); q.add(game("C", {"u/c.gba"}));
+            check(waitFor([&] { return net.holdingNow() == slots; }), "slots: transfers started");
+            int downloading = 0, queued = 0;
+            for (const auto& e : q.snapshot()) { downloading += e.state == State::Downloading; queued += e.state == State::Queued; }
+            checkNum(downloading, slots, "slots " + std::to_string(slots) + ": downloading");
+            checkNum(queued, 3 - slots, "slots " + std::to_string(slots) + ": queued");
+            check(q.summary().active == 3, "slots: summary counts all three");
+            net.release();
+            check(q.waitIdle(5000), "slots: all finish");
+            for (const auto& e : q.snapshot()) check(e.state == State::Done, "slots: " + e.title + " done");
+        }
+    }
+    {   // discs_download_in_order
+        std::string rom = tempDir("q_discs");
+        FakeNet net;
+        net.files["u/d1.bin"] = big; net.files["u/d2.bin"] = big; net.files["u/d3.bin"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("FF", {"u/d1.bin", "u/d2.bin", "u/d3.bin"}, "PS"));
+        int id = idOf(q, "FF");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "discs: disc 1 started");
+        net.release();
+        check(waitFor([&] { auto e = entry(q, id); return e && e->currentPart >= 1; }), "discs: on to disc 2");
+        q.waitIdle(5000);
+        auto calls = net.callList();
+        check(calls == std::vector<std::string>({"u/d1.bin", "u/d2.bin", "u/d3.bin"}), "discs: in order");
+        auto e = entry(q, id);
+        check(e && e->state == State::Done && e->status.rfind("All 3 discs: ", 0) == 0, "discs: done, all 3", e ? e->status : "");
+        check(exists(rom + "/d1.bin") && exists(rom + "/d3.bin"), "discs: files installed");
+    }
+    {   // disc status text while downloading
+        std::string rom = tempDir("q_discstatus");
+        FakeNet net;
+        net.files["u/d1.bin"] = big; net.files["u/d2.bin"] = big;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        net.hold = true;
+        q.add(game("Two", {"u/d1.bin", "u/d2.bin"}, "PS"));
+        int id = idOf(q, "Two");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "disc status: started");
+        check(waitFor([&] { auto e = entry(q, id); return e && e->status.rfind("Disc 1 of 2", 0) == 0; }), "disc status: \"Disc 1 of 2\"",
+              entry(q, id) ? entry(q, id)->status : "");
+        net.release();
+        q.waitIdle(5000);
+    }
+    {   // pause_keeps_partial_and_resume_continues
+        std::string rom = tempDir("q_pause");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int id = idOf(q, "A");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "pause: halfway");
+        q.pause(id);
+        check(waitFor([&] { return stateOf(q, id) == State::Paused; }), "pause: paused");
+        std::string part = rom + "/.plunder-downloads/" + std::to_string(id) + "/a.gba.part";
+        checkNum(fileSize(part), 40000, "pause: .part kept");
+        net.hold = false;
+        q.resume(id);
+        check(q.waitIdle(5000), "pause: finishes after resume");
+        checkState(q, id, State::Done, "pause: done");
+        check(net.startSizes.size() == 2 && net.startSizes[1] == 40000, "pause: resumed from the .part");
+        check(readFile(rom + "/a.gba") == big, "pause: file complete and right");
+    }
+    {   // cancel_removes_partial_files
+        FakeNet net2;
+        net2.files["u/d1.bin"] = big; net2.files["u/d2.bin"] = big; net2.files["u/d3.bin"] = big;
+        std::string rom2 = tempDir("q_cancel2");
+        Downloads::Queue q2(net2.hooks(rom2), rom2 + "/queue.json", 2);
+        net2.hold = true;
+        q2.add(game("FF", {"u/d1.bin", "u/d2.bin", "u/d3.bin"}, "PS"));
+        int id2 = idOf(q2, "FF");
+        check(waitFor([&] { return net2.holdingNow() == 1; }), "cancel: disc 1 halfway");
+        net2.release();
+        check(waitFor([&] { auto e = entry(q2, id2); return e && e->currentPart >= 1; }), "cancel: on disc 2");
+        { std::lock_guard<std::mutex> l(net2.m); net2.hold = true; }
+        // disc 2 may already be past halfway; cancel works either way
+        q2.cancel(id2);
+        check(waitFor([&] { return stateOf(q2, id2) == State::Canceled || stateOf(q2, id2) == State::Done; }), "cancel: stopped");
+        if (stateOf(q2, id2) == State::Canceled) {
+            check(!exists(rom2 + "/.plunder-downloads/" + std::to_string(id2)), "cancel: work folder removed");
+            check(exists(rom2 + "/d1.bin"), "cancel: disc 1 stays installed");
+        }
+        net2.release();
+        q2.waitIdle(5000);
+    }
+    {   // cancel a queued and a paused entry
+        std::string rom = tempDir("q_cancel3");
+        FakeNet net;
+        net.files["u/a.gba"] = big; net.files["u/b.gba"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(game("A", {"u/a.gba"})); q.add(game("B", {"u/b.gba"}));
+        int a = idOf(q, "A"), b = idOf(q, "B");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "cancel paused: halfway");
+        q.cancel(b);
+        checkState(q, b, State::Canceled, "cancel queued: canceled");
+        q.pause(a);
+        check(waitFor([&] { return stateOf(q, a) == State::Paused; }), "cancel paused: paused");
+        q.cancel(a);
+        checkState(q, a, State::Canceled, "cancel paused: canceled");
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(a)), "cancel paused: .part removed");
+        net.release();
+    }
+    {   // network_errors_retry_with_backoff
+        std::string rom = tempDir("q_retry");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.failures = {{Http::Result::Failed, 0}, {Http::Result::Failed, 503}};
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        check(q.waitIdle(5000), "retry: finishes");
+        checkState(q, idOf(q, "A"), State::Done, "retry: done after two failures");
+        check(net.sleeps == std::vector<int>({5000, 15000}), "retry: waits 5 s then 15 s");
+    }
+    {   // gives up after five retries
+        std::string rom = tempDir("q_retry2");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        for (int i = 0; i < 6; ++i) net.failures.push_back({Http::Result::Failed, i % 2 ? 429 : 0});
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        check(q.waitIdle(5000), "retry2: stops");
+        checkState(q, idOf(q, "A"), State::Failed, "retry2: failed");
+        check(net.sleeps == std::vector<int>({5000, 15000, 30000, 60000, 120000}), "retry2: backoff 5/15/30/60/120 s");
+        checkNum((long long)net.callList().size(), 6, "retry2: six tries");
+    }
+    {   // expired_link_refreshes_once_then_needs_check
+        std::string rom = tempDir("q_refresh");
+        FakeNet net;
+        net.files["u/new.gba"] = big;
+        net.failures = {{Http::Result::Failed, 403}};
+        int refreshes = 0;
+        net.refresh = [&](Downloads::Entry& e, bool&) { ++refreshes; e.parts = {{"u/new.gba", "a.gba"}}; return true; };
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/old.gba"}));
+        check(q.waitIdle(5000), "refresh: finishes");
+        checkState(q, idOf(q, "A"), State::Done, "refresh: done with the fresh link");
+        checkNum(refreshes, 1, "refresh: once");
+        auto calls = net.callList();
+        check(calls.size() == 2 && calls[1] == "u/new.gba", "refresh: retried with the new URL");
+        check(exists(rom + "/a.gba"), "refresh: installed");
+    }
+    {   // the refresh needs Vimm's human check
+        std::string rom = tempDir("q_check");
+        FakeNet net;
+        net.failures = {{Http::Result::Failed, 403}};
+        net.refresh = [&](Downloads::Entry&, bool& needsCheck) { needsCheck = true; return false; };
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/old.gba"}));
+        check(q.waitIdle(5000), "check: stops");
+        checkState(q, idOf(q, "A"), State::NeedsCheck, "check: needs the human check");
+    }
+    {   // a 403 after a refresh fails with the reason
+        std::string rom = tempDir("q_403");
+        FakeNet net;
+        net.failures = {{Http::Result::Failed, 403}, {Http::Result::Failed, 403}};
+        net.refresh = [&](Downloads::Entry&, bool&) { return true; };
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/old.gba"}));
+        check(q.waitIdle(5000), "403: stops");
+        auto e = entry(q, idOf(q, "A"));
+        check(e && e->state == State::Failed && e->status.find("HTTP 403") != std::string::npos, "403: failed with the reason",
+              e ? e->status : "");
+        check(net.sleeps.empty(), "403: no backoff waits");
+    }
+    {   // not_enough_space_fails_before_downloading
+        std::string rom = tempDir("q_space");
+        FakeNet net;
+        net.sizes["u/big.zip"] = 4LL << 30;
+        net.freeBytes = 6LL << 30;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("Big", {"u/big.zip"}, "PS"));
+        check(q.waitIdle(5000), "space: stops");
+        auto e = entry(q, idOf(q, "Big"));
+        check(e && e->state == State::Failed, "space: failed");
+        if (e) checkEq(e->status, "Not enough space (needs 8 GB)", "space: says how much");
+        check(net.callList().empty(), "space: nothing downloaded");
+        checkEq(Downloads::HumanSize(6871947674LL), "6.4 GB", "human size 6.4 GB");
+        checkEq(Downloads::HumanSize(512LL << 20), "512 MB", "human size 512 MB");
+    }
+    {   // a plain file only needs its own size
+        std::string rom = tempDir("q_space2");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.freeBytes = 100000;   // > 80000, < 2 * 80000
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        check(q.waitIdle(5000), "space2: finishes");
+        checkState(q, idOf(q, "A"), State::Done, "space2: enough room for a plain file");
+    }
+    {   // no_rom_folder_fails_before_downloading
+        std::string rom = tempDir("q_norom");
+        FakeNet net;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}, "NONE"));
+        check(q.waitIdle(5000), "norom: stops");
+        checkState(q, idOf(q, "A"), State::Failed, "norom: failed");
+        check(net.callList().empty(), "norom: nothing downloaded");
+    }
+    {   // move_to_top_reorders_queued
+        std::string rom = tempDir("q_top");
+        FakeNet net;
+        net.files["u/a.gba"] = big; net.files["u/b.gba"] = big; net.files["u/c.gba"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(game("A", {"u/a.gba"})); q.add(game("B", {"u/b.gba"})); q.add(game("C", {"u/c.gba"}));
+        check(waitFor([&] { return net.holdingNow() == 1; }), "top: A started");
+        q.moveToTop(idOf(q, "C"));
+        net.release();
+        q.waitIdle(5000);
+        auto calls = net.callList();
+        check(calls == std::vector<std::string>({"u/a.gba", "u/c.gba", "u/b.gba"}), "top: C before B");
+    }
+    {   // persisted_downloads_come_back_paused
+        std::string rom = tempDir("q_persist");
+        std::string stateFile = rom + "/queue.json";
+        FakeNet net;
+        net.files["u/a.gba"] = big; net.files["u/b.gba"] = big; net.files["u/c.gba"] = big;
+        int a = 0, b = 0;
+        {
+            net.hold = true;
+            Downloads::Queue q(net.hooks(rom), stateFile, 2);
+            q.add(game("A", {"u/a.gba"}));
+            q.add(game("B", {"u/b.gba"}));
+            q.add(game("C", {"u/c.gba"}));
+            a = idOf(q, "A"); b = idOf(q, "B");
+            check(waitFor([&] { return net.holdingNow() == 2; }), "persist: two halfway");
+            q.cancel(idOf(q, "C"));
+        }   // Plunder closes mid-download
+        net.hold = false;
+        Downloads::Queue q(net.hooks(rom), stateFile, 2);
+        q.load();
+        auto snap = q.snapshot();
+        checkNum((long long)snap.size(), 2, "persist: two unfinished entries back (canceled one dropped)");
+        checkState(q, a, State::Paused, "persist: A paused");
+        checkState(q, b, State::Paused, "persist: B paused");
+        auto ea = entry(q, a);
+        check(ea && ea->bytesDone == 40000 && ea->parts.size() == 1 && ea->title == "A", "persist: progress and details kept",
+              ea ? std::to_string(ea->bytesDone) : "");
+        check(q.add(game("New", {"u/c.gba"})) == Downloads::Queue::AddResult::Added, "persist: new entry after load");
+        check(idOf(q, "New") > std::max(a, b), "persist: ids keep counting up");
+        q.resumeAll();
+        check(q.waitIdle(5000), "persist: resume all finishes");
+        checkState(q, a, State::Done, "persist: A done");
+        check(readFile(rom + "/a.gba") == big, "persist: A complete and right");
+        q.clearFinished();
+        check(q.snapshot().empty(), "persist: clear finished");
+        Downloads::Queue q3(net.hooks(rom), stateFile, 2);
+        q3.load();
+        check(q3.snapshot().empty(), "persist: finished entries not restored");
+    }
+    {   // summary: percent over the active downloads
+        std::string rom = tempDir("q_summary");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.hold = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        checkNum(q.summary().active, 0, "summary: empty");
+        q.add(game("A", {"u/a.gba"}));
+        check(waitFor([&] { return net.holdingNow() == 1; }), "summary: halfway");
+        check(waitFor([&] { return q.summary().percent == 50; }), "summary: 50%", std::to_string(q.summary().percent));
+        net.release();
+        q.waitIdle(5000);
+        checkNum(q.summary().active, 0, "summary: nothing active when done");
+    }
+}
+void testGameParts() {
+    std::printf("game parts\n");
+    GameDetails d;
+    d.title = "Final Fantasy VII";
+    d.downloadUrl = "https://dl.example.org/files/Final%20Fantasy%20VII%20(Disc%201).zip?token=abc";
+    d.moreDownloads = {{"https://dl.example.org/2", "FF7 (Disc 2).zip"}, {"https://dl.example.org/3", "a/b.zip"}, {"https://dl.example.org/4", ".."}};
+    auto parts = Downloads::PartsFor(d);
+    checkNum((long long)parts.size(), 4, "parts: main + 3 discs");
+    if (parts.size() == 4) {
+        checkEq(parts[0].fileName, "Final Fantasy VII (Disc 1).zip", "parts: decoded URL name, no query");
+        checkEq(parts[1].fileName, "FF7 (Disc 2).zip", "parts: disc name");
+        checkEq(parts[2].fileName, "a_b.zip", "parts: no folders");
+        checkEq(parts[3].fileName, "part4.bin", "parts: unusable name replaced");
+        checkEq(parts[1].url, "https://dl.example.org/2", "parts: disc url");
+    }
+    d.downloadFileName = "Site Name.7z";
+    checkEq(Downloads::PartsFor(d)[0].fileName, "Site Name.7z", "parts: the site's file name wins");
+    GameDetails empty;
+    empty.downloadUrl = "https://example.org/";
+    checkEq(Downloads::PartsFor(empty)[0].fileName, "download.bin", "parts: no name at all");
+}
 }  // namespace
 
 int main() {
     testResume();
     testInstall();
+    testQueue();
+    testGameParts();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

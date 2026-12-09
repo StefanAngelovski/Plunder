@@ -1,0 +1,562 @@
+#include "DownloadQueue.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <sys/stat.h>
+
+#include <json-c/json.h>
+
+#include "../app/consolePolicies/ConsoleZipPolicy.h"
+
+namespace Downloads {
+namespace {
+using Clock = std::chrono::steady_clock;
+
+const int kBackoffMs[] = {5000, 15000, 30000, 60000, 120000};
+const int kMaxRetries = 5;
+
+bool isFinal(State s) { return s == State::Done || s == State::Failed || s == State::Canceled; }
+bool isActive(State s) { return s == State::Queued || s == State::Downloading || s == State::Finishing; }
+
+long long fileSize(const std::string& path) {
+    struct stat st{};
+    return stat(path.c_str(), &st) == 0 ? (long long)st.st_size : -1;
+}
+void makeDirs(const std::string& path) {
+    for (size_t at = 1; at != std::string::npos; ) {
+        at = path.find('/', at + 1);
+        mkdir(path.substr(0, at).c_str(), 0755);
+    }
+}
+std::string discPrefix(const Entry& e) {
+    if (e.parts.size() < 2) return "";
+    return "Disc " + std::to_string(e.currentPart + 1) + " of " + std::to_string(e.parts.size()) + " · ";
+}
+// Extracted archives need room for the archive and its contents at once.
+long long roomFor(const Entry& e, const Part& p, long long size) {
+    return IsArchiveName(p.fileName) && shouldUnzipForFolder(e.consoleId) ? size * 2 : size;
+}
+
+const char* stateKey(State s) {
+    switch (s) {
+        case State::Queued: return "queued";
+        case State::Downloading: return "downloading";
+        case State::Paused: return "paused";
+        case State::Finishing: return "finishing";
+        case State::Done: return "done";
+        case State::Failed: return "failed";
+        case State::Canceled: return "canceled";
+        case State::NeedsCheck: return "needsCheck";
+    }
+    return "paused";
+}
+std::string jsonString(json_object* o, const char* key) {
+    json_object* v = nullptr;
+    return json_object_object_get_ex(o, key, &v) && json_object_is_type(v, json_type_string) ? json_object_get_string(v) : "";
+}
+long long jsonInt(json_object* o, const char* key) {
+    json_object* v = nullptr;
+    return json_object_object_get_ex(o, key, &v) ? json_object_get_int64(v) : 0;
+}
+}  // namespace
+
+std::string HumanSize(long long bytes) {
+    const char* units[] = {"B", "KB", "MB", "GB", "TB"};
+    double v = (double)bytes;
+    int unit = 0;
+    while (v >= 1024.0 && unit < 4) { v /= 1024.0; ++unit; }
+    char buf[32];
+    if (v < 10.0 && std::fabs(v - std::round(v)) >= 0.05) std::snprintf(buf, sizeof buf, "%.1f %s", v, units[unit]);
+    else std::snprintf(buf, sizeof buf, "%.0f %s", v, units[unit]);
+    return buf;
+}
+
+Queue::Queue(Hooks hooks, std::string stateFile, int slots) : hooks_(std::move(hooks)), stateFile_(std::move(stateFile)) {
+    for (int i = 0; i < std::max(1, slots); ++i) workers_.emplace_back(&Queue::worker, this);
+}
+
+Queue::~Queue() {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        stop_ = true;
+        for (auto& c : control_) c.second.pause = true;
+    }
+    cv_.notify_all();
+    for (auto& t : workers_) t.join();
+    std::lock_guard<std::mutex> l(m_);
+    saveLocked();
+}
+
+Entry* Queue::find(int id) {
+    for (auto& e : entries_) if (e.id == id) return &e;
+    return nullptr;
+}
+const Entry* Queue::find(int id) const {
+    for (const auto& e : entries_) if (e.id == id) return &e;
+    return nullptr;
+}
+bool Queue::busy() const {
+    return std::any_of(entries_.begin(), entries_.end(), [](const Entry& e) { return isActive(e.state); });
+}
+
+Queue::AddResult Queue::add(Entry entry) {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        for (const auto& e : entries_)
+            if (e.gameUrl == entry.gameUrl && !isFinal(e.state)) return AddResult::AlreadyThere;
+        // An earlier finished/failed attempt at the same game makes room for this one.
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                                      [&](const Entry& e) { return e.gameUrl == entry.gameUrl; }),
+                       entries_.end());
+        entry.id = nextId_++;
+        entry.state = State::Queued;
+        entry.status = "Queued";
+        entry.currentPart = 0;
+        entry.bytesDone = entry.partsDoneBytes = 0;
+        entry.retries = 0;
+        entries_.push_back(entry);
+        saveLocked();
+    }
+    cv_.notify_all();
+    return AddResult::Added;
+}
+
+void Queue::pause(int id) {
+    std::lock_guard<std::mutex> l(m_);
+    Entry* e = find(id);
+    if (!e) return;
+    if (e->state == State::Queued) {
+        e->state = State::Paused;
+        e->status = "Paused";
+        saveLocked();
+    } else if (e->state == State::Downloading || e->state == State::Finishing) {
+        control_[id].pause = true;
+    }
+    cv_.notify_all();
+}
+
+void Queue::resume(int id) {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* e = find(id);
+        if (!e || e->state != State::Paused) return;
+        e->state = State::Queued;
+        e->status = "Queued";
+        e->retries = 0;
+        saveLocked();
+    }
+    cv_.notify_all();
+}
+
+void Queue::retry(int id) {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* e = find(id);
+        if (!e || (e->state != State::Failed && e->state != State::NeedsCheck)) return;
+        e->state = State::Queued;
+        e->status = "Queued";
+        e->retries = 0;
+        saveLocked();
+    }
+    cv_.notify_all();
+}
+
+void Queue::cancel(int id) {
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* e = find(id);
+        if (!e || isFinal(e->state)) return;
+        if (e->state == State::Downloading || e->state == State::Finishing) {
+            control_[id].cancel = true;   // the worker cleans up
+        } else {
+            std::string romDir = hooks_.romDir ? hooks_.romDir(e->consoleId) : "";
+            if (!romDir.empty()) dir = workDir(*e, romDir);
+            setFinal(*e, State::Canceled, "Canceled");
+        }
+    }
+    if (!dir.empty()) RemoveTree(dir);
+    cv_.notify_all();
+}
+
+void Queue::moveToTop(int id) {
+    std::lock_guard<std::mutex> l(m_);
+    auto it = std::find_if(entries_.begin(), entries_.end(), [id](const Entry& e) { return e.id == id; });
+    if (it == entries_.end()) return;
+    std::rotate(entries_.begin(), it, it + 1);
+    saveLocked();
+}
+
+void Queue::resumeAll() {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto& e : entries_)
+            if (e.state == State::Paused) { e.state = State::Queued; e.status = "Queued"; e.retries = 0; }
+        saveLocked();
+    }
+    cv_.notify_all();
+}
+
+void Queue::clearFinished() {
+    std::lock_guard<std::mutex> l(m_);
+    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [](const Entry& e) { return isFinal(e.state); }),
+                   entries_.end());
+}
+
+std::vector<Entry> Queue::snapshot() const {
+    std::lock_guard<std::mutex> l(m_);
+    return entries_;
+}
+
+std::optional<Entry> Queue::forGame(const std::string& gameUrl) const {
+    std::lock_guard<std::mutex> l(m_);
+    for (auto it = entries_.rbegin(); it != entries_.rend(); ++it)
+        if (it->gameUrl == gameUrl) return *it;
+    return std::nullopt;
+}
+
+Summary Queue::summary() const {
+    std::lock_guard<std::mutex> l(m_);
+    Summary s;
+    long long done = 0, total = 0;
+    for (const auto& e : entries_) {
+        if (!isActive(e.state)) continue;
+        ++s.active;
+        if (e.bytesTotal > 0) { done += e.bytesDone; total += e.bytesTotal; }
+    }
+    if (total > 0) s.percent = (int)std::min<long long>(100, done * 100 / total);
+    return s;
+}
+
+std::vector<std::string> Queue::takeFinishedTitles() {
+    std::lock_guard<std::mutex> l(m_);
+    std::vector<std::string> out;
+    out.swap(finished_);
+    return out;
+}
+
+bool Queue::waitIdle(int timeoutMs) {
+    std::unique_lock<std::mutex> l(m_);
+    return cv_.wait_for(l, std::chrono::milliseconds(timeoutMs), [this] { return !busy(); });
+}
+
+std::string Queue::workDir(const Entry& e, const std::string& romDir) const {
+    return romDir + "/.plunder-downloads/" + std::to_string(e.id);
+}
+
+void Queue::setFinal(Entry& e, State state, const std::string& status) {
+    e.state = state;
+    e.status = status;
+    e.bytesPerSecond = 0;
+    control_.erase(e.id);
+    saveLocked();
+    cv_.notify_all();
+}
+
+void Queue::worker() {
+    std::unique_lock<std::mutex> l(m_);
+    for (;;) {
+        cv_.wait(l, [this] {
+            return stop_ || std::any_of(entries_.begin(), entries_.end(), [](const Entry& e) { return e.state == State::Queued; });
+        });
+        if (stop_) return;
+        auto it = std::find_if(entries_.begin(), entries_.end(), [](const Entry& e) { return e.state == State::Queued; });
+        it->state = State::Downloading;
+        it->status = discPrefix(*it) + "Starting…";
+        control_[it->id] = Control{};
+        int id = it->id;
+        cv_.notify_all();
+        l.unlock();
+        run(id);
+        l.lock();
+    }
+}
+
+void Queue::wait(int ms, int id) {
+    if (hooks_.sleepMs) { hooks_.sleepMs(ms); return; }
+    std::unique_lock<std::mutex> l(m_);
+    cv_.wait_for(l, std::chrono::milliseconds(ms), [&] {
+        auto c = control_.find(id);
+        return stop_ || (c != control_.end() && (c->second.pause || c->second.cancel));
+    });
+}
+
+void Queue::run(int id) {
+    Entry e;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* p = find(id);
+        if (!p) return;
+        e = *p;
+    }
+    // Stops the entry if the user paused/canceled it (or Plunder is closing). True if it stopped.
+    auto stopIfAsked = [&](const std::string& work) {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* p = find(id);
+        auto c = control_.find(id);
+        if (!p) return true;
+        bool cancel = c != control_.end() && c->second.cancel;
+        bool pause = stop_ || (c != control_.end() && c->second.pause);
+        if (cancel) {
+            if (!work.empty()) RemoveTree(work);
+            setFinal(*p, State::Canceled, "Canceled");
+            return true;
+        }
+        if (pause) {
+            p->state = State::Paused;
+            p->status = "Paused";
+            p->bytesPerSecond = 0;
+            control_.erase(id);
+            saveLocked();
+            cv_.notify_all();
+            return true;
+        }
+        return false;
+    };
+    auto fail = [&](const std::string& status) {
+        std::lock_guard<std::mutex> l(m_);
+        if (Entry* p = find(id)) setFinal(*p, State::Failed, status);
+    };
+
+    const std::string romDir = hooks_.romDir ? hooks_.romDir(e.consoleId) : "";
+    if (romDir.empty()) { fail("Download failed (console folder missing)."); return; }
+    const std::string work = workDir(e, romDir);
+    makeDirs(work);
+
+    // Sizes: the total for progress, and the free-space check.
+    {
+        long long total = e.partsDoneBytes, need = 0;
+        bool known = true;
+        for (size_t i = e.currentPart; i < e.parts.size() && known; ++i) {
+            long long size = hooks_.remoteSize ? hooks_.remoteSize(e.parts[i]) : -1;
+            if (size <= 0) { known = false; break; }
+            total += size;
+            need += roomFor(e, e.parts[i], size);
+        }
+        if (known) {
+            long long have = std::max(0LL, fileSize(work + "/" + e.parts[e.currentPart].fileName + ".part"));
+            need -= have;
+            {
+                std::lock_guard<std::mutex> l(m_);
+                if (Entry* p = find(id)) p->bytesTotal = total;
+            }
+            long long free = hooks_.freeBytes ? hooks_.freeBytes(romDir) : -1;
+            if (free >= 0 && need > free) { fail("Not enough space (needs " + HumanSize(need) + ")"); return; }
+        }
+    }
+
+    bool refreshed = false;
+    std::string lastText;
+    while (true) {
+        if (stopIfAsked(work)) return;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            Entry* p = find(id);
+            if (!p) return;
+            e = *p;
+        }
+        if (e.currentPart >= (int)e.parts.size()) break;
+        const Part part = e.parts[e.currentPart];
+        const std::string partPath = work + "/" + part.fileName + ".part";
+
+        auto progress = [&](long long received, long long total) {
+            std::lock_guard<std::mutex> l(m_);
+            Entry* p = find(id);
+            auto c = control_.find(id);
+            if (!p || stop_ || c == control_.end() || c->second.pause || c->second.cancel) return false;
+            if (received <= 0 && total <= 0) return true;   // a wait between curl's own retries
+            p->bytesDone = p->partsDoneBytes + received;
+            if (p->bytesTotal <= 0 && p->parts.size() == 1 && total > 0) p->bytesTotal = total;
+            auto now = Clock::now();
+            Control& ctl = c->second;
+            if (ctl.lastSample == Clock::time_point{}) { ctl.lastSample = now; ctl.lastBytes = p->bytesDone; }
+            double dt = std::chrono::duration<double>(now - ctl.lastSample).count();
+            if (dt >= 1.0) {
+                double speed = (p->bytesDone - ctl.lastBytes) / dt;
+                p->bytesPerSecond = p->bytesPerSecond > 0 ? 0.7 * p->bytesPerSecond + 0.3 * speed : speed;
+                ctl.lastSample = now;
+                ctl.lastBytes = p->bytesDone;
+            }
+            if (now - ctl.lastText >= std::chrono::milliseconds(200)) {
+                ctl.lastText = now;
+                p->status = discPrefix(*p) + (p->bytesTotal > 0
+                    ? std::to_string((int)(p->bytesDone * 100 / p->bytesTotal)) + "%"
+                    : HumanSize(p->bytesDone));
+            }
+            if (now - lastSave_ >= std::chrono::seconds(5)) saveLocked();
+            return true;
+        };
+
+        long status = 0;
+        std::string error;
+        Http::Result result = hooks_.transfer(part, partPath, progress, &status, &error);
+
+        if (result == Http::Result::Ok) {
+            const std::string file = work + "/" + part.fileName;
+            std::rename(partPath.c_str(), file.c_str());
+            long long size = std::max(0LL, fileSize(file));
+            {
+                std::lock_guard<std::mutex> l(m_);
+                if (Entry* p = find(id)) {
+                    p->state = State::Finishing;
+                    p->status = discPrefix(*p) + (IsArchiveName(part.fileName) ? "Extracting…" : "Saving…");
+                }
+            }
+            InstallResult installed = hooks_.install(file, romDir, e.consoleId, work + "/extract");
+            if (!installed.ok) { fail(discPrefix(e) + installed.text); RemoveTree(work); return; }
+            if (hooks_.installed) hooks_.installed();
+            lastText = installed.text;
+            std::lock_guard<std::mutex> l(m_);
+            if (Entry* p = find(id)) {
+                p->partsDoneBytes += size;
+                p->bytesDone = p->partsDoneBytes;
+                ++p->currentPart;
+                p->retries = 0;
+                p->state = State::Downloading;
+                saveLocked();
+            }
+            continue;
+        }
+        if (result == Http::Result::Canceled) {
+            if (stopIfAsked(work)) return;
+            continue;   // a stray cancel nobody asked for: try again
+        }
+        // Failed.
+        if (status >= 400 && status < 500 && status != 429) {
+            if (!refreshed && hooks_.refreshLinks) {
+                refreshed = true;
+                Entry fresh = e;
+                bool needsCheck = false;
+                bool ok = hooks_.refreshLinks(fresh, needsCheck);
+                std::lock_guard<std::mutex> l(m_);
+                Entry* p = find(id);
+                if (!p) return;
+                if (needsCheck) {
+                    p->state = State::NeedsCheck;
+                    p->status = "Needs the human check";
+                    p->bytesPerSecond = 0;
+                    control_.erase(id);
+                    saveLocked();
+                    cv_.notify_all();
+                    return;
+                }
+                if (ok && fresh.parts.size() == p->parts.size()) {
+                    p->parts = fresh.parts;
+                    continue;
+                }
+            }
+            fail(discPrefix(e) + "Download failed (HTTP " + std::to_string(status) + ")");
+            return;
+        }
+        int retries;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            Entry* p = find(id);
+            if (!p) return;
+            retries = p->retries;
+            if (retries < kMaxRetries) {
+                ++p->retries;
+                p->status = "Retrying in " + std::to_string(kBackoffMs[retries] / 1000) + " s";
+                p->bytesPerSecond = 0;
+            }
+        }
+        if (retries >= kMaxRetries) {
+            fail(discPrefix(e) + "Download failed" + (error.empty() ? "" : ": " + error));
+            return;
+        }
+        std::fprintf(stderr, "[Downloads] %s: %s (HTTP %ld), retry %d in %d s\n", e.title.c_str(), error.c_str(), status,
+                     retries + 1, kBackoffMs[retries] / 1000);
+        wait(kBackoffMs[retries], id);
+    }
+
+    RemoveTree(work);
+    std::lock_guard<std::mutex> l(m_);
+    Entry* p = find(id);
+    if (!p) return;
+    std::string text = lastText;
+    if (p->parts.size() > 1) text = "All " + std::to_string(p->parts.size()) + " discs: " + lastText;
+    p->bytesDone = p->partsDoneBytes;
+    if (p->bytesTotal <= 0) p->bytesTotal = p->bytesDone;
+    finished_.push_back(p->title);
+    setFinal(*p, State::Done, text);
+}
+
+void Queue::saveLocked() {
+    lastSave_ = Clock::now();
+    if (stateFile_.empty()) return;
+    json_object* list = json_object_new_array();
+    for (const auto& e : entries_) {
+        if (isFinal(e.state)) continue;
+        json_object* o = json_object_new_object();
+        json_object_object_add(o, "id", json_object_new_int(e.id));
+        json_object_object_add(o, "title", json_object_new_string(e.title.c_str()));
+        json_object_object_add(o, "site", json_object_new_string(e.site.c_str()));
+        json_object_object_add(o, "gameUrl", json_object_new_string(e.gameUrl.c_str()));
+        json_object_object_add(o, "coverUrl", json_object_new_string(e.coverUrl.c_str()));
+        json_object_object_add(o, "consoleId", json_object_new_string(e.consoleId.c_str()));
+        json_object_object_add(o, "consoleName", json_object_new_string(e.consoleName.c_str()));
+        json_object_object_add(o, "state", json_object_new_string(stateKey(e.state)));
+        json_object_object_add(o, "currentPart", json_object_new_int(e.currentPart));
+        json_object_object_add(o, "bytesDone", json_object_new_int64(e.bytesDone));
+        json_object_object_add(o, "bytesTotal", json_object_new_int64(e.bytesTotal));
+        json_object_object_add(o, "partsDoneBytes", json_object_new_int64(e.partsDoneBytes));
+        json_object* parts = json_object_new_array();
+        for (const auto& p : e.parts) {
+            json_object* po = json_object_new_object();
+            json_object_object_add(po, "url", json_object_new_string(p.url.c_str()));
+            json_object_object_add(po, "fileName", json_object_new_string(p.fileName.c_str()));
+            json_object_array_add(parts, po);
+        }
+        json_object_object_add(o, "parts", parts);
+        json_object_array_add(list, o);
+    }
+    json_object* root = json_object_new_object();
+    json_object_object_add(root, "version", json_object_new_int(1));
+    json_object_object_add(root, "entries", list);
+    const std::string tmp = stateFile_ + ".tmp";
+    if (json_object_to_file_ext(tmp.c_str(), root, JSON_C_TO_STRING_PLAIN) == 0) std::rename(tmp.c_str(), stateFile_.c_str());
+    json_object_put(root);
+}
+
+void Queue::load() {
+    json_object* root = json_object_from_file(stateFile_.c_str());
+    if (!root) return;
+    json_object* list = nullptr;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        if (json_object_object_get_ex(root, "entries", &list) && json_object_is_type(list, json_type_array)) {
+            for (size_t i = 0; i < json_object_array_length(list); ++i) {
+                json_object* o = json_object_array_get_idx(list, i);
+                Entry e;
+                e.id = (int)jsonInt(o, "id");
+                if (e.id <= 0 || find(e.id)) continue;
+                e.title = jsonString(o, "title");
+                e.site = jsonString(o, "site");
+                e.gameUrl = jsonString(o, "gameUrl");
+                e.coverUrl = jsonString(o, "coverUrl");
+                e.consoleId = jsonString(o, "consoleId");
+                e.consoleName = jsonString(o, "consoleName");
+                e.currentPart = (int)jsonInt(o, "currentPart");
+                e.bytesDone = jsonInt(o, "bytesDone");
+                e.bytesTotal = jsonInt(o, "bytesTotal");
+                e.partsDoneBytes = jsonInt(o, "partsDoneBytes");
+                json_object* parts = nullptr;
+                if (json_object_object_get_ex(o, "parts", &parts) && json_object_is_type(parts, json_type_array))
+                    for (size_t j = 0; j < json_object_array_length(parts); ++j) {
+                        json_object* po = json_object_array_get_idx(parts, j);
+                        e.parts.push_back({jsonString(po, "url"), jsonString(po, "fileName")});
+                    }
+                if (e.parts.empty() || e.currentPart < 0 || e.currentPart > (int)e.parts.size()) continue;
+                // Nothing downloads after a restart until the user says so.
+                e.state = State::Paused;
+                e.status = "Paused";
+                entries_.push_back(e);
+                nextId_ = std::max(nextId_, e.id + 1);
+            }
+        }
+    }
+    json_object_put(root);
+}
+
+}  // namespace Downloads
