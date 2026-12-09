@@ -12,6 +12,7 @@
 #include "../../utils/include/Theme.h"
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
+#include "../artworkScreen/include/ArtworkScreen.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
 #include "../settingsScreen/include/VimmSessionScreen.h"
 #include "../settingsScreen/include/RomFoldersScreen.h"
@@ -588,7 +589,8 @@ void MenuApplication::setupScreens() {
             showThemes,
             [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); },
             [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); },
-            [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); }
+            [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); },
+            [this]() { menuSystem->pushScreen(std::make_shared<ArtworkScreen>()); }
         ));
     });
     carousel->addItem("Exit", "", [this]() { running = false; });

@@ -10,6 +10,7 @@
 #include "art/ArtMatch.h"
 #include "art/ArtPacks.h"
 #include "art/CoverShape.h"
+#include "art/ArtworkState.h"
 
 #include <sys/stat.h>
 
@@ -275,6 +276,32 @@ void testCoverShape() {
         check(small.cardH == small.artH + 16 + 58, "card = art + strip");
     }
 }
+
+void testArtworkState() {
+    std::printf("art: artwork screen states\n");
+    using Art::RowState;
+    using DS = Downloads::State;
+    Art::PackInfo gba;
+    gba.key = "GBA"; gba.version = "2026-12-13";
+    std::map<std::string, std::string> none, installed{{"GBA", "2026-12-13"}}, older{{"GBA", "2026-12-06"}};
+    check(Art::StateFor(gba, none, 1, std::nullopt) == RowState::Download, "not installed: Download");
+    check(Art::StateFor(gba, installed, 1, std::nullopt) == RowState::Installed, "same version: Installed");
+    check(Art::StateFor(gba, older, 1, std::nullopt) == RowState::Update, "older: Update");
+    check(Art::StateFor(gba, none, 2, std::nullopt) == RowState::NeedsNewerApp, "other key version: needs newer app");
+    check(Art::StateFor(gba, installed, 2, std::nullopt) == RowState::NeedsNewerApp, "other key version even if installed");
+    check(Art::StateFor(gba, none, 1, DS::Queued) == RowState::Queued, "queued");
+    check(Art::StateFor(gba, none, 1, DS::Paused) == RowState::Queued, "paused counts as queued");
+    check(Art::StateFor(gba, none, 1, DS::Downloading) == RowState::Downloading, "downloading");
+    check(Art::StateFor(gba, none, 1, DS::Finishing) == RowState::Downloading, "finishing counts as downloading");
+    check(Art::StateFor(gba, none, 1, DS::Failed) == RowState::Download, "failed: Download again");
+    check(Art::StateFor(gba, installed, 1, DS::Done) == RowState::Installed, "done + installed: Installed");
+
+    std::vector<Art::PackInfo> packs(4);
+    packs[0].key = "NES"; packs[1].key = "GBA"; packs[2].key = "PS"; packs[3].key = "SNES";
+    auto mine = Art::MyConsoles(packs, [](const std::string& k) { return k == "GBA" || k == "SNES"; });
+    check(mine == std::vector<std::string>{"GBA", "SNES"}, "my consoles: only with games, manifest order");
+    check(Art::MyConsoles(packs, [](const std::string&) { return false; }).empty(), "no games: none");
+}
 }  // namespace
 
 int main() {
@@ -286,6 +313,7 @@ int main() {
     testFolderHasGames();
     testApplyCovers();
     testCoverShape();
+    testArtworkState();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

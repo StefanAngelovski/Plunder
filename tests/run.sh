@@ -22,7 +22,7 @@ g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/net/Http.cpp src/downloads/
     -o "$out/download_tests" -lcurl -larchive -ljson-c -lpthread
 "$out/download_tests"
 
-g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp src/art/CoverShape.cpp src/downloads/Installer.cpp \
+g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp src/art/CoverShape.cpp src/art/ArtworkState.cpp src/downloads/Installer.cpp \
     src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread
 "$out/art_tests"
 

@@ -1,0 +1,348 @@
+#include "include/ArtworkScreen.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <cstdlib>
+
+#include "../ControllerButtons.h"
+#include "../menuApp/include/MenuSystem.h"
+#include "../../art/ArtPacks.h"
+#include "../../downloads/Downloads.h"
+#include "../../downloads/GameParts.h"
+#include "../../net/Http.h"
+#include "../../platform/Platform.h"
+#include "../../utils/include/Theme.h"
+#include "../../utils/include/Touch.h"
+#include "../../utils/include/UiUtils.h"
+
+using namespace UiUtils;
+
+namespace {
+constexpr int kRowH = 84, kRowGap = 10;
+constexpr int kAllH = 52;
+constexpr int kTapAll = 1000, kTapConfirmRemove = 1001, kTapConfirmKeep = 1002;
+const char* kManifestUrl = "https://github.com/StefanAngelovski/plunder-art/releases/latest/download/manifest.json";
+
+std::string manifestUrl() {
+    const char* env = std::getenv("PLUNDER_ART_MANIFEST_URL");   // local testing
+    return env && *env ? env : kManifestUrl;
+}
+
+const char* label(int a) {
+    switch (a) {
+        case 0: return "Download all";
+        case 1: return "Download";
+        case 2: return "Update";
+        case 3: return "Remove";
+        case 4: return "View";
+    }
+    return "";
+}
+
+std::string withCommas(long long n) {
+    std::string s = std::to_string(n);
+    for (int i = (int)s.size() - 3; i > 0; i -= 3) s.insert((size_t)i, ",");
+    return s;
+}
+
+// Device ROM folders that use this pack ("NES" also covers the Trimui's "FC").
+bool consoleHasGames(const std::string& packKey) {
+    std::vector<std::string> folders{packKey};
+    for (const char* alias : {"FC", "SFC", "PSX", "NGC"})
+        if (Art::PackKeyFor(alias) == packKey) folders.push_back(alias);
+    for (const auto& f : folders) {
+        for (const std::string& dir : {Platform::CustomRomDir(f), Platform::DefaultRomDir(f)})
+            if (!dir.empty() && Art::FolderHasGames(dir)) return true;
+    }
+    return false;
+}
+}  // namespace
+
+ArtworkScreen::ArtworkScreen() : loaded_(std::make_shared<Loaded>()) {
+    std::shared_ptr<Loaded> out = loaded_;
+    loader_ = std::thread([out] {
+        Http::Request r;
+        r.url = manifestUrl();
+        r.timeoutSeconds = 20;
+        Http::Response res = Http::Fetch(r);
+        Art::Manifest m;
+        if (res.ok) m = Art::ParseManifest(res.body);
+        else m.error = "Couldn't load the pack list (no connection?).";
+        std::lock_guard<std::mutex> l(out->m);
+        out->manifest = m;
+        out->done = true;
+    });
+}
+
+ArtworkScreen::~ArtworkScreen() {
+    if (loader_.joinable()) loader_.detach();   // it only writes to the shared state it owns a reference to
+}
+
+std::vector<ArtworkScreen::Row> ArtworkScreen::rows() const {
+    Art::Manifest m;
+    {
+        std::lock_guard<std::mutex> l(loaded_->m);
+        if (loaded_->done) m = loaded_->manifest;
+    }
+    const auto installed = Art::Packs().Installed();
+    std::map<std::string, Downloads::Entry> queued;
+    if (Downloads::Queue* q = Downloads::App())
+        for (const auto& e : q->snapshot())
+            if (Downloads::IsArtEntry(e.consoleId)) queued[Downloads::PackKeyOf(e.consoleId)] = e;
+
+    std::vector<Row> out;
+    std::set<std::string> seen;
+    for (const auto& p : m.packs) {
+        Row row;
+        row.pack = p;
+        auto q = queued.find(p.key);
+        std::optional<Downloads::State> qs;
+        if (q != queued.end()) qs = q->second.state;
+        row.state = Art::StateFor(p, installed, m.keyVersion, qs);
+        if (q != queued.end() && q->second.bytesTotal > 0)
+            row.progress = std::min(1.0f, (float)q->second.bytesDone / (float)q->second.bytesTotal);
+        switch (row.state) {
+            case Art::RowState::Download: row.actions = {Action::Download}; break;
+            case Art::RowState::Queued: case Art::RowState::Downloading: row.actions = {Action::View}; break;
+            case Art::RowState::Installed: row.actions = {Action::Remove}; break;
+            case Art::RowState::Update: row.actions = {Action::Update, Action::Remove}; break;
+            case Art::RowState::NeedsNewerApp: row.actions = installed.count(p.key) ? std::vector<Action>{Action::Remove} : std::vector<Action>{}; break;
+        }
+        seen.insert(p.key);
+        out.push_back(row);
+    }
+    // Installed packs the manifest doesn't list (offline, or retired): still removable.
+    for (const auto& kv : installed) {
+        if (seen.count(kv.first)) continue;
+        Row row;
+        row.pack.key = kv.first;
+        row.pack.name = kv.first;
+        row.state = Art::RowState::Installed;
+        row.listed = false;
+        row.actions = {Action::Remove};
+        out.push_back(row);
+    }
+    return out;
+}
+
+std::vector<std::string> ArtworkScreen::myConsolesToGet() const {
+    Art::Manifest m;
+    {
+        std::lock_guard<std::mutex> l(loaded_->m);
+        if (!loaded_->done || !loaded_->manifest.ok) return {};
+        m = loaded_->manifest;
+    }
+    std::vector<std::string> keys;
+    for (const auto& row : rows())
+        if (row.listed && (row.state == Art::RowState::Download || row.state == Art::RowState::Update)) keys.push_back(row.pack.key);
+    std::vector<Art::PackInfo> wanted;
+    for (const auto& p : m.packs)
+        if (std::find(keys.begin(), keys.end(), p.key) != keys.end()) wanted.push_back(p);
+    return Art::MyConsoles(wanted, consoleHasGames);
+}
+
+void ArtworkScreen::queuePack(const Art::PackInfo& pack) {
+    Downloads::Queue* q = Downloads::App();
+    if (!q || pack.url.empty()) return;
+    q->add(Downloads::EntryForPack(pack));
+}
+
+void ArtworkScreen::act(const Row& row, Action a, MenuSystem& menuSystem) {
+    switch (a) {
+        case Action::DownloadAll: {
+            Art::Manifest m;
+            { std::lock_guard<std::mutex> l(loaded_->m); m = loaded_->manifest; }
+            for (const auto& key : myConsolesToGet())
+                for (const auto& p : m.packs) if (p.key == key) queuePack(p);
+            break;
+        }
+        case Action::Download: case Action::Update: queuePack(row.pack); break;
+        case Action::Remove: confirmRemove_ = row.pack.key; confirmName_ = row.pack.name; break;
+        case Action::View: menuSystem.openDownloads(); break;
+    }
+    focusAction_ = 0;
+}
+
+void ArtworkScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (!confirmRemove_.empty()) {
+        if (id == kTapConfirmRemove) { Art::Packs().Remove(confirmRemove_); confirmRemove_.clear(); }
+        else if (id == kTapConfirmKeep) confirmRemove_.clear();
+        return;
+    }
+    if (id == kTapAll) { act(Row{}, Action::DownloadAll, menuSystem); return; }
+    auto list = rows();
+    int row = id / 10, action = id % 10;
+    if (row < 0 || row >= (int)list.size() || action >= (int)list[row].actions.size()) return;
+    focus_ = row;
+    act(list[row], list[row].actions[action], menuSystem);
+}
+
+void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
+    if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
+    if (!confirmRemove_.empty()) {
+        if (e.cbutton.button == BUTTON_A) { Art::Packs().Remove(confirmRemove_); confirmRemove_.clear(); }
+        else if (e.cbutton.button == BUTTON_B) confirmRemove_.clear();
+        return;
+    }
+    auto list = rows();
+    const bool hasAll = !myConsolesToGet().empty();
+    const int first = hasAll ? -1 : 0;
+    focus_ = std::max(first, std::min(focus_, (int)list.size() - 1));
+    switch (e.cbutton.button) {
+        case BUTTON_B: menuSystem.popScreen(); return;
+        case BUTTON_DPAD_DOWN: if (focus_ + 1 < (int)list.size()) { ++focus_; focusAction_ = 0; } break;
+        case BUTTON_DPAD_UP: if (focus_ > first) { --focus_; focusAction_ = 0; } break;
+        case BUTTON_DPAD_LEFT: focusAction_ = std::max(0, focusAction_ - 1); break;
+        case BUTTON_DPAD_RIGHT:
+            if (focus_ >= 0 && focus_ < (int)list.size())
+                focusAction_ = std::max(0, std::min((int)list[focus_].actions.size() - 1, focusAction_ + 1));
+            break;
+        case BUTTON_A:
+            if (focus_ == -1) act(Row{}, Action::DownloadAll, menuSystem);
+            else if (focus_ >= 0 && focus_ < (int)list.size() && focusAction_ < (int)list[focus_].actions.size())
+                act(list[focus_], list[focus_].actions[focusAction_], menuSystem);
+            break;
+        default: return;
+    }
+}
+
+void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
+    const ThemeColors& t = Theme::getInstance().colors();
+    DrawBackground(r);
+    DrawHeader(r, "Artwork", "Cover packs");
+
+    bool done;
+    Art::Manifest m;
+    {
+        std::lock_guard<std::mutex> l(loaded_->m);
+        done = loaded_->done;
+        if (done) m = loaded_->manifest;
+    }
+    auto list = rows();
+    const auto mine = myConsolesToGet();
+    const bool hasAll = !mine.empty();
+    const int first = hasAll ? -1 : 0;
+    focus_ = std::max(first, std::min(focus_, std::max(first, (int)list.size() - 1)));
+
+    int y = HEADER_H + 6;
+    TTF_Font* small = GetFont(15);
+    // Status line: loading / error / newer app needed.
+    std::string note;
+    if (!done) note = "Loading the pack list\xE2\x80\xA6";
+    else if (!m.ok) note = m.error.empty() ? "Couldn't load the pack list." : m.error;
+    else if (m.keyVersion != Art::kKeyVersion) note = "These packs need a newer Plunder. Update it from Settings.";
+    if (!note.empty()) {
+        if (!done) DrawSpinner(r, MARGIN_X + 10, y + 12, 9, t.accentPrimary);
+        DrawText(r, small, note, MARGIN_X + (done ? 0 : 28), y + 2, done ? SDL_Color{239, 93, 93, 255} : t.textSecondary);
+        y += 34;
+    }
+    if (hasAll) {
+        SDL_Rect btn{MARGIN_X, y, SCREEN_W - 2 * MARGIN_X, kAllH};
+        const bool on = focus_ == -1 && !TouchMode();
+        FillRoundedRect(r, btn, 14, on ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
+        if (on) DrawFocusRing(r, btn, 14, t.accentPrimary, 2, 2);
+        long long bytes = 0;
+        for (const auto& k : mine) for (const auto& p : m.packs) if (p.key == k) bytes += p.bytes;
+        std::string text = "Download all for my consoles (" + std::to_string(mine.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes) + ")";
+        RenderTextCenteredInBox(r, GetFont(17, true), text, btn, Color(on ? t.backgroundDark : t.textPrimary));
+        Touch::AddItem(btn, kTapAll);
+        y += kAllH + 12;
+    }
+    if (list.empty() && done) {
+        RenderTextCentered(r, GetFont(18, true), m.ok ? "No cover packs yet" : "No cover packs installed",
+                           SCREEN_W / 2, SCREEN_H / 2, Color(t.textSecondary));
+    }
+
+    const int listTop = y;
+    const int visible = std::max(1, (SCREEN_H - FOOTER_H - 8 - listTop + kRowGap) / (kRowH + kRowGap));
+    if (focus_ >= 0) {
+        if (focus_ < scroll_) scroll_ = focus_;
+        if (focus_ >= scroll_ + visible) scroll_ = focus_ - visible + 1;
+    }
+    scroll_ = std::max(0, std::min(scroll_, std::max(0, (int)list.size() - visible)));
+
+    TTF_Font* titleFont = GetFont(19, true);
+    TTF_Font* btnFont = GetFont(15, true);
+    const int w = SCREEN_W - 2 * MARGIN_X - ((int)list.size() > visible ? 16 : 0);
+    for (int i = 0; i < visible && scroll_ + i < (int)list.size(); ++i) {
+        const int idx = scroll_ + i;
+        const Row& row = list[idx];
+        const bool focused = idx == focus_;
+        SDL_Rect box{MARGIN_X, listTop + i * (kRowH + kRowGap), w, kRowH};
+        FillRoundedRect(r, box, 16, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
+        if (focused && !TouchMode()) DrawFocusRing(r, box, 16, t.accentPrimary, 2, 2);
+
+        if (focused && focusAction_ >= (int)row.actions.size()) focusAction_ = 0;
+        int bx = box.x + box.w - 14;
+        std::vector<SDL_Rect> buttons(row.actions.size());
+        for (int a = (int)row.actions.size() - 1; a >= 0; --a) {
+            int bw = std::max(110, TextWidth(btnFont, label((int)row.actions[a])) + 32);
+            bx -= bw;
+            buttons[a] = SDL_Rect{bx, box.y + (kRowH - 40) / 2, bw, 40};
+            bx -= 10;
+        }
+        for (size_t a = 0; a < row.actions.size(); ++a) {
+            const bool on = focused && (int)a == focusAction_ && !TouchMode();
+            const bool danger = row.actions[a] == Action::Remove;
+            SDL_Color tone = danger ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
+            FillRoundedRect(r, buttons[a], 12, on ? tone : WithAlpha(tone, 36));
+            if (on) DrawFocusRing(r, buttons[a], 12, tone, 2, 2);
+            RenderTextCenteredInBox(r, btnFont, label((int)row.actions[a]), buttons[a],
+                                    Color(on ? (danger ? SDL_Color{255, 255, 255, 255} : t.backgroundDark) : (danger ? tone : t.textPrimary)));
+            Touch::AddItem(buttons[a], idx * 10 + (int)a);
+        }
+
+        const int tx = box.x + 20, tw = bx - tx - 12;
+        DrawText(r, titleFont, Ellipsize(titleFont, row.pack.name, tw), tx, box.y + 14, t.textPrimary);
+        std::string info;
+        if (row.listed) info = withCommas(row.pack.covers) + " covers  \xC2\xB7  " + Downloads::HumanSize(row.pack.bytes);
+        SDL_Color infoColor = t.textSecondary;
+        switch (row.state) {
+            case Art::RowState::Installed: info = "\xE2\x9C\x93 Installed" + (info.empty() ? "" : "  \xC2\xB7  " + info); infoColor = t.accentPrimary; break;
+            case Art::RowState::Update: info = "Update available  \xC2\xB7  " + info; infoColor = t.accentPrimary; break;
+            case Art::RowState::Queued: info = "Queued  \xC2\xB7  " + info; break;
+            case Art::RowState::NeedsNewerApp: info = "Needs a newer Plunder"; break;
+            default: break;
+        }
+        if (row.state == Art::RowState::Downloading) {
+            const int barW = std::min(260, tw / 2);
+            DrawProgressBar(r, SDL_Rect{tx, box.y + 54, barW, 8}, row.progress);
+            std::string pct = row.progress >= 0 ? std::to_string((int)(row.progress * 100)) + "%" : "Unpacking\xE2\x80\xA6";
+            DrawText(r, small, pct, tx + barW + 12, box.y + 46, t.textSecondary);
+        } else {
+            DrawText(r, small, Ellipsize(small, info, tw), tx, box.y + 46, infoColor);
+        }
+    }
+    if ((int)list.size() > visible) {
+        int viewH = visible * (kRowH + kRowGap) - kRowGap;
+        DrawScrollbar(r, SCREEN_W - MARGIN_X - 8, listTop, viewH, (float)visible / list.size(),
+                      (float)scroll_ / std::max(1, (int)list.size() - visible));
+    }
+
+    if (!confirmRemove_.empty()) {
+        DrawScrim(r);
+        Touch::Block();
+        const int pw = PanelWidth(620), px = (SCREEN_W - pw) / 2, ph = 190, py = (SCREEN_H - ph) / 2;
+        DrawPanel(r, SDL_Rect{px, py, pw, ph}, 24);
+        TTF_Font* tf = GetFont(23, true);
+        DrawText(r, tf, Ellipsize(tf, "Remove " + confirmName_ + " covers?", pw - 64), px + 32, py + 28, t.textPrimary);
+        DrawText(r, small, "Games go back to the sites' own covers. You can download it again later.", px + 32, py + 70, t.textSecondary);
+        const SDL_Color red{239, 93, 93, 255};
+        SDL_Rect keep{px + pw - 32 - 150, py + ph - 72, 150, 48}, remove{keep.x - 16 - 170, keep.y, 170, 48};
+        FillRoundedRect(r, remove, 12, red);
+        RenderTextCenteredInBox(r, GetFont(18, true), "Remove", remove, Color(SDL_Color{255, 255, 255, 255}));
+        FillRoundedRect(r, keep, 12, WithAlpha(t.textSecondary, 50));
+        RenderTextCenteredInBox(r, GetFont(18, true), "Keep", keep, Color(t.textPrimary));
+        Touch::AddItem(remove, kTapConfirmRemove);
+        Touch::AddItem(keep, kTapConfirmKeep);
+        DrawHints(r, {{"A", "Remove"}, {"B", "Keep"}});
+        return;
+    }
+    std::vector<Hint> hints{{"DPAD", "Move"}};
+    if (focus_ == -1) hints.push_back({"A", "Download all"});
+    else if (focus_ >= 0 && focus_ < (int)list.size() && focusAction_ < (int)list[focus_].actions.size())
+        hints.push_back({"A", label((int)list[focus_].actions[focusAction_])});
+    hints.push_back({"B", "Back"});
+    DrawHints(r, hints);
+}

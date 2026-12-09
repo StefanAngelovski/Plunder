@@ -1,4 +1,5 @@
 #include "include/SettingsScreen.h"
+#include "../../art/ArtPacks.h"
 #include "../../art/CoverShape.h"
 #include "../../Version.h"
 #include "../../utils/include/Theme.h"
@@ -10,9 +11,9 @@
 #define CACHE_PATH (Platform::AppPath("cache/").c_str())
 
 SettingsScreen::SettingsScreen(std::function<void()> onBack, std::function<void()> onThemes, std::function<void()> onArchiveAccount,
-                               std::function<void()> onRomFolders, std::function<void()> onVimm)
+                               std::function<void()> onRomFolders, std::function<void()> onVimm, std::function<void()> onArtwork)
     : CarouselMenuScreen("Settings"), onBackCallback(onBack), onThemesCallback(onThemes), onArchiveCallback(onArchiveAccount),
-      onRomFoldersCallback(onRomFolders), onVimmCallback(onVimm) {
+      onRomFoldersCallback(onRomFolders), onVimmCallback(onVimm), onArtworkCallback(onArtwork) {
     setSubtitle("Plunder");
     introDisabled = isIntroDisabled();
     updateCheckboxLabel();
@@ -47,6 +48,10 @@ void SettingsScreen::updateCheckboxLabel() {
     addItem("Disable Intro", "images/settingsmenu/disableintro.png", [this]() {
         introDisabled = !introDisabled;
         setIntroDisabled(introDisabled);
+    });
+    // Cover art packs per console
+    addItem("Artwork", "images/settingsmenu/artwork.png", [this]() {
+        if (onArtworkCallback) onArtworkCallback();
     });
     // Card shape for game covers (one art download, cropped to fit)
     addItem("Cover Shape", "images/settingsmenu/covershape.png", [this]() {
@@ -218,6 +223,9 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
         d.badge = introDisabled ? "On" : "Off";
         d.badgeOn = introDisabled;
         d.sublabel = introDisabled ? "Intro video is skipped" : "Intro video plays on launch";
+    } else if (label == "Artwork") {
+        const size_t n = Art::Packs().Installed().size();
+        d.sublabel = n ? std::to_string(n) + (n == 1 ? " cover pack installed" : " cover packs installed") : "Download box art per console";
     } else if (label == "Cover Shape") {
         const Art::CoverShape shape = Art::CurrentCoverShape();
         d.badge = Art::CoverShapeName(shape);

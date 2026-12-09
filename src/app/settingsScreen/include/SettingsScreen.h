@@ -18,7 +18,7 @@ class SettingsScreen : public CarouselMenuScreen {
 public:
     SettingsScreen(std::function<void()> onBack = nullptr, std::function<void()> onThemes = nullptr,
                    std::function<void()> onArchiveAccount = nullptr, std::function<void()> onRomFolders = nullptr,
-                   std::function<void()> onVimm = nullptr);
+                   std::function<void()> onVimm = nullptr, std::function<void()> onArtwork = nullptr);
 
     // Persistent settings
     static bool isIntroDisabled();
@@ -45,6 +45,7 @@ private:
     std::function<void()> onArchiveCallback;
     std::function<void()> onRomFoldersCallback;
     std::function<void()> onVimmCallback;
+    std::function<void()> onArtworkCallback;
 
     // Animation state for UI effects
     bool disableIntroGlow = false;
