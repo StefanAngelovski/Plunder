@@ -6,6 +6,7 @@
 #include "../../platform/Platform.h"
 #include "../../utils/include/Touch.h"
 #include <cstdlib>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include "../../utils/include/Theme.h"
@@ -69,6 +70,7 @@ bool MenuApplication::initialize() {
                                                    Downloads::DefaultSlots());
     downloads_->load();
     Downloads::SetApp(downloads_.get());
+    downloadsNotifier_ = std::thread(&MenuApplication::notifyDownloads, this);
     buildSiteRegistry();
     setupScreens();
     
@@ -103,6 +105,7 @@ void MenuApplication::run() {
     bool needsRedraw = true;
     while (running && menuSystem->isRunning()) {
         while (SDL_PollEvent(&e)) processEvent(e);
+        if (Platform::TakeOpenDownloadsRequest()) { menuSystem->openDownloads(); needsRedraw = true; }   // notification tapped
         updateCurrentScreenAnimations(needsRedraw);
     Uint32 now = SDL_GetTicks();
     const Uint32 frameDelay = 16; // fixed ~60 FPS
@@ -112,6 +115,21 @@ void MenuApplication::run() {
             needsRedraw = false;
         }
         SDL_Delay(1);
+    }
+}
+
+void MenuApplication::notifyDownloads() {
+    bool wasActive = false;
+    Downloads::Notice last;
+    last.active = -1;
+    while (!stopNotifier_) {
+        Downloads::Notice n = Downloads::NoticeFor(downloads_->snapshot(), wasActive);
+        if (n.active != last.active || n.percent != last.percent || n.text != last.text) {
+            if (n.active > 0 || wasActive) Platform::DownloadsChanged(n.active, n.percent, n.text);
+            last = n;
+        }
+        wasActive = n.active > 0;
+        for (int i = 0; i < 20 && !stopNotifier_; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 }
 
@@ -487,8 +505,11 @@ void MenuApplication::showNoInternetAndExit() {
 
 void MenuApplication::cleanup() {
     // Stop the downloads first (they keep their partial files and come back paused).
+    stopNotifier_ = true;
+    if (downloadsNotifier_.joinable()) downloadsNotifier_.join();
     Downloads::SetApp(nullptr);
     downloads_.reset();
+    Platform::DownloadsChanged(0, -1, "");
     UiUtils::ShutdownFonts();
     font = nullptr;
     if (renderer) SDL_DestroyRenderer(renderer);

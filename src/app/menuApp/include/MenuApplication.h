@@ -21,6 +21,8 @@
 #include "../../../downloads/DownloadQueue.h"
 
 // SDL
+#include <atomic>
+#include <thread>
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include <SDL2/SDL_image.h>
@@ -53,6 +55,11 @@ private:
     std::string currentSite;   // cached convenience (display or id)
     std::string currentConsoleName; // track current console for persistence
     std::unique_ptr<Downloads::Queue> downloads_;   // the app-wide download queue
+    // Tells the OS how downloads are going every 2 s (Android: the notification).
+    // A thread of its own: the main loop is paused while Android has the app in the background.
+    std::thread downloadsNotifier_;
+    std::atomic<bool> stopNotifier_{false};
+    void notifyDownloads();
 public:
     MenuApplication();
     ~MenuApplication();

@@ -46,6 +46,14 @@ bool CanVerifyInBrowser();
 void VerifyInBrowser(const std::string& url);
 bool TakeVerifyResult(std::string& session);
 
+// Downloads running in the background. Android: a foreground service with a
+// notification ("2 games · 45%") keeps Plunder alive in the background; with
+// active == 0 it stops (posting `text`, e.g. "Downloads finished", if not empty).
+// Elsewhere nothing happens. Safe to call from any thread.
+void DownloadsChanged(int active, int percent, const std::string& text);
+// The downloads notification was tapped: true once (then show the Downloads screen).
+bool TakeOpenDownloadsRequest();
+
 // "Trimui", "Knulli" or "Android".
 const char* Name();
 

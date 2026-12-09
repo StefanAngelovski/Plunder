@@ -117,6 +117,12 @@ std::string HumanSize(long long bytes);
 // "Disc 2 of 3 · 1.1 GB of 6.3 GB · 2.1 MB/s · 43 min" (what's known of it),
 // or the retry message while waiting to retry.
 std::string ProgressLine(const Entry& entry);
+// What the system notification says (Android): how many games are downloading,
+// overall percent (-1 unknown) and a line of text. `wasActive`: something was
+// downloading at the last update (so "Downloads finished" can be said once).
+struct Notice { int active = 0; int percent = -1; std::string text; };
+Notice NoticeFor(const std::vector<Entry>& entries, bool wasActive);
+
 // The real network, ROM folders, installer and scrapers.
 Hooks RealHooks();
 

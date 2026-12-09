@@ -1,3 +1,4 @@
+#include <atomic>
 #include "Platform.h"
 
 #include <climits>
@@ -466,6 +467,26 @@ bool TakeVerifyResult(std::string& session) {
     return true;
 }
 
+std::atomic<bool> g_openDownloads{false};
+
+void DownloadsChanged(int active, int percent, const std::string& text) {
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();   // attaches this thread if needed
+    jobject activity = (jobject)SDL_AndroidGetActivity();
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID id = env->GetStaticMethodID(cls, "downloadsChanged", "(IILjava/lang/String;)Z");
+    if (id) {
+        jstring jtext = env->NewStringUTF(text.c_str());
+        env->CallStaticBooleanMethod(cls, id, (jint)active, (jint)percent, jtext);
+        env->DeleteLocalRef(jtext);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+}
+
+bool TakeOpenDownloadsRequest() { return g_openDownloads.exchange(false); }
+
 void Quit() {
     std::fflush(nullptr);
     std::_Exit(0);   // no static destructors: background threads may still be running
@@ -496,6 +517,9 @@ bool CanVerifyInBrowser() { return false; }
 void VerifyInBrowser(const std::string&) {}
 bool TakeVerifyResult(std::string&) { return false; }
 
+void DownloadsChanged(int, int, const std::string&) {}
+bool TakeOpenDownloadsRequest() { return false; }
+
 void InstallUpdate(const std::string&) {
     // launch.sh unpacks the staged zip (see UpdateChecker::writeUpdateMarker) on the next start.
     std::exit(0);
@@ -514,6 +538,11 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_Plunde
     Platform::g_pickPath = Platform::fromJava(env, path);
     Platform::g_pickCanceled = canceled;
     Platform::g_pickReady = true;
+}
+
+// PlunderActivity.nativeOpenDownloads (Java, UI thread): the downloads notification was tapped.
+extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeOpenDownloads(JNIEnv*, jclass) {
+    Platform::g_openDownloads = true;
 }
 
 // PlunderActivity.nativeVerified (Java, UI thread): the site's cookies, or "" if closed before the check passed.

@@ -1,5 +1,6 @@
 package io.github.stefanangelovski.plunder;
 
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.graphics.Color;
 import android.os.Handler;
@@ -51,6 +52,11 @@ public class PlunderActivity extends SDLActivity {
     /** Result of pickFolder, handled in src/platform/Platform.cpp. Empty path: canceled or not a local folder. */
     private static native void nativeFolderPicked(String key, String path, boolean canceled);
 
+    /** The downloads notification was tapped: show the Downloads screen. */
+    private static native void nativeOpenDownloads();
+    static final String EXTRA_OPEN_DOWNLOADS = "openDownloads";
+    private static boolean askedNotifications = false;
+
     /** Result of verifyInBrowser: the site's cookies ("PHPSESSID=…; …"), or "" if closed before the check passed. */
     private static native void nativeVerified(String cookies);
 
@@ -64,6 +70,66 @@ public class PlunderActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         if (savedInstanceState == null) playIntro();
         requestFilesAccess();
+        handleOpenDownloads(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleOpenDownloads(intent);
+    }
+
+    private void handleOpenDownloads(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)) return;
+        intent.removeExtra(EXTRA_OPEN_DOWNLOADS);
+        try {
+            nativeOpenDownloads();
+        } catch (UnsatisfiedLinkError e) {
+            Log.w(TAG, "native library not loaded yet", e);
+        }
+    }
+
+    /**
+     * Downloads changed (native code, any thread): with games downloading, a
+     * foreground service keeps the app alive in the background and shows their
+     * progress; with none it stops, leaving `text` ("Downloads finished") if any.
+     */
+    public static boolean downloadsChanged(int active, int percent, String text) {
+        Context context = getContext();
+        if (context == null) return false;
+        try {
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (active > 0) {
+                askForNotifications();
+                if (DownloadService.running) {
+                    if (nm != null) nm.notify(DownloadService.ONGOING_ID, DownloadService.progress(context, percent, text));
+                } else {
+                    Intent intent = new Intent(context, DownloadService.class);
+                    intent.putExtra(DownloadService.EXTRA_PERCENT, percent);
+                    intent.putExtra(DownloadService.EXTRA_TEXT, text);
+                    context.startForegroundService(intent);
+                }
+            } else {
+                context.stopService(new Intent(context, DownloadService.class));
+                if (nm != null && text != null && !text.isEmpty())
+                    nm.notify(DownloadService.FINISHED_ID, DownloadService.finished(context, text));
+            }
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "downloadsChanged failed", e);
+            return false;
+        }
+    }
+
+    /** Android 13+: notifications need the user's OK; asked once, the first time a download starts. */
+    private static void askForNotifications() {
+        if (askedNotifications || Build.VERSION.SDK_INT < 33) return;
+        askedNotifications = true;
+        Context context = getContext();
+        if (!(context instanceof android.app.Activity)) return;
+        android.app.Activity activity = (android.app.Activity) context;
+        if (activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        activity.runOnUiThread(() -> activity.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 4202));
     }
 
     /**

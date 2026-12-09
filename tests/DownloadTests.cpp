@@ -658,6 +658,29 @@ void testGameParts() {
         f.bytesTotal = 20LL << 30; f.bytesPerSecond = 1 << 20;   // 20480 s = 5 h 41.3 min
         checkEq(Downloads::ProgressLine(f), "0 B of 20 GB \xC2\xB7 1 MB/s \xC2\xB7 5 h 42 min", "progress: hours");
     }
+    std::printf("notification\n");
+    {
+        auto mk = [](const std::string& title, State st, long long done, long long total) {
+            Downloads::Entry e; e.title = title; e.state = st; e.bytesDone = done; e.bytesTotal = total; return e;
+        };
+        Downloads::Notice n = Downloads::NoticeFor({mk("Final Fantasy VII", State::Downloading, 45, 100)}, false);
+        checkNum(n.active, 1, "notice: one active");
+        checkNum(n.percent, 45, "notice: percent");
+        checkEq(n.text, "Final Fantasy VII \xC2\xB7 45%", "notice: one game by name");
+        n = Downloads::NoticeFor({mk("A", State::Downloading, 10, 100), mk("B", State::Queued, 0, 100), mk("C", State::Paused, 50, 100)}, false);
+        checkNum(n.active, 2, "notice: paused ones don't count");
+        checkEq(n.text, "2 games \xC2\xB7 5%", "notice: several games");
+        n = Downloads::NoticeFor({mk("A", State::Downloading, 10, 0)}, false);
+        checkEq(n.text, "A", "notice: size unknown");
+        checkNum(n.percent, -1, "notice: percent unknown");
+        n = Downloads::NoticeFor({mk("A", State::Done, 100, 100)}, true);
+        checkNum(n.active, 0, "notice: nothing active");
+        checkEq(n.text, "Downloads finished", "notice: finished after downloading");
+        n = Downloads::NoticeFor({mk("A", State::Canceled, 0, 100)}, true);
+        checkEq(n.text, "", "notice: nothing to say when all were canceled");
+        n = Downloads::NoticeFor({mk("A", State::Done, 100, 100)}, false);
+        checkEq(n.text, "", "notice: nothing to say when nothing was going on");
+    }
     std::printf("game parts\n");
     GameDetails d;
     d.title = "Final Fantasy VII";

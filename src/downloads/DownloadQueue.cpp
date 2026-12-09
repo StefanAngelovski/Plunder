@@ -90,6 +90,28 @@ std::string ProgressLine(const Entry& e) {
     return prefix + line;
 }
 
+Notice NoticeFor(const std::vector<Entry>& entries, bool wasActive) {
+    Notice n;
+    long long done = 0, total = 0;
+    const Entry* only = nullptr;
+    bool anyDone = false;
+    for (const auto& e : entries) {
+        anyDone |= e.state == State::Done;
+        if (!isActive(e.state)) continue;
+        ++n.active;
+        only = &e;
+        if (e.bytesTotal > 0) { done += e.bytesDone; total += e.bytesTotal; }
+    }
+    if (total > 0) n.percent = (int)std::min<long long>(100, done * 100 / total);
+    if (n.active == 0) {
+        n.text = wasActive && anyDone ? "Downloads finished" : "";
+        return n;
+    }
+    n.text = n.active == 1 ? only->title : std::to_string(n.active) + " games";
+    if (n.percent >= 0) n.text += " \xC2\xB7 " + std::to_string(n.percent) + "%";
+    return n;
+}
+
 Queue::Queue(Hooks hooks, std::string stateFile, int slots) : hooks_(std::move(hooks)), stateFile_(std::move(stateFile)) {
     for (int i = 0; i < std::max(1, slots); ++i) workers_.emplace_back(&Queue::worker, this);
 }
