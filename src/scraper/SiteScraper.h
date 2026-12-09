@@ -40,4 +40,7 @@ public:
     // False if lists should always come live from the site rather than the
     // pre-built catalog (e.g. they depend on the user's login).
     virtual bool browseFromCatalog() const { return true; }
+    // True if fetchConsoles is a built-in list (no request): it is used even when the
+    // catalog has the site, so consoles added in an update show before the catalog has them.
+    virtual bool builtInConsoles() const { return false; }
 };

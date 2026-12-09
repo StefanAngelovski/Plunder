@@ -372,7 +372,7 @@ void MenuApplication::fetchConsolesAsync() {
         std::string siteId = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].id : "";
         // Catalog first (instant); live scraping if the catalog doesn't cover this site.
         std::vector<ListItem> consoles;
-        if (scraper && scraper->browseFromCatalog()) consoles = Catalog::Consoles(siteId);
+        if (scraper && scraper->browseFromCatalog() && !scraper->builtInConsoles()) consoles = Catalog::Consoles(siteId);
         if (consoles.empty() && scraper) consoles = scraper->fetchConsoles();
         SDL_Event event; SDL_zero(event);
         event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles);

@@ -47,6 +47,8 @@ public:
     // Logged out: console lists come from the nightly catalog (free games, most
     // downloaded first). Logged in: live, so login-only games are listed too.
     bool browseFromCatalog() const override;
+    // The console list is fixed in the code (and depends on the device: Android-only consoles).
+    bool builtInConsoles() const override { return true; }
 
     // Every game of a console in one go (IA's scrape API has no 10,000-result limit).
     std::vector<ListItem> fetchAllGames(const std::string& consoleUrl) override;
