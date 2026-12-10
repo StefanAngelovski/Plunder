@@ -12,6 +12,7 @@
 #include "scraper/Vimm/include/VimmScraper.h"
 #include "scraper/Vimm/include/VimmAccount.h"
 #include "scraper/ConsoleRoms/include/ConsoleRomsScraper.h"
+#include "scraper/FitGirl/include/FitGirlScraper.h"
 #include "net/Http.h"
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
@@ -557,6 +558,80 @@ int main() {
         checkEq(consoleroms.definition().download.pageUrl("https://www.consoleroms.com/roms/gba/pokemon-emerald"),
                 "https://www.consoleroms.com/roms/gba/pokemon-emerald/download", "download page url");
     });
+    // ---- FitGirl Repacks ------------------------------------------------------------------
+    FitGirlScraper fitgirl;
+    const std::string fgHome = fixture("fitgirl/home.html");
+    const std::string fgKingdom = "https://fitgirl-repacks.site/kingdom-two-crowns/";
+    test("fitgirl: list", [&] {
+        auto items = fitgirl.parseList(fgHome);
+        for (const auto& i : items) check(i.label.compare(0, 16, "Upcoming Repacks") != 0, "no announcement", i.label);
+        check(find(items, "Metaphor: ReFantazio Repack Updated") == nullptr, "update notice (no repack size) dropped");
+        const ListItem* k = find(items, "Kingdom Two Crowns: Pharaoh Edition, v2.4.6 + 9 DLCs/Bonuses");
+        check(k != nullptr, "Kingdom Two Crowns listed");
+        if (k) {
+            checkEq(k->downloadUrl, fgKingdom, "post url");
+            checkEq(k->console, "Windows", "console");
+            checkEq(k->imagePath, "https://i6.imageban.ru/out/2025/02/24/fd66e01754c24e949e87260a8e41e55e.jpg", "cover");
+        }
+        checkCount(items.size(), 3, "Metaphor, Kingdom, Guns of Eschaton");
+        checkCount((size_t)fitgirl.parsePageCount(fgHome), 831, "pages");
+    });
+    test("fitgirl: search", [&] {
+        auto items = fitgirl.parseList(fixture("fitgirl/search.html"));
+        check(!items.empty(), "results");
+        if (!items.empty()) checkEq(items[0].downloadUrl, "https://fitgirl-repacks.site/hollow-knight-silksong/", "first result");
+        for (const auto& i : items) {
+            check(i.label.compare(0, 14, "Updates Digest") != 0, "no digest", i.label);
+            check(i.label.compare(0, 12, "Updates List") != 0, "no updates list", i.label);
+            checkEq(i.console, "Windows", "console");
+        }
+    });
+    test("fitgirl: game", [&] {
+        GameDetails d = fitgirl.parseGame(fgHome, fgKingdom);
+        checkEq(d.title, "Kingdom Two Crowns: Pharaoh Edition", "title");
+        checkEq(d.fileSize, "1.3 GB", "repack size");
+        checkEq(d.downloadUrl, "https://fuckingfast.co/n9ppgxae4ldr#Kingdom_Two_Crowns_--_fitgirl-repacks.site_--_.rar", "first part");
+        checkEq(d.downloadFileName, "Kingdom_Two_Crowns_--_fitgirl-repacks.site_--_.rar", "file name");
+        checkCount(d.moreDownloads.size(), 0, "optional files left out");
+        checkEq(d.downloadNote, "Extras not included (+0.5 GB)", "note");
+        check(d.unpackTogether, "unpack together");
+        checkEq(d.hostCheckUrl, d.downloadUrl, "host check");
+        checkEq(d.consoleName, "Windows", "console");
+        checkEq(d.iconUrl, "https://i6.imageban.ru/out/2025/02/24/fd66e01754c24e949e87260a8e41e55e.jpg", "cover");
+        auto field = [&](const std::string& label) {
+            for (const auto& f : d.fields) if (f.label == label) return f.value;
+            return std::string("(missing)");
+        };
+        checkEq(field("Companies"), "Licorice, Noio, Raw Fury Games", "Companies");
+        checkEq(field("Version"), "v2.4.6 + 9 DLCs/Bonuses", "Version");
+        checkEq(field("Languages"), "RUS/ENG/MULTI11", "Languages");
+        checkEq(field("Original size"), "6.6 GB", "Original size");
+        checkEq(field("Repack size"), "1.3/1.8 GB", "Repack size");
+        checkEq(field("Genres"), "Management, Strategy, Side, 2D, Retro look, Real-time", "Genres");
+    });
+    test("fitgirl: multi-part game", [&] {
+        GameDetails d = fitgirl.parseGame(fgHome, "https://fitgirl-repacks.site/metaphor-refantazio/");
+        checkEq(d.title, "Metaphor: ReFantazio \xE2\x80\x93 Atlus 35th Digital Anniversary Edition", "title");
+        checkEq(d.fileSize, "23.6 GB", "repack size");
+        checkEq(d.downloadFileName, "Metaphor_ReFantazio_Changed_Setup_Files_Only_--_fitgirl-repacks.site_--_.rar", "first");
+        checkCount(d.moreDownloads.size(), 13, "parts after the first");
+        if (!d.moreDownloads.empty())
+            checkEq(d.moreDownloads[0].fileName, "Metaphor_ReFantazio_--_fitgirl-repacks.site_--_.part01.rar", "second file");
+        check(d.downloadUrl.find("fg-optional-") == std::string::npos, "first not optional");
+        for (const auto& m : d.moreDownloads) {
+            check(m.fileName.compare(0, 12, "fg-optional-") != 0, "no optional part", m.fileName);
+            checkPrefix(m.url, "https://fuckingfast.co/", "part host");
+        }
+        check(d.downloadNote.empty(), "no extras note", d.downloadNote);
+    });
+    test("fitgirl: no FuckingFast mirror", [&] {
+        GameDetails d = fitgirl.parseGame(fixture("fitgirl/game_nofuckingfast.html"), fgKingdom);
+        checkEq(d.title, "Kingdom Two Crowns: Pharaoh Edition", "title");
+        checkEq(d.downloadUrl, "", "no download");
+        checkEq(d.downloadNote, "No direct download (torrent only)", "note");
+        check(d.hostCheckUrl.empty() && !d.unpackTogether, "no check, no unpack");
+    });
+
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

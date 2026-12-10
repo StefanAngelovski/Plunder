@@ -31,6 +31,8 @@ struct GameDetails {
     std::string downloadNote;  // why there is no downloadUrl (shown when Download is pressed)
     std::string downloadFileName;  // file name for downloadUrl when its URL has none ("" = from the URL)
     std::vector<GameDownload> moreDownloads;  // further discs, downloaded after downloadUrl
+    bool unpackTogether = false;  // the files are one archive set: unpacked once, after the last one
+    std::string hostCheckUrl;     // a file host page whose check must be passed (FuckingFast) before downloading
     // Set when the site wants a human check (Vimm's Lair) before it shows the
     // download: the page to open in a browser. downloadUrl is empty then.
     std::string verifyUrl;

@@ -7,6 +7,9 @@
 #include "sources/Sources.h"
 #include "downloads/SiteStats.h"
 #include "utils/include/NameMatch.h"
+#include "art/SteamMedia.h"
+#include "scraper/engine/Blacklist.h"
+#include "app/consolePolicies/ConsoleFolderMap.h"
 
 #include <map>
 #include <unistd.h>
@@ -44,6 +47,18 @@ void testRegion() {
     checkEq(Sources::RegionOf("Golden Sun (Moleia) (F)"), "France", "F");
     checkEq(Sources::RegionOf("Golden Sun (K)"), "Korea", "K");
     checkEq(Sources::RegionOf("Golden Sun (Spain)"), "Spain", "Spain spelled out");
+}
+
+void testFitGirlConsole() {
+    std::printf("sources: fitgirl console\n");
+    // Knulli / Android (Windows has no folder on the Trimui build, where it is hidden)
+    Blacklist::SetEnabled(false);
+    const std::string key = Catalog::ConsoleKeyFor("Windows");
+    checkEq(getFolderForScrapedConsole("Windows"), "@windows", "folder");
+    checkEq(key, "@windows", "console key");
+    check(Art::UsesSteam(key), "Windows uses Steam art");
+    check(!Sources::MergeKey(key, "Kingdom Two Crowns: Pharaoh Edition, v2.4.6 + 9 DLCs/Bonuses").empty(), "Windows games merge");
+    Blacklist::SetEnabled(true);
 }
 
 void testMergeKey() {
@@ -323,6 +338,7 @@ int main() {
     testRank();
     testRegion();
     testMergeKey();
+    testFitGirlConsole();
     testSourcesFor();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
