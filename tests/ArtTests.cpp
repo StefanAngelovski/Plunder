@@ -445,6 +445,9 @@ void testSteamMedia() {
     checkEq(Art::SteamSearchTerm("Tzar: The Burden of the Crown | \xE6\xB2\x99\xE7\x9A\x87"), "Tzar: The Burden of the Crown", "steam term: other script");
     checkEq(Art::SteamSearchTerm("Some Game Build 12345 Repack"), "Some Game", "steam term: build and repack");
     checkEq(Art::SteamSearchTerm("FIFA 13"), "FIFA 13", "steam term: a number in the name stays");
+    checkEq(Art::SteamSearchTerm("Grand. Theft. Auto. V.v 1.0.3179.zip"), "Grand Theft Auto V", "steam term: dotted words, v + version");
+    checkEq(Art::SteamSearchTerm("Some.Game.v1.2.3"), "Some Game", "steam term: scene dots");
+    checkEq(Art::SteamSearchTerm("Dr. Mario 64"), "Dr. Mario 64", "steam term: a dot in the name stays");
 
     const std::string search = R"({"total":3,"items":[
         {"type":"app","name":"Hollow Knight: Silksong - Official Soundtrack","id":3928720},
@@ -455,6 +458,15 @@ void testSteamMedia() {
     check(Art::SteamPickApp(R"({"total":1,"items":[{"type":"app","name":"DOOM Eternal","id":782330}]})", "Doom") == 0,
           "steam: a near match doesn't count");
     check(Art::SteamPickApp("not json", "Doom") == 0, "steam: bad reply");
+    const std::string gta = R"({"total":2,"items":[
+        {"type":"app","name":"Grand Theft Auto V Enhanced","id":3240220},
+        {"type":"app","name":"Grand Theft Auto: Vice City \u2013 The Definitive Edition","id":1546990}]})";
+    check(Art::SteamPickApp(gta, "Grand Theft Auto V") == 3240220, "steam: the name + an edition (Enhanced)");
+    check(Art::SteamPickApp(gta, "Grand Theft Auto Vice City") == 1546990, "steam: the name + The Definitive Edition");
+    check(Art::SteamPickApp(R"({"total":2,"items":[{"type":"app","name":"Doom Remastered","id":2},{"type":"app","name":"DOOM","id":1}]})", "Doom") == 1,
+          "steam: an exact name beats an edition");
+    check(Art::SteamPickApp(R"({"total":1,"items":[{"type":"app","name":"Hollow Knight Silksong","id":3}]})", "Hollow Knight") == 0,
+          "steam: a sequel isn't an edition");
 
     const std::string details = R"({"1030300":{"success":true,"data":{
         "screenshots":[
@@ -472,7 +484,8 @@ void testSteamMedia() {
     auto d = Art::SteamParseDetails(details, 1030300);
     check(d.has_value(), "steam: details parsed");
     if (d) {
-        check(d->shots.size() == 4 && d->shots[0] == "https://cdn/ss_a.600x338.jpg", "steam: 4 small screenshots");
+        check(d->shots.size() == 4 && d->shots[0] == "https://cdn/ss_a.1920x1080.jpg" && d->shots[1] == "https://cdn/ss_b.1920x1080.jpg" &&
+              d->shots[2] == "https://cdn/ss_c.600x338.jpg", "steam: 4 screenshots, full size where there is one");
         checkEq(d->trailer, "https://video/2/hls.m3u8", "steam: highlighted trailer");
         check(d->youtubeId.empty() && d->titleUrl.empty() && d->snapUrl.empty(), "steam: no libretro fields");
         check(d->heroUrls.size() == 2 &&

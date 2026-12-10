@@ -50,6 +50,12 @@ bool TakeVerifyResult(std::string& session);
 // embed player, or a video file); other systems can't play video.
 bool CanPlayTrailers();
 void PlayTrailer(const std::string& url, const std::string& youtubeId);
+// The download screen (Android): the trailer full screen behind the download's
+// progress. config: JSON (see res/download-stage.html). state: queued, downloading,
+// finishing, paused, done or failed; progress 0..1, or < 0 when unknown.
+bool ShowDownloadStage(const std::string& configJson);
+void UpdateDownloadStage(const std::string& state, float progress, const std::string& line);
+bool DownloadStageOpen();   // false once the user closed it
 
 // Downloads running in the background. Android: a foreground service with a
 // notification ("2 games · 45%") keeps Plunder alive in the background; with

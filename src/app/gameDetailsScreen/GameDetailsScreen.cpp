@@ -17,6 +17,7 @@
 #include "../../art/ArtPacks.h"
 #include "../../art/SteamMedia.h"
 #include "../../net/Http.h"
+#include <json-c/json.h>
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
     : details(details), iconTexture(iconTexture), triedSession_(VimmAccount::Generation()) {
@@ -385,7 +386,9 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     struct Stat { Uint32 icon; std::string value, label; };
     std::vector<Stat> stats, more;
     auto stat = [&](Uint32 icon, const std::string& v, const char* label) {
-        if (v.empty()) return;
+        std::string low = v;
+        for (char& c : low) c = (char)std::tolower((unsigned char)c);
+        if (v.empty() || low == "unknown" || low == "n/a" || low == "-") return;   // sites' placeholders
         (stats.size() < 4 ? stats : more).push_back({icon, v, label});
     };
     stat(Icon::Gamepad, consoleLabel, "Console");
@@ -624,7 +627,13 @@ void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
     switch (id) {
         case 3: confirmRemove_ = true; break;
         case 6: pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; break;
-        case 29: playTrailer(); break;
+        case 29: {
+            // While it downloads, the trailer comes with the download's progress.
+            const auto st = queuedState();
+            const bool active = st && (*st == Downloads::State::Downloading || *st == Downloads::State::Finishing || *st == Downloads::State::Queued);
+            if (active && canShowStage()) openStage(); else playTrailer();
+            break;
+        }
         default: pressAction(menuSystem); break;
     }
 }
@@ -784,7 +793,9 @@ void GameDetailsScreen::startDownloadNow() {
         Downloads::Queue::AddResult::AlreadyThere) {
         showDownloadPopup = true;
         downloadPopupMessage = "Already in your downloads.";
+        return;
     }
+    if (canShowStage()) openStage();   // the trailer plays behind the download's progress
 }
 
 // ---- Human check (Vimm's Lair) ----------------------------------------------------------------
@@ -866,9 +877,71 @@ void GameDetailsScreen::pollCheck() {
     startDownloadNow();
 }
 
+// ---- The download screen ----------------------------------------------------------------
+
+bool GameDetailsScreen::canShowStage() const {
+    return Platform::CanPlayTrailers() && (canPlayTrailer() || (mediaInfo_ && !mediaInfo_->heroUrls.empty() && heroTex_));
+}
+
+void GameDetailsScreen::openStage() {
+    const ThemeColors& t = Theme::getInstance().colors();
+    char accent[8], ink[8];
+    std::snprintf(accent, sizeof accent, "#%02x%02x%02x", t.accentPrimary.r, t.accentPrimary.g, t.accentPrimary.b);
+    std::snprintf(ink, sizeof ink, "%s", isLight(t.accentPrimary) ? "#0e1216" : "#ffffff");
+    json_object* c = json_object_new_object();
+    auto put = [c](const char* k, const std::string& v) { json_object_object_add(c, k, json_object_new_string(v.c_str())); };
+    put("title", details.title.empty() ? listTitle_ : details.title);
+    put("logo", logoTex_ && mediaInfo_ ? mediaInfo_->logoUrl : "");
+    const bool trailer = canPlayTrailer();
+    put("youtubeId", trailer ? mediaInfo_->youtubeId : "");
+    put("video", trailer && mediaInfo_->youtubeId.empty() ? mediaInfo_->trailer : "");
+    // Behind the trailer until it plays: Steam's art, else a gameplay screenshot.
+    std::string art;
+    if (mediaInfo_ && !mediaInfo_->heroUrls.empty()) art = mediaInfo_->heroUrls.front();
+    else if (mediaInfo_ && !mediaInfo_->snapUrl.empty()) art = mediaInfo_->snapUrl;
+    else if (mediaInfo_ && !mediaInfo_->titleUrl.empty()) art = mediaInfo_->titleUrl;
+    put("art", art);
+    put("accent", accent);
+    put("accentInk", ink);
+    json_object_object_add(c, "touch", json_object_new_boolean(UiUtils::TouchMode()));
+    const std::string config = json_object_to_json_string_ext(c, JSON_C_TO_STRING_PLAIN);
+    json_object_put(c);
+    if (!Platform::ShowDownloadStage(config)) return;
+    stageOpen_ = true;
+    stageSentAt_ = 0;
+    updateStage();
+}
+
+// Sends the download's progress to the download screen (a few times a second).
+void GameDetailsScreen::updateStage() {
+    using Downloads::State;
+    const auto q = queueEntry();
+    if (!q) return;
+    std::string state = "queued", line;
+    float progress = -1.0f;
+    switch (q->state) {
+        case State::Downloading:
+            state = "downloading";
+            if (q->bytesTotal > 0) progress = std::min(1.0f, float(q->bytesDone) / float(q->bytesTotal));
+            line = Downloads::ProgressLine(*q);
+            break;
+        case State::Finishing: state = "finishing"; line = q->status; break;
+        case State::Paused: state = "paused"; line = q->status; break;
+        case State::Done: state = "done"; progress = 1.0f; line = q->status; break;
+        case State::Failed: case State::NeedsCheck: case State::Canceled: state = "failed"; line = q->status; break;
+        case State::Queued: line = "Waiting for other downloads"; break;
+    }
+    Platform::UpdateDownloadStage(state, progress, line);
+}
+
 // Analog stick: smooth scrolling of the page.
 void GameDetailsScreen::tick() {
     pollCheck();
+    if (stageOpen_ && SDL_GetTicks() - stageSentAt_ >= 400) {
+        stageSentAt_ = SDL_GetTicks();
+        if (Platform::DownloadStageOpen()) updateStage();
+        else stageOpen_ = false;
+    }
     if (!bestStarted_) { bestStarted_ = true; startBest(); }
     if (!mediaStarted_) { mediaStarted_ = true; startMedia(); }
     pollBest();
@@ -1201,11 +1274,20 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
         SDL_Texture* tex = shots_[shot];
         int tw = 0, th = 0;
         SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th);
-        const float s = std::min((float)SCREEN_W / std::max(1, tw), (float)SCREEN_H / std::max(1, th));
-        SDL_Rect dst{0, 0, (int)(tw * s), (int)(th * s)};
+        tw = std::max(1, tw);
+        th = std::max(1, th);
+        const float us = UiScale();
+        float s = std::min((float)SCREEN_W / tw, (float)SCREEN_H / th);
+        // Small pictures (retro screenshots, 240x160 on a GBA) are pixel art: blow them up by a
+        // whole number of screen pixels per pixel, unsmoothed, so the pixels stay crisp.
+        const bool pixelArt = tw < 640;
+        if (pixelArt) s = std::max(1.0f, std::floor(s * us)) / us;
+        SDL_Rect dst{0, 0, (int)std::lround(tw * s), (int)std::lround(th * s)};
         dst.x = (SCREEN_W - dst.w) / 2 + offset;
         dst.y = (SCREEN_H - dst.h) / 2;
+        if (pixelArt) SDL_SetTextureScaleMode(tex, SDL_ScaleModeNearest);
         SDL_RenderCopy(renderer, tex, nullptr, &dst);
+        if (pixelArt) SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
     };
     const int slide = (int)viewerSlidePx_;
     draw(viewerIndex_, slide);

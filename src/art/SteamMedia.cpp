@@ -60,6 +60,15 @@ bool versionWord(const std::string& w) {   // v1.0.30, v.2, 1.0.3
     return dot;   // a bare number ("FIFA 13") is part of the name
 }
 
+// What Steam puts after a game's name for a re-release ("Grand Theft Auto V Enhanced"), as Key()s.
+bool editionKey(const std::string& k) {
+    static const std::set<std::string> keys = {
+        "enhanced", "legacy", "remastered", "remaster", "definitiveedition", "thedefinitiveedition",
+        "gameoftheyearedition", "goty", "gotyedition", "completeedition", "thecompleteedition",
+        "deluxeedition", "specialedition", "anniversaryedition", "enhancededition", "directorscut", "hd"};
+    return keys.count(k) != 0;
+}
+
 bool allDigits(const std::string& w) {
     if (w.empty()) return false;
     for (char c : w) if (!std::isdigit((unsigned char)c)) return false;
@@ -88,7 +97,7 @@ std::string decodeEntities(std::string s) {
 
 const char* kSteamAssets = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/";
 // Version of the cache file format: files without it are fetched again.
-constexpr int kCacheFormat = 2;
+constexpr int kCacheFormat = 4;   // 4: editions and dotted names match, so misses are retried
 }  // namespace
 
 bool UsesSteam(const std::string& folderKey) {
@@ -115,15 +124,28 @@ std::string SteamSearchTerm(const std::string& siteTitle) {
             s.find(' ', dot) == std::string::npos)
             s[dot] = ' ';
     }
+    // "Grand. Theft. Auto. V.v 1.0.3179", "Some.Game.v1.2": dots between words. A dot
+    // after a letter becomes a space (one dot, as in "Dr. Mario", stays).
+    {
+        int letterDots = 0;
+        for (size_t i = 1; i < s.size(); ++i)
+            if (s[i] == '.' && std::isalpha((unsigned char)s[i - 1])) ++letterDots;
+        if (letterDots >= 2)
+            for (size_t i = 1; i < s.size(); ++i)
+                if (s[i] == '.' && std::isalpha((unsigned char)s[i - 1])) s[i] = ' ';
+    }
     std::vector<std::string> words;
     {
         std::istringstream in(s);
         for (std::string w; in >> w;) words.push_back(w);
     }
     // Drop trailing noise, versions and "Build 123".
+    bool afterVersion = false;
     while (!words.empty()) {
         const std::string w = lower(trim(words.back(), " .,-_:"));
-        if (w.empty() || noiseWord(w) || versionWord(w)) { words.pop_back(); continue; }
+        if (w.empty() || noiseWord(w)) { words.pop_back(); continue; }
+        if (versionWord(w)) { words.pop_back(); afterVersion = true; continue; }
+        if (afterVersion && w == "v" && words.size() >= 2) { words.pop_back(); afterVersion = false; continue; }   // "v 1.0.3"
         if (allDigits(w) && words.size() >= 2 && lower(words[words.size() - 2]) == "build") {
             words.resize(words.size() - 2);
             continue;
@@ -140,16 +162,23 @@ long long SteamPickApp(const std::string& searchJson, const std::string& term) {
     if (want.empty()) return 0;
     json_object* root = json_tokener_parse(searchJson.c_str());
     if (!root) return 0;
-    long long id = 0;
+    // The exact name; else the name + an edition ("... Enhanced", "... The Definitive Edition").
+    long long id = 0, edition = 0;
     json_object* items = get(root, "items");
     if (items && json_object_is_type(items, json_type_array)) {
         for (size_t i = 0; i < json_object_array_length(items) && id == 0; ++i) {
             json_object* it = json_object_array_get_idx(items, i);
-            if (str(it, "type") != "app" || Key(str(it, "name")) != want) continue;
+            if (str(it, "type") != "app") continue;
+            const std::string k = Key(str(it, "name"));
             json_object* v = get(it, "id");
-            if (v) id = json_object_get_int64(v);
+            if (!v) continue;
+            if (k == want) id = json_object_get_int64(v);
+            else if (!edition && k.size() > want.size() && k.compare(0, want.size(), want) == 0 &&
+                     editionKey(k.substr(want.size())))
+                edition = json_object_get_int64(v);
         }
     }
+    if (!id) id = edition;
     json_object_put(root);
     return id;
 }
@@ -180,10 +209,11 @@ std::optional<Media> SteamParseDetails(const std::string& json, long long appId)
         json_object* shots = get(data, "screenshots");
         if (shots && json_object_is_type(shots, json_type_array))
             for (size_t i = 0; i < json_object_array_length(shots) && m.shots.size() < kMaxShots; ++i) {
+                // Full size (1920x1080): they're shown full screen.
                 json_object* shot = json_object_array_get_idx(shots, i);
-                const std::string url = str(shot, "path_thumbnail");
-                if (!url.empty()) m.shots.push_back(url);
                 const std::string full = str(shot, "path_full");
+                const std::string url = full.empty() ? str(shot, "path_thumbnail") : full;
+                if (!url.empty()) m.shots.push_back(url);
                 if (!full.empty() && m.heroUrls.size() < 2) m.heroUrls.push_back(full);
             }
         json_object* movies = get(data, "movies");
@@ -224,7 +254,7 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
             std::istringstream h(head);
             h >> at >> id >> format;
         }
-        if (at != 0 && (format == kCacheFormat || id == 0) && now_() - at < kWeek) {
+        if (at != 0 && format == kCacheFormat && now_() - at < kWeek) {
             Media m;
             std::string line;
             while (std::getline(in, line)) {

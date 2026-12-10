@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<!--
+  The download screen on Android (PlunderActivity.showDownloadStage): the game's
+  trailer full screen behind a frosted card with the download's progress.
+  PlunderActivity fills in __CONFIG__ and calls update(...) as the download goes.
+  "local/<file>" is served from the app's res/ folder (fonts).
+-->
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face { font-family: Inter; font-weight: 400; src: url(local/Inter-Regular.ttf); }
+@font-face { font-family: Inter; font-weight: 500; src: url(local/Inter-Medium.ttf); }
+@font-face { font-family: Inter; font-weight: 600; src: url(local/Inter-SemiBold.ttf); }
+@font-face { font-family: Inter; font-weight: 700; src: url(local/Inter-Bold.ttf); }
+@font-face { font-family: InterDisplay; font-weight: 700; src: url(local/InterDisplay-Bold.ttf); }
+@font-face { font-family: Icons; src: url(local/MaterialIconsRound-Regular.otf); }
+
+:root { --accent: #2dd4bf; --accent-ink: #061513; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #05080a; color: #fff;
+             font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+.icon { font-family: Icons; font-weight: normal; font-style: normal; line-height: 1; letter-spacing: normal;
+        text-transform: none; white-space: nowrap; direction: ltr; font-feature-settings: 'liga'; }
+
+/* ---- The trailer (or the art), covering the screen ---- */
+#media { position: fixed; inset: 0; overflow: hidden; background: #000; }
+#media video, #media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#media iframe { position: absolute; top: 50%; left: 50%; border: 0; pointer-events: none;
+                width: max(100vw, 177.78vh); height: max(100vh, 56.25vw); transform: translate(-50%, -50%) scale(1.12); }
+#media iframe, #media video { opacity: 0; transition: opacity 1.2s ease; }
+#media .playing { opacity: 1; }
+#media img { filter: blur(2px); transform: scale(1.04); animation: drift 30s ease-in-out infinite alternate; }
+@keyframes drift { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.12) translate(-2%, -1%); } }
+#shade { position: fixed; inset: 0; pointer-events: none;
+         background: linear-gradient(to top, rgba(0,0,0,.75) 0%, rgba(0,0,0,.3) 24%, rgba(0,0,0,0) 42%); }
+
+/* ---- The panel: low on the screen, so the trailer has the rest ---- */
+#card { position: fixed; left: 40px; right: 40px; bottom: 26px; display: grid;
+        grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 22px; row-gap: 12px; align-items: center;
+        padding: 16px 22px; border-radius: 22px;
+        background: rgba(10, 14, 18, .34); border: 1px solid rgba(255,255,255,.14);
+        -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+        box-shadow: 0 18px 50px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.07);
+        animation: rise .5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+#head { grid-row: 1 / 3; display: flex; align-items: center; justify-content: center; min-width: 0; max-width: 220px; }
+#logo { max-width: 220px; max-height: 64px; object-fit: contain; display: none; filter: drop-shadow(0 4px 12px rgba(0,0,0,.5)); }
+#title { font-family: InterDisplay, Inter, sans-serif; font-weight: 700; font-size: 20px; line-height: 1.15;
+         overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#info { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+#eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+           display: inline-flex; align-items: center; gap: 8px; flex: none; }
+#eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent);
+                animation: pulse 1.4s ease-in-out infinite; align-self: center; }
+@keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
+#line { font-size: 14px; color: rgba(255,255,255,.72); font-variant-numeric: tabular-nums;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#pct { grid-column: 3; grid-row: 1 / 3; font-family: InterDisplay, Inter, sans-serif; font-weight: 700; font-size: 40px; line-height: 1;
+       letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: right; }
+#pct small { font-size: 20px; opacity: .7; margin-left: 1px; }
+#bar { grid-column: 2; grid-row: 2; position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.14); overflow: hidden; }
+#fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 99px;
+        background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #fff));
+        box-shadow: 0 0 14px var(--accent); transition: width .6s cubic-bezier(.2,.8,.2,1); }
+#fill::after { content: ""; position: absolute; inset: 0;
+               background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent);
+               transform: translateX(-100%); animation: shine 1.8s ease-in-out infinite; }
+@keyframes shine { to { transform: translateX(100%); } }
+body.indeterminate #fill { width: 30% !important; animation: slide 1.3s ease-in-out infinite; }
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+
+/* Done / failed: a check (or !) where the percentage was */
+#badge { grid-column: 3; grid-row: 1 / 3; justify-self: end; display: none; width: 48px; height: 48px; border-radius: 50%;
+         align-items: center; justify-content: center; font-size: 30px; color: var(--accent-ink);
+         background: var(--accent); box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 70%, transparent);
+         animation: pop .45s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+body.done #badge, body.failed #badge { display: flex; }
+body.done #pct, body.failed #pct, body.done #eyebrow .dot, body.failed #eyebrow .dot { display: none; }
+body.done #fill { width: 100% !important; }
+body.failed #fill { width: 0 !important; }
+body.failed { --accent: #ef5d5d; --accent-ink: #fff; }
+
+/* What the buttons do: top right, out of the way */
+#hints { position: fixed; top: 22px; right: 26px; display: flex; gap: 10px; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 8px; border-radius: 99px;
+        background: rgba(10,14,18,.42); border: 1px solid rgba(255,255,255,.14); font-size: 13px; font-weight: 600;
+        -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: rgba(255,255,255,.9); }
+.key { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+       font-size: 11px; font-weight: 700; color: #fff; }
+.key.b { background: #e0a42b; } .key.y { background: #e8c341; color: #1b1500; }
+.pill .icon { font-size: 18px; }
+body.touch .key { display: none; }
+body.touch .pill { padding-left: 12px; }
+</style>
+</head>
+<body>
+<div id="media"></div>
+<div id="shade"></div>
+
+<div id="card">
+  <div id="head"><img id="logo" alt=""><div id="title"></div></div>
+  <div id="info"><div id="eyebrow"><span class="dot"></span><span id="state">Starting</span></div><div id="line"></div></div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="pct">0<small>%</small></div>
+  <div id="badge" class="icon">check</div>
+</div>
+
+<div id="hints">
+  <div class="pill" id="mute"><span class="key y">Y</span><span class="icon" id="muteIcon">volume_up</span><span id="muteText">Sound on</span></div>
+  <div class="pill" id="close"><span class="key b">B</span><span>Keep browsing</span></div>
+</div>
+
+<script>
+var C = __CONFIG__;
+document.documentElement.style.setProperty('--accent', C.accent);
+document.documentElement.style.setProperty('--accent-ink', C.accentInk);
+if (C.touch) document.body.classList.add('touch');
+
+// Title or logo.
+var logo = document.getElementById('logo'), title = document.getElementById('title');
+title.textContent = C.title;
+if (C.logo) {
+  logo.onload = function () { logo.style.display = 'block'; title.style.display = 'none'; };
+  logo.src = C.logo;
+}
+
+// The trailer, looping, covering the screen; else the art.
+var media = document.getElementById('media'), video = null, yt = null, muted = false;
+if (C.art) {   // the art first: it shows until the trailer plays (and if there's none)
+  var img = document.createElement('img');
+  img.src = C.art;
+  media.appendChild(img);
+}
+if (C.youtubeId) {
+  yt = document.createElement('iframe');
+  yt.id = 'yt';
+  yt.allow = 'autoplay; encrypted-media';
+  yt.src = 'https://www.youtube.com/embed/' + encodeURIComponent(C.youtubeId) +
+           '?autoplay=1&controls=0&loop=1&playlist=' + encodeURIComponent(C.youtubeId) +
+           '&playsinline=1&rel=0&iv_load_policy=3&disablekb=1&modestbranding=1&enablejsapi=1';
+  media.appendChild(yt);
+  window.onYouTubeIframeAPIReady = function () {
+    new YT.Player('yt', {events: {
+      onReady: function (e) { e.target.playVideo(); if (muted) e.target.mute(); },
+      onStateChange: function (e) {
+        // Shown a moment after it starts, when YouTube's title bar has gone.
+        if (e.data === 1) setTimeout(function () { yt.classList.add('playing'); }, 900);
+      }}});
+  };
+  var api = document.createElement('script');
+  api.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(api);
+  setTimeout(function () { yt.classList.add('playing'); }, 8000);   // in case the API never answers
+} else if (C.video) {
+  video = document.createElement('video');
+  video.autoplay = true; video.loop = true; video.playsInline = true; video.volume = 0.7;
+  video.addEventListener('playing', function () { video.classList.add('playing'); });
+  media.appendChild(video);
+  if (C.video.indexOf('.m3u8') >= 0) {
+    var s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+    s.onload = s.onerror = function () {
+      if (window.Hls && Hls.isSupported()) {
+        var h = new Hls({abrEwmaDefaultEstimate: 12e6, abrEwmaDefaultEstimateMax: 12e6, capLevelToPlayerSize: false});
+        h.loadSource(C.video); h.attachMedia(video);
+        h.on(Hls.Events.MANIFEST_PARSED, function () { var top = h.levels.length - 1; h.startLevel = top; h.nextLevel = top; video.play(); });
+      } else { video.src = C.video; }
+    };
+    document.head.appendChild(s);
+  } else { video.src = C.video; }
+}
+
+function setMuted(m) {
+  muted = m;
+  if (video) video.muted = m;
+  if (yt && yt.contentWindow)
+    yt.contentWindow.postMessage(JSON.stringify({event: 'command', func: m ? 'mute' : 'unMute', args: []}), '*');
+  document.getElementById('muteIcon').textContent = m ? 'volume_off' : 'volume_up';
+  document.getElementById('muteText').textContent = m ? 'Muted' : 'Sound on';
+}
+function toggleMute() { setMuted(!muted); }
+if (!C.youtubeId && !C.video) document.getElementById('mute').style.display = 'none';
+document.getElementById('mute').onclick = toggleMute;
+document.getElementById('close').onclick = function () { location.href = 'plunder:close'; };
+
+// Progress from Plunder. state: queued | downloading | finishing | paused | done | failed.
+// pct: 0..1, or < 0 when unknown.
+var STATE = {queued: 'Waiting', downloading: 'Downloading', finishing: 'Installing', paused: 'Paused',
+             done: 'Ready to play', failed: 'Download failed'};
+function update(state, pct, line) {
+  var b = document.body;
+  b.classList.toggle('done', state === 'done');
+  b.classList.toggle('failed', state === 'failed');
+  b.classList.toggle('indeterminate', state === 'finishing' || state === 'queued' || (state === 'downloading' && pct < 0));
+  document.getElementById('state').textContent = STATE[state] || state;
+  document.getElementById('badge').textContent = state === 'failed' ? 'priority_high' : 'check';
+  if (pct >= 0) {
+    var p = Math.floor(pct * 100);
+    document.getElementById('pct').innerHTML = p + '<small>%</small>';
+    document.getElementById('fill').style.width = (pct * 100).toFixed(1) + '%';
+  } else if (state === 'finishing') {
+    document.getElementById('pct').innerHTML = '100<small>%</small>';
+  }
+  if (line && line.indexOf('Saved to ') === 0) {
+    var parts = line.substring(9).split('/').filter(Boolean);
+    if (parts.length > 2) line = 'Saved to ' + parts.slice(-3, -1).join('/');
+  }
+  document.getElementById('line').textContent = line || '';
+}
+</script>
+</body>
+</html>

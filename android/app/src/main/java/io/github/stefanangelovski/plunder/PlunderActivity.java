@@ -194,6 +194,13 @@ public class PlunderActivity extends SDLActivity {
         }
         if (trailerView != null) {
             int key = event.getKeyCode();
+            if (stageOpen) {   // the download screen: Y mutes, B / Back closes, the rest does nothing
+                if (key == KeyEvent.KEYCODE_BUTTON_Y && event.getAction() == KeyEvent.ACTION_UP && trailerWeb != null)
+                    trailerWeb.evaluateJavascript("toggleMute()", null);
+                if ((key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE)
+                        && event.getAction() == KeyEvent.ACTION_UP) endTrailer();
+                return true;
+            }
             if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == KeyEvent.ACTION_UP) {
                     if (trailerFull != null && trailerFullDone != null) trailerFullDone.onCustomViewHidden();
@@ -357,14 +364,100 @@ public class PlunderActivity extends SDLActivity {
             body = "<video id=\"v\" controls controlslist=\"nofullscreen\" autoplay playsinline></video>"
                  + "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>"
                  + "<script>var v=document.getElementById('v'),u=" + js + ";"
-                 + "if(window.Hls&&Hls.isSupported()){var h=new Hls();h.loadSource(u);h.attachMedia(v);"
-                 + "h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}else{v.src=u;}</script>";
+                 // Start at the best quality (Steam offers up to 1080p); drop only if the connection can't keep up.
+                 + "if(window.Hls&&Hls.isSupported()){var h=new Hls({abrEwmaDefaultEstimate:12e6,abrEwmaDefaultEstimateMax:12e6,"
+                 + "capLevelToPlayerSize:false});h.loadSource(u);h.attachMedia(v);"
+                 + "h.on(Hls.Events.MANIFEST_PARSED,function(){var top=h.levels.length-1;h.startLevel=top;h.nextLevel=top;v.play();});}"
+                 + "else{v.src=u;}</script>";
         } else {
             body = "<video src=\"" + android.text.TextUtils.htmlEncode(url) + "\" controls controlslist=\"nofullscreen\" autoplay playsinline></video>";
         }
         trailerWeb.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",
                 "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 + style + "</head><body>" + body + "</body></html>", "text/html", "utf-8", null);
+    }
+
+    /**
+     * The download screen: the game's trailer (or its art) full screen behind a frosted
+     * card with the download's progress (res/download-stage.html). config: JSON with
+     * title, logo, youtubeId, video, art, accent, accentInk, touch. Native code sends
+     * progress with updateDownloadStage and asks downloadStageOpen whether it's still up.
+     */
+    private static volatile boolean stageOpen = false;
+
+    public static boolean showDownloadStage(String config) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return false;
+        stageOpen = true;
+        activity.runOnUiThread(() -> activity.openStage(config));
+        return true;
+    }
+
+    public static void updateDownloadStage(String state, float progress, String line) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        final String js = "update(" + org.json.JSONObject.quote(state) + "," + progress + "," + org.json.JSONObject.quote(line) + ")";
+        activity.runOnUiThread(() -> {
+            if (stageOpen && activity.trailerWeb != null) activity.trailerWeb.evaluateJavascript(js, null);
+        });
+    }
+
+    public static boolean downloadStageOpen() { return stageOpen; }
+
+    private void openStage(String config) {
+        endTrailer();
+        stageOpen = true;
+        String page;
+        try (java.io.InputStream in = getAssets().open("res/download-stage.html")) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            page = out.toString("UTF-8").replace("__CONFIG__", config);
+        } catch (java.io.IOException e) {
+            stageOpen = false;
+            return;
+        }
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        trailerView = frame;
+        trailerWeb = new WebView(this);
+        trailerWeb.setBackgroundColor(Color.BLACK);
+        WebSettings settings = trailerWeb.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        trailerWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                if ("plunder:close".equals(request.getUrl().toString())) { endTrailer(); return true; }
+                return false;
+            }
+
+            // "local/<file>": the app's fonts, from res/.
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
+                String path = request.getUrl().getPath();
+                if (path == null || !path.startsWith("/Plunder/local/")) return null;
+                String name = path.substring("/Plunder/local/".length());
+                if (name.contains("/") || name.contains("..")) return null;
+                try {
+                    String mime = name.endsWith(".otf") ? "font/otf" : "font/ttf";
+                    android.webkit.WebResourceResponse r = new android.webkit.WebResourceResponse(mime, null, getAssets().open("res/" + name));
+                    java.util.Map<String, String> headers = new java.util.HashMap<>();
+                    headers.put("Access-Control-Allow-Origin", "*");
+                    r.setResponseHeaders(headers);
+                    return r;
+                } catch (java.io.IOException e) {
+                    return null;
+                }
+            }
+        });
+        trailerWeb.setWebChromeClient(new WebChromeClient());
+        frame.addView(trailerWeb, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addContentView(trailerView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        trailerWeb.requestFocus();
+        trailerWeb.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/", page, "text/html", "utf-8", null);
     }
 
     // Leaving the app (Home, another app, screen off): the trailer stops playing.
@@ -384,6 +477,7 @@ public class PlunderActivity extends SDLActivity {
     }
 
     private void endTrailer() {
+        stageOpen = false;
         if (trailerFull != null) {
             ViewGroup p = (ViewGroup) trailerFull.getParent();
             if (p != null) p.removeView(trailerFull);

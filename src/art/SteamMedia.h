@@ -20,8 +20,9 @@ std::string SteamSearchTerm(const std::string& siteTitle);
 // The app id of the storesearch result that is the same game (same Key), 0 if none.
 long long SteamPickApp(const std::string& searchJson, const std::string& term);
 
-// Media from an appdetails reply (filters=screenshots,movies): up to 4 screenshots
-// (600x338), the highlighted trailer's HLS stream. Nothing when it has neither.
+// Media from an appdetails reply: up to 4 screenshots (full size, 1920x1080, else the
+// 600x338 thumbnail), the highlighted trailer's HLS stream, and the page details
+// (hero art, logo, summary, genres, developer). Nothing without screenshots or a trailer.
 std::optional<Media> SteamParseDetails(const std::string& json, long long appId);
 
 class SteamMedia {

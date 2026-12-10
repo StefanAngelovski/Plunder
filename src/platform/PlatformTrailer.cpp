@@ -27,6 +27,49 @@ void PlayTrailer(const std::string& url, const std::string& youtubeId) {
     env->DeleteLocalRef(activity);
 }
 
+namespace {
+// Calls a static method of the activity: f(env, cls, method id), with local refs cleaned up.
+template <typename F>
+bool callStatic(const char* name, const char* sig, F f) {
+    JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
+    jobject activity = (jobject)SDL_AndroidGetActivity();
+    if (!env || !activity) return false;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID id = env->GetStaticMethodID(cls, name, sig);
+    bool ok = false;
+    if (id) ok = f(env, cls, id);
+    if (env->ExceptionCheck()) { env->ExceptionClear(); ok = false; }
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    return ok;
+}
+}  // namespace
+
+bool ShowDownloadStage(const std::string& configJson) {
+    return callStatic("showDownloadStage", "(Ljava/lang/String;)Z", [&](JNIEnv* env, jclass cls, jmethodID id) {
+        jstring c = env->NewStringUTF(configJson.c_str());
+        const bool ok = env->CallStaticBooleanMethod(cls, id, c);
+        env->DeleteLocalRef(c);
+        return ok;
+    });
+}
+
+void UpdateDownloadStage(const std::string& state, float progress, const std::string& line) {
+    callStatic("updateDownloadStage", "(Ljava/lang/String;FLjava/lang/String;)V", [&](JNIEnv* env, jclass cls, jmethodID id) {
+        jstring a = env->NewStringUTF(state.c_str()), b = env->NewStringUTF(line.c_str());
+        env->CallStaticVoidMethod(cls, id, a, (jfloat)progress, b);
+        env->DeleteLocalRef(a);
+        env->DeleteLocalRef(b);
+        return true;
+    });
+}
+
+bool DownloadStageOpen() {
+    return callStatic("downloadStageOpen", "()Z", [](JNIEnv* env, jclass cls, jmethodID id) {
+        return (bool)env->CallStaticBooleanMethod(cls, id);
+    });
+}
+
 }  // namespace Platform
 
 #else
@@ -34,6 +77,9 @@ void PlayTrailer(const std::string& url, const std::string& youtubeId) {
 namespace Platform {
 bool CanPlayTrailers() { return false; }
 void PlayTrailer(const std::string&, const std::string&) {}
+bool ShowDownloadStage(const std::string&) { return false; }
+void UpdateDownloadStage(const std::string&, float, const std::string&) {}
+bool DownloadStageOpen() { return false; }
 }  // namespace Platform
 
 #endif

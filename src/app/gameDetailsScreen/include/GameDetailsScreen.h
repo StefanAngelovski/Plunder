@@ -172,6 +172,12 @@ class GameDetailsScreen : public Screen {
         float galleryScroll_ = 0.0f;          // the gallery row's horizontal scroll
         std::vector<int> stripTiles_;         // the gallery's tiles as drawn: a shot index, or -1 for the trailer
         void focusRow(int row);
+        // The download screen (Android): the trailer behind the download's progress.
+        bool stageOpen_ = false;
+        Uint32 stageSentAt_ = 0;
+        bool canShowStage() const;
+        void openStage();
+        void updateStage();
         void activate(int id, MenuSystem& menuSystem);
         bool confirmRemove_ = false;     // "Remove <game>?" is open
         void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);
