@@ -7,6 +7,7 @@
 #include <algorithm>
 #include "../../utils/include/Theme.h"
 #include "../../platform/Platform.h"
+#include "../../net/FuckingFast.h"
 #include "../../scraper/Vimm/include/VimmAccount.h"
 #include "../../scraper/Vimm/include/VimmScraper.h"
 #include "../../downloads/Downloads.h"
@@ -302,7 +303,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             icon = Icon::Downloading;
         } else if (!available) { primaryLabel = "Unavailable"; icon = Icon::Close; }
         else if (checking) { primaryLabel = "Loading\xE2\x80\xA6"; icon = Icon::Schedule; }
-        else if (browserOpen_) { primaryLabel = "Checking\xE2\x80\xA6"; icon = Icon::Schedule; }
+        else if (browserOpen_ || hostCheckOpen_) { primaryLabel = "Checking\xE2\x80\xA6"; icon = Icon::Schedule; }
         else if (needsCheck) { primaryLabel = "Pass check & download"; icon = Icon::Public; }
         else if (qs == State::Queued) { primaryLabel = "Queued"; icon = Icon::Schedule; }
         else if (qs == State::Paused) { primaryLabel = "Resume"; icon = Icon::Play; }
@@ -750,7 +751,7 @@ std::optional<Downloads::State> GameDetailsScreen::queuedState() const {
 
 bool GameDetailsScreen::checkRunning() const {
     std::lock_guard<std::mutex> lock(refetch_->mutex);
-    return refetch_->busy || browserOpen_;
+    return refetch_->busy || browserOpen_ || hostCheckOpen_;
 }
 
 // The Download button: what it does depends on where the game is in the queue.
@@ -771,6 +772,7 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
                 downloadPopupMessage = queued->status;
                 return;
             case State::NeedsCheck:
+                if (!details.hostCheckUrl.empty()) { passHostCheck(); return; }   // FitGirl: FuckingFast's check
                 if (details.verifyUrl.empty()) details.verifyUrl = gameUrl_;   // Vimm's check is on the game page
                 downloadNeedsCheck();
                 return;
@@ -783,6 +785,7 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
         downloadPopupMessage = details.downloadNote.empty() ? "No download link available." : details.downloadNote;
         return;
     }
+    if (!details.hostCheckUrl.empty() && !FuckingFast::HasSession()) { passHostCheck(); return; }
     startDownloadNow();
 }
 
@@ -821,6 +824,18 @@ void GameDetailsScreen::downloadNeedsCheck() {
     openCheck();
 }
 
+// FitGirl: the files sit on FuckingFast behind a check the user passes in the web view.
+void GameDetailsScreen::passHostCheck() {
+    if (hostCheckOpen_) return;
+    if (!Platform::CanVerifyInBrowser()) {
+        showDownloadPopup = true;
+        downloadPopupMessage = "This download needs a check that only works in the Android app.";
+        return;
+    }
+    hostCheckOpen_ = true;
+    Platform::PassHostCheck(details.hostCheckUrl);
+}
+
 void GameDetailsScreen::openCheck() {
     if (Platform::CanVerifyInBrowser()) {
         browserOpen_ = true;
@@ -851,6 +866,20 @@ void GameDetailsScreen::startRefetch() {
 }
 
 void GameDetailsScreen::pollCheck() {
+    if (hostCheckOpen_) {
+        std::string cookies, userAgent;
+        bool passed = false;
+        if (Platform::TakeHostCheckResult(cookies, userAgent, passed)) {
+            hostCheckOpen_ = false;
+            if (passed) {
+                FuckingFast::SetSession(cookies, userAgent);
+                startDownloadNow();
+            } else {
+                showDownloadPopup = true;
+                downloadPopupMessage = "The check wasn't finished, so nothing was downloaded.";
+            }
+        }
+    }
     std::string session;
     if (browserOpen_ && Platform::TakeVerifyResult(session)) {
         browserOpen_ = false;

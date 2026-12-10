@@ -206,7 +206,9 @@ class GameDetailsScreen : public Screen {
         std::shared_ptr<Refetch> refetch_ = std::make_shared<Refetch>();
         int triedSession_ = 0;          // VimmAccount::Generation() the details were last fetched with
         bool browserOpen_ = false;      // waiting for the check in the browser (Android)
+        bool hostCheckOpen_ = false;    // waiting for FuckingFast's check in the web view (FitGirl)
         void startDownloadNow();        // details.downloadUrl -> the download queue
+        void passHostCheck();           // FitGirl: open FuckingFast's check in the web view
         void downloadNeedsCheck();      // Download pressed while the site wants the check
         void openCheck();               // the browser (Android) or how to do it (elsewhere)
         void startRefetch();
