@@ -26,6 +26,11 @@ g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPack
     src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread
 "$out/art_tests"
 
+g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/SourcesTests.cpp src/sources/*.cpp src/catalog/Catalog.cpp src/art/ArtMatch.cpp tools/catalog/stubs.cpp \
+    src/utils/HttpUtils.cpp src/net/Http.cpp src/scraper/engine/Blacklist.cpp src/scraper/Vimm/VimmAccount.cpp \
+    -o "$out/sources_tests" -lcurl -ljson-c -lz -lpthread
+"$out/sources_tests"
+
 # artpack: builds a pack index from libretro names; reports match rates.
 tools/art/build.sh "$out/artpack" >/dev/null
 rm -rf "$out/artpack_out" && "$out/artpack" index tests/fixtures/art/names.txt "$out/artpack_out" >/dev/null

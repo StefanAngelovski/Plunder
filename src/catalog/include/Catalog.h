@@ -75,6 +75,15 @@ namespace Catalog {
     size_t TotalGames();                         // listings across all sites
     std::vector<GlobalResult> GlobalSearch(const GlobalQuery& query);
 
+    // Every listing of the same game (same console, same retail title; see
+    // Sources::MergeKey): the given one first, then the other sites' in catalog
+    // order. Just the given one if the catalog doesn't know its page or the title
+    // never merges (betas, hacks, ...).
+    std::vector<Source> SourcesFor(const std::string& site, const std::string& gameUrl, const std::string& title);
+
+    // Tests: load a catalog file directly (no download, no background thread).
+    bool LoadForTest(const std::string& path);
+
     // Lower-case, accents folded, punctuation removed, single spaces;
     // a trailing "rom"/"roms" word is dropped. Used for matching.
     std::string NormalizeForSearch(const std::string& s);

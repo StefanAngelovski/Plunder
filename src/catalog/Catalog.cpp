@@ -4,6 +4,7 @@
 #include "../utils/include/HttpUtils.h"
 #include "../scraper/engine/Blacklist.h"
 #include "../app/consolePolicies/ConsoleFolderMap.h"
+#include "../sources/Sources.h"
 
 #include <json-c/json.h>
 #include <zlib.h>
@@ -48,6 +49,8 @@ struct Data {
     std::vector<Entry> entries;
     std::vector<ConsoleGroup> groups;
     std::unordered_map<std::string, std::string> groupNames;
+    std::unordered_map<std::string, std::vector<size_t>> byMergeKey;   // Sources::MergeKey -> entries
+    std::unordered_map<std::string, size_t> byPage;                    // site + '\t' + game page -> entry
 };
 
 std::mutex g_mutex;
@@ -137,6 +140,16 @@ int scoreFor(const std::string& norm, const std::string& squashed, const std::st
     return s - (int)norm.size();                                          // shorter titles first
 }
 
+void buildMergeIndex(Data& data) {
+    for (size_t i = 0; i < data.entries.size(); ++i) {
+        const Entry& e = data.entries[i];
+        if (e.sources.empty()) continue;
+        for (const auto& s : e.sources) data.byPage.emplace(s.site + "\t" + s.url, i);
+        const std::string k = Sources::MergeKey(e.consoleKey, e.sources.front().title);
+        if (!k.empty()) data.byMergeKey[k].push_back(i);
+    }
+}
+
 void buildGlobal(Data& data) {
     std::map<std::string, std::vector<std::string>> names;  // consoleKey -> display name candidates
     std::map<std::string, size_t> counts;
@@ -215,6 +228,7 @@ std::shared_ptr<Data> loadFile(const std::string& path) {
     gzclose(gz);
     if (!ok || !header || (err != Z_OK && err != Z_STREAM_END) || data->games == 0) return nullptr;
     buildGlobal(*data);
+    buildMergeIndex(*data);
     return data;
 }
 
@@ -487,6 +501,33 @@ std::string ConsoleLabelForGameUrl(const std::string& site, const std::string& g
         if (gameUrl.compare(0, prefix.size(), prefix) == 0) return c.label;
     }
     return "";
+}
+
+std::vector<Source> SourcesFor(const std::string& site, const std::string& gameUrl, const std::string& title) {
+    std::vector<Source> out;
+    out.push_back({title, site, "", gameUrl, ""});
+    auto data = current();
+    if (!data) return out;
+    auto page = data->byPage.find(site + "\t" + gameUrl);
+    if (page == data->byPage.end()) return out;
+    const Entry& mine = data->entries[page->second];
+    for (const auto& s : mine.sources)
+        if (s.site == site && s.url == gameUrl) { out.front().consoleLabel = s.consoleLabel; out.front().image = s.image; }
+    const std::string k = Sources::MergeKey(mine.consoleKey, title);
+    if (k.empty()) return out;
+    auto it = data->byMergeKey.find(k);
+    if (it == data->byMergeKey.end()) return out;
+    for (size_t i : it->second)
+        for (const auto& s : data->entries[i].sources)
+            if (!(s.site == site && s.url == gameUrl)) out.push_back(s);
+    return out;
+}
+
+bool LoadForTest(const std::string& path) {
+    auto data = loadFile(path);
+    if (!data) return false;
+    install(data, "test");
+    return true;
 }
 
 std::string ImageForGameUrl(const std::string& site, const std::string& gameUrl) {
