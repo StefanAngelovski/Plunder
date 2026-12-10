@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -44,6 +46,22 @@ void RemoveTree(const std::string& path) {
 bool MoveFile(const std::string& from, const std::string& to) {
     if (rename(from.c_str(), to.c_str()) == 0) return true;
     if (errno != EXDEV) return false;
+    struct stat st{};
+    if (stat(from.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {   // a folder across filesystems: file by file
+        if (mkdir(to.c_str(), 0755) != 0) return false;
+        bool ok = true;
+        if (DIR* d = opendir(from.c_str())) {
+            while (dirent* de = readdir(d)) {
+                std::string name = de->d_name;
+                if (name == "." || name == "..") continue;
+                if (!MoveFile(from + "/" + name, to + "/" + name)) ok = false;
+            }
+            closedir(d);
+        }
+        if (!ok) { RemoveTree(to); return false; }
+        rmdir(from.c_str());
+        return true;
+    }
     std::ifstream in(from, std::ios::binary);
     std::ofstream out(to, std::ios::binary | std::ios::trunc);
     if (!in || !out) return false;
@@ -57,6 +75,89 @@ bool MoveFile(const std::string& from, const std::string& to) {
 bool IsArchiveName(const std::string& fileName) {
     std::string n = lower(fileName);
     return endsWith(n, ".zip") || endsWith(n, ".rar") || endsWith(n, ".7z");
+}
+
+std::vector<std::vector<std::string>> ArchiveSets(const std::vector<std::string>& files) {
+    std::map<std::string, std::vector<std::pair<long, std::string>>> volumes;   // prefix -> (N, file)
+    std::vector<std::string> singles;
+    for (const std::string& f : files) {
+        std::string name = f.substr(f.find_last_of('/') + 1), l = lower(name);
+        if (!IsArchiveName(name)) continue;
+        size_t dot = l.rfind(".part");
+        bool volume = false;
+        if (endsWith(l, ".rar") && dot != std::string::npos) {
+            std::string digits = l.substr(dot + 5, l.size() - 4 - (dot + 5));
+            if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string::npos && digits.size() < 9) {
+                volumes[f.substr(0, f.size() - name.size()) + name.substr(0, dot)].push_back({std::stol(digits), f});
+                volume = true;
+            }
+        }
+        if (!volume) singles.push_back(f);
+    }
+    std::vector<std::vector<std::string>> sets;
+    for (auto& v : volumes) {
+        std::sort(v.second.begin(), v.second.end());
+        std::vector<std::string> set;
+        for (auto& p : v.second) set.push_back(p.second);
+        sets.push_back(set);
+    }
+    std::sort(singles.begin(), singles.end());
+    for (auto& s : singles) sets.push_back({s});
+    return sets;
+}
+
+std::string FolderNameFor(const std::string& title) {
+    std::string out;
+    for (char c : title) {
+        if (c == ':') out += " -";
+        else if (!std::strchr("/\\?*\"<>|", c)) out += c;
+    }
+    size_t b = out.find_first_not_of(" \t."), e = out.find_last_not_of(" \t.");
+    out = b == std::string::npos ? "" : out.substr(b, e - b + 1);
+    return out.empty() ? "Game" : out;
+}
+
+InstallResult InstallSet(const std::vector<std::string>& files, const std::string& romDir,
+                         const std::string& folderName, const std::string& tempDir) {
+    InstallResult out;
+    const std::string work = tempDir + "/" + folderName, target = romDir + "/" + folderName;
+    RemoveTree(tempDir);   // leftovers from an interrupted run
+    mkdir(tempDir.c_str(), 0755);
+    mkdir(work.c_str(), 0755);
+    auto fail = [&](const std::string& text) {
+        RemoveTree(tempDir);
+        out.ok = false;
+        out.text = text;
+        return out;
+    };
+    auto baseName = [](const std::string& f) { return f.substr(f.find_last_of('/') + 1); };
+    {
+        static std::mutex extracting;   // as in Install()
+        std::lock_guard<std::mutex> lock(extracting);
+        for (const auto& set : ArchiveSets(files)) {
+            std::string error;
+            if (!Archive::ExtractVolumes(set, work, &error))
+                return fail("Couldn't unpack " + baseName(set.front()) + ": " + error);
+        }
+    }
+    for (const std::string& f : files) {
+        if (IsArchiveName(baseName(f))) continue;
+        // Copy, not move: the originals must survive until everything has worked.
+        std::ifstream in(f, std::ios::binary);
+        std::ofstream o(work + "/" + baseName(f), std::ios::binary | std::ios::trunc);
+        o << in.rdbuf();
+        o.close();
+        if (!in || !o) return fail("Couldn't copy " + baseName(f));
+    }
+    mkdir(romDir.c_str(), 0755);
+    RemoveTree(target);
+    if (!MoveFile(work, target)) return fail("Couldn't move the files to " + target);
+    for (const std::string& f : files) std::remove(f.c_str());
+    RemoveTree(tempDir);
+    out.ok = true;
+    out.text = "Unpacked to " + target;
+    out.files.push_back(target);
+    return out;
 }
 
 InstallResult Install(const std::string& file, const std::string& romDir, const std::string& consoleId,

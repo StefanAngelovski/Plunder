@@ -1,6 +1,7 @@
 #include "include/Archive.h"
 
 #include <cstdio>
+#include <vector>
 #include <sys/stat.h>
 
 #include <archive.h>
@@ -24,7 +25,9 @@ bool safeRelative(const std::string& path) {
 
 }  // namespace
 
-bool Extract(const std::string& archivePath, const std::string& destDir, std::string* error) {
+namespace {
+// `volumes` are opened as one archive in the given order (one entry = a plain archive).
+bool extractFiles(const std::vector<std::string>& volumes, const std::string& destDir, std::string* error) {
     mkdir(destDir.c_str(), 0755);
     archive* in = archive_read_new();
     archive_read_support_filter_all(in);
@@ -41,7 +44,10 @@ bool Extract(const std::string& archivePath, const std::string& destDir, std::st
         return false;
     };
 
-    if (archive_read_open_filename(in, archivePath.c_str(), 1 << 16) != ARCHIVE_OK) return fail(in);
+    std::vector<const char*> names;
+    for (auto& v : volumes) names.push_back(v.c_str());
+    names.push_back(nullptr);
+    if (archive_read_open_filenames(in, names.data(), 1 << 16) != ARCHIVE_OK) return fail(in);
     int files = 0;
     for (;;) {
         archive_entry* entry = nullptr;
@@ -77,6 +83,19 @@ bool Extract(const std::string& archivePath, const std::string& destDir, std::st
         return false;
     }
     return true;
+}
+}  // namespace
+
+bool Extract(const std::string& archivePath, const std::string& destDir, std::string* error) {
+    return extractFiles({archivePath}, destDir, error);
+}
+
+bool ExtractVolumes(const std::vector<std::string>& volumes, const std::string& destDir, std::string* error) {
+    if (volumes.empty()) {
+        if (error) *error = "no archive files";
+        return false;
+    }
+    return extractFiles(volumes, destDir, error);
 }
 
 }  // namespace Archive

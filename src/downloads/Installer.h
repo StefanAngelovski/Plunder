@@ -22,6 +22,24 @@ InstallResult Install(const std::string& file, const std::string& romDir, const 
 // .zip, .7z or .rar (any case).
 bool IsArchiveName(const std::string& fileName);
 
+// Groups the archives among `files`: X.partN.rar volumes (N with or without
+// leading zeros) become one set per X, sorted by N; every other archive is a
+// set of its own. Multi-volume sets come first (by name), then single archives
+// (by name), so a later "changed files" archive overwrites the main set's files.
+// Files that aren't archives are in no set.
+std::vector<std::vector<std::string>> ArchiveSets(const std::vector<std::string>& files);
+
+// A title as a folder name: ':' becomes " -", / \ ? * " < > | are dropped, trimmed;
+// "Game" if nothing is left.
+std::string FolderNameFor(const std::string& title);
+
+// Unpacks every archive set among `files` into tempDir/<folderName> (other files
+// are moved in as they are), then moves that to romDir/<folderName>, replacing
+// a folder of that name, and deletes `files`. On failure: ok=false with the
+// reason, `files` untouched, nothing in romDir, tempDir removed.
+InstallResult InstallSet(const std::vector<std::string>& files, const std::string& romDir,
+                         const std::string& folderName, const std::string& tempDir);
+
 // Deletes a folder and everything in it.
 void RemoveTree(const std::string& path);
 

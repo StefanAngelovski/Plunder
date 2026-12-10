@@ -201,6 +201,76 @@ void testInstall() {
     check(!Downloads::IsArchiveName("a.gba") && !Downloads::IsArchiveName("a.iso") && !Downloads::IsArchiveName("7z"), "not archive names");
 }
 
+std::string sha256Of(const std::string& path) {
+    FILE* p = popen(("sha256sum '" + path + "'").c_str(), "r");
+    char buf[65] = {0};
+    if (p) { if (std::fread(buf, 1, 64, p) != 64) buf[0] = 0; pclose(p); }
+    return buf;
+}
+
+void testInstallSet() {
+    using Sets = std::vector<std::vector<std::string>>;
+    check(Downloads::ArchiveSets({"a/G.part2.rar", "a/G.part10.rar", "a/G.part1.rar", "a/Changed.rar", "a/x.bin"}) ==
+              Sets{{"a/G.part1.rar", "a/G.part2.rar", "a/G.part10.rar"}, {"a/Changed.rar"}},
+          "sets: grouped and ordered");
+    check(Downloads::ArchiveSets({"a/Z.zip", "a/G.part01.rar", "a/G.part02.rar"}) ==
+              Sets{{"a/G.part01.rar", "a/G.part02.rar"}, {"a/Z.zip"}},
+          "sets: leading zeros, multi-volume first");
+    checkEq(Downloads::FolderNameFor("Theos: Cities Of Myth"), "Theos - Cities Of Myth", "folder name colon");
+    checkEq(Downloads::FolderNameFor("A/B?"), "AB", "folder name illegal chars");
+    checkEq(Downloads::FolderNameFor("??"), "Game", "folder name never empty");
+
+    const std::string fix = "tests/fixtures/downloads/rar4-volumes/";
+    const std::vector<std::string> names = {"Game_--_fitgirl-repacks.site_--_.part1.rar", "Game_--_fitgirl-repacks.site_--_.part2.rar",
+                                            "Game_--_fitgirl-repacks.site_--_.part3.rar", "Changed_Setup_Files_Only.rar"};
+    auto setup = [&](const std::string& dir, std::vector<std::string>& files) {
+        mkdir((dir + "/rom").c_str(), 0755);
+        files.clear();
+        // given in a shuffled order on purpose
+        for (int i : {3, 1, 0, 2}) {
+            copyFile(fix + names[i], dir + "/" + names[i]);
+            files.push_back(dir + "/" + names[i]);
+        }
+        writeFile(dir + "/notes.txt", "hello");
+        files.push_back(dir + "/notes.txt");
+    };
+    {
+        std::string dir = tempDir("set-ok");
+        std::vector<std::string> files;
+        setup(dir, files);
+        auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp");
+        check(r.ok, "set: ok", r.text);
+        checkEq(r.text, "Unpacked to " + dir + "/rom/Game", "set: text");
+        check(r.files == std::vector<std::string>{dir + "/rom/Game"}, "set: files");
+        checkEq(sha256Of(dir + "/rom/Game/fg-01.bin"), "233475251f06081f915995e6f84cb65f271d4d396d1753d4bd018f6590a86f20", "set: fg-01.bin");
+        checkEq(sha256Of(dir + "/rom/Game/setup.exe"), "9bbe89a8a9bca8b2653c1f9f8a5372c85dd2c7a253bda39e6eb438fb374bb352", "set: changed setup.exe wins");
+        check(exists(dir + "/rom/Game/notes.txt"), "set: non-archive moved in");
+        for (auto& f : files) check(!exists(f), "set: source gone", f);
+        check(!exists(dir + "/tmp"), "set: temp removed");
+    }
+    {
+        std::string dir = tempDir("set-replace");
+        std::vector<std::string> files;
+        setup(dir, files);
+        mkdir((dir + "/rom/Game").c_str(), 0755);
+        writeFile(dir + "/rom/Game/old.txt", "old");
+        auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp");
+        check(r.ok && !exists(dir + "/rom/Game/old.txt") && exists(dir + "/rom/Game/setup.exe"), "set: replaces existing folder", r.text);
+    }
+    {
+        std::string dir = tempDir("set-bad");
+        std::vector<std::string> files;
+        setup(dir, files);
+        writeFile(dir + "/" + names[2], "0123456789");
+        auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp");
+        check(!r.ok, "set bad: fails");
+        check(r.text.find("Couldn't unpack") == 0, "set bad: says why", r.text);
+        for (auto& f : files) check(exists(f), "set bad: source kept", f);
+        check(!exists(dir + "/rom/Game"), "set bad: nothing in the ROM folder");
+        check(!exists(dir + "/tmp"), "set bad: temp removed");
+    }
+}
+
 // ---- the queue, with a fake network ----
 using Downloads::State;
 
@@ -1015,6 +1085,7 @@ int main() {
     testSiteOutcome();
     testResume();
     testInstall();
+    testInstallSet();
     testQueue();
     testQueueFixes();
     testUninstall();
