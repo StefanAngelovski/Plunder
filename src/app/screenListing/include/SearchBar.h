@@ -1,0 +1,37 @@
+#pragma once
+// A search field drawn under a screen's header that filters the list below it
+// as you type ("Search consoles"). Y (or tapping the field) starts typing; the
+// keyboard docks at the bottom (the system keyboard on Android); B or Done
+// puts it away and the filter stays.
+#include <string>
+#include <SDL2/SDL.h>
+#include "OnscreenKeyboard.h"
+
+class SearchBar {
+public:
+    explicit SearchBar(std::string placeholder) : placeholder_(std::move(placeholder)) {}
+
+    static constexpr int kHeight = 56;   // bar + gap: shift the list down by this
+    int keyboardTop() const { return 452; }
+
+    bool typing() const { return typing_; }
+    const std::string& text() const { return text_; }
+    bool hasText() const { return text_.find_first_not_of(' ') != std::string::npos; }
+
+    // Takes the event if it's ours: Y starts typing; while typing, everything.
+    // changed() then says whether the text changed (re-filter).
+    bool handleInput(const SDL_Event& e);
+    bool changed() { bool c = changed_; changed_ = false; return c; }
+    void startTyping();
+    void finishTyping();     // a list item was tapped while typing
+
+    void renderBar(SDL_Renderer* r, int y, const std::string& rightNote = "");
+    void renderKeyboard(SDL_Renderer* r);   // call last (on top); only draws while typing
+
+private:
+    std::string placeholder_;
+    std::string text_;
+    bool typing_ = false;
+    bool changed_ = false;
+    OnscreenKeyboard keyboard_;
+};

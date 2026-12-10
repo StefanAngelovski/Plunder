@@ -35,6 +35,8 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Best source, picked for you.** Open a game and Plunder looks for the same game on the other sites. It picks the best one: your region first, then sites that work, then the site that downloads fastest for you. It learns those speeds from your own downloads. A line under Download says where it comes from ("From Hexrom · fastest for you"). Tap it, or press Down then A, to see every source and choose another.
 - **Screenshots and trailers.** Game pages show the title screen and a gameplay screenshot. Tap one, or press X, to see it big. On Android a **Trailer** tile (or Y) plays the game's trailer inside Plunder. PC, Switch, PS3, PS4, Wii U and Xbox 360 games get screenshots and the trailer from the Steam store when the game is sold there. Trailers fill the screen; Back, B or the Close button ends them.
 - **All Sites.** A new card in ROM Sites lists every game from every site, each game once, A to Z: all games together, or one console at a time.
+- **Search consoles.** Console lists (ROM sites, All Sites, Settings > ROM Folders, Settings > Artwork) have a search field on top: Y or tap it and type a name, short forms like "snes", "n64" or "gba" work too. In ROM Folders, "Use usual folder" moved from Y to X.
+- **Search in All Sites game lists.** Search the games of the console you opened (or every game), across all sites.
 - **Console icons.** Every console in a site's list has its icon.
 - **Flick to scroll.** A fast drag keeps lists sliding after your finger lifts.
 - **Screenshots fill the screen**, with arrows at the sides; swipe to see the next one. The Sources list scrolls with your finger.

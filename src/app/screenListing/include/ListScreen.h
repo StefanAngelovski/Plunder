@@ -27,6 +27,7 @@
 #include "../../../utils/include/HttpUtils.h"   
 #include "../../../scraper/SiteScraper.h"
 #include "FilterForm.h"
+#include "SearchBar.h"
 #include "../../../utils/include/StringUtils.h"
 #include "../../../utils/include/UiUtils.h"
 #include "../../menuApp/include/MenuSystem.h"
@@ -126,6 +127,17 @@ private:
     std::map<std::string, SDL_Texture*> iconTextures;    // console label / "#key" -> its icon (nullptr: none)
     SDL_Texture* consoleIcon(SDL_Renderer* renderer, const ListItem& item);
     SDL_Texture* logoFor(SDL_Renderer* renderer, const std::string& site);
+    // Search field above the list. Console lists: filters allConsoles_ into items.
+    // All Sites game lists (searchGames_): searches the catalog for the console's
+    // games; the browsed list (browseItems_) comes back when the field is cleared.
+    std::unique_ptr<SearchBar> searchBar_;
+    std::vector<ListItem> allConsoles_;
+    bool searchGames_ = false;
+    std::string searchConsoleKey_;
+    bool showingSearch_ = false;            // items are search results; browse list saved below
+    std::vector<ListItem> browseItems_;
+    PaginationInfo browsePagination_;
+    void applySearch();
 
     // --- On-screen keyboard integration ---
     bool showOnscreenKeyboard = false;
@@ -157,7 +169,10 @@ public:
     // Tall grid mode for games listing
     bool tallGridMode = false;
     void setTallGridMode(bool tall) { tallGridMode = tall; }
-    void setConsoleIcons(bool on) { consoleIcons_ = on; }
+    // Console list: an icon on each row and a "Search consoles" field on top.
+    void setConsoleIcons(bool on);
+    // All Sites game list: a "Search games" field over the catalog ("" = every console).
+    void enableGameSearch(const std::string& consoleKey);
     // Game lists of one console: installed cover packs for it replace site covers.
     void setArtConsole(const std::string& folderKey);
 

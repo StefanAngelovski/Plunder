@@ -6,6 +6,7 @@
 #include "catalog/include/Catalog.h"
 #include "sources/Sources.h"
 #include "downloads/SiteStats.h"
+#include "utils/include/NameMatch.h"
 
 #include <map>
 #include <unistd.h>
@@ -287,7 +288,26 @@ void testBrowse() {
     check(Catalog::Browse("NOPE") && Catalog::BrowseCount(*Catalog::Browse("NOPE")) == 0, "unknown console: empty");
 }
 
+void testNameMatch() {
+    std::printf("sources: searching console names\n");
+    using NameMatch::Matches;
+    const std::vector<std::string> gba{"Game Boy Advance", "GBA"}, snes{"Super Nintendo Entertainment System", "SNES"},
+        sfc{"Super Famicom", "SFC"}, n64{"Nintendo 64", "N64"}, psx{"PlayStation", "PSX"}, gb{"Game Boy", "GB"};
+    check(Matches("", gba), "empty query: everything");
+    check(Matches("   ", gba), "spaces only: everything");
+    check(Matches("game boy", gba) && Matches("gameboy", gba) && Matches("GAME-BOY adv", gba), "words, spacing, case");
+    check(Matches("boy game", gba), "words in any order");
+    check(Matches("gba", gba) && Matches("gb", gb) && Matches("psx", psx), "folder keys");
+    check(Matches("snes", {"Super Nintendo Entertainment System"}), "initials");
+    check(Matches("n64", {"Nintendo 64"}) && Matches("n6", {"Nintendo 64"}), "initials keep numbers whole");
+    check(!Matches("snes", sfc), "no match");
+    check(!Matches("game boy color", gba), "every word must match");
+    check(Matches("station", psx), "inside a word");
+    check(!Matches("xbox", n64), "unrelated");
+}
+
 int main() {
+    testNameMatch();
     testBrowse();
     testSwitchAllowed();
     testSearchMerge();

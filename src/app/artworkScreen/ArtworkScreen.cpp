@@ -1,4 +1,5 @@
 #include "include/ArtworkScreen.h"
+#include "../../utils/include/NameMatch.h"
 
 #include <algorithm>
 #include <map>
@@ -123,6 +124,14 @@ std::vector<ArtworkScreen::Row> ArtworkScreen::rows() const {
     return out;
 }
 
+std::vector<ArtworkScreen::Row> ArtworkScreen::shownRows(const std::vector<Row>& all) const {
+    if (!search_.hasText()) return all;
+    std::vector<Row> out;
+    for (const auto& row : all)
+        if (NameMatch::Matches(search_.text(), {row.pack.name, row.pack.key})) out.push_back(row);
+    return out;
+}
+
 std::vector<const ArtworkScreen::Row*> ArtworkScreen::myConsolesToGet(const std::vector<Row>& list) {
     std::vector<Art::PackInfo> manifestPacks;
     {
@@ -205,9 +214,10 @@ void ArtworkScreen::handleTap(int id, MenuSystem& menuSystem) {
         else if (id == kTapConfirmKeep) confirmRemove_.clear();
         return;
     }
+    search_.finishTyping();
     if (id == kTapAll) { act(Row{}, Action::DownloadAll, menuSystem); return; }
     if (id == kTapEverything) { act(Row{}, Action::DownloadEverything, menuSystem); return; }
-    auto list = rows();
+    auto list = shownRows(rows());
     int row = id / 10, action = id % 10;
     if (row < 0 || row >= (int)list.size() || action >= (int)list[row].actions.size()) return;
     focus_ = row;
@@ -215,14 +225,19 @@ void ArtworkScreen::handleTap(int id, MenuSystem& menuSystem) {
 }
 
 void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
+    if (confirmRemove_.empty() && search_.handleInput(e)) {
+        if (search_.changed()) { focus_ = 0; focusAction_ = 0; scrollPx_ = 0.0f; moved_ = true; }
+        return;
+    }
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
     if (!confirmRemove_.empty()) {
         if (e.cbutton.button == BUTTON_A) { Art::Packs().Remove(confirmRemove_); confirmRemove_.clear(); }
         else if (e.cbutton.button == BUTTON_B) confirmRemove_.clear();
         return;
     }
-    auto list = rows();
-    const auto top = topActions(list);
+    const auto all = rows();
+    const auto top = topActions(all);
+    const auto list = shownRows(all);
     const int first = top.empty() ? 0 : -1;
     focus_ = std::max(first, std::min(focus_, (int)list.size() - 1));
     moved_ = true;
@@ -257,14 +272,15 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         done = loaded_->done;
         if (done) m = loaded_->manifest;
     }
-    auto list = rows();
-    const auto top = topActions(list);
+    const auto all = rows();
+    const auto top = search_.typing() ? std::vector<Action>{} : topActions(all);   // the keyboard needs the room
+    const auto list = shownRows(all);
     const bool hasAll = !top.empty();
     const int first = hasAll ? -1 : 0;
     if (hasAll && !moved_) focus_ = -1;   // the list arrives after the screen opens
     focus_ = std::max(first, std::min(focus_, std::max(first, (int)list.size() - 1)));
 
-    int y = HEADER_H + 6;
+    int y = HEADER_H + 2 + SearchBar::kHeight;
     TTF_Font* small = GetFont(15);
     // Status line: loading / error / newer app needed.
     std::string note;
@@ -282,7 +298,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         const int bw = (SCREEN_W - 2 * MARGIN_X - gap * (n - 1)) / n;
         for (int i = 0; i < n; ++i) {
             const bool mineBtn = top[i] == Action::DownloadAll;
-            const auto packs = mineBtn ? myConsolesToGet(list) : everythingToGet(list);
+            const auto packs = mineBtn ? myConsolesToGet(all) : everythingToGet(all);
             long long bytes = 0;
             for (const Row* row : packs) bytes += row->pack.bytes;
             const std::string count = std::to_string(packs.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes);
@@ -298,11 +314,13 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         y += kAllH + 12;
     }
     if (list.empty() && done) {
-        RenderTextCentered(r, GetFont(18, true), m.ok ? "No cover packs yet" : "No cover packs installed",
-                           SCREEN_W / 2, SCREEN_H / 2, Color(t.textSecondary));
+        const char* empty = search_.hasText() && !all.empty() ? "No consoles match"
+                          : m.ok ? "No cover packs yet" : "No cover packs installed";
+        RenderTextCentered(r, GetFont(18, true), empty, SCREEN_W / 2, search_.typing() ? y + 60 : SCREEN_H / 2, Color(t.textSecondary));
     }
 
-    const int listTop = y, listBottom = SCREEN_H - FOOTER_H - 8, viewH = listBottom - listTop;
+    const int listTop = y, listBottom = search_.typing() ? search_.keyboardTop() - 30 : SCREEN_H - FOOTER_H - 8;
+    const int viewH = listBottom - listTop;
     const int step = kRowH + kRowGap;
     const int contentH = list.empty() ? 0 : (int)list.size() * step - kRowGap;
     maxScrollPx_ = std::max(0, contentH - viewH);
@@ -385,6 +403,12 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         Touch::AddScrollbar(SDL_Rect{SCREEN_W - MARGIN_X - 9, listTop, 8, viewH});
     }
 
+    search_.renderBar(r, HEADER_H + 2, search_.hasText() ? std::to_string(list.size()) + " of " + std::to_string(all.size()) : "");
+    if (search_.typing()) {
+        search_.renderKeyboard(r);
+        return;
+    }
+
     if (!confirmRemove_.empty()) {
         DrawScrim(r);
         Touch::Block();
@@ -408,6 +432,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (focus_ == -1) hints.push_back({"A", "Download"});
     else if (focus_ >= 0 && focus_ < (int)list.size() && focusAction_ < (int)list[focus_].actions.size())
         hints.push_back({"A", label(list[focus_].actions[focusAction_])});
+    hints.push_back({"Y", "Search"});
     hints.push_back({"B", "Back"});
     DrawHints(r, hints);
 }

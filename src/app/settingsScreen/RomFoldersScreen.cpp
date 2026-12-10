@@ -7,14 +7,14 @@
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
 #include "../../utils/include/Touch.h"
+#include "../../utils/include/NameMatch.h"
 
 using namespace UiUtils;
 
 namespace {
 constexpr int kRowH = 54, kRowGap = 6;
-constexpr int kListTop = HEADER_H + 8;
+constexpr int kListTop = HEADER_H + 8 + SearchBar::kHeight + 6;   // under the search field
 constexpr int kListBottom = SCREEN_H - FOOTER_H - 34;   // room for the message line
-constexpr int kVisibleRows = (kListBottom - kListTop) / (kRowH + kRowGap);
 
 // Keeps the end of a long path visible: "…/Games/ROMs/GBA".
 std::string EllipsizeFront(TTF_Font* font, const std::string& text, int maxWidth) {
@@ -29,7 +29,28 @@ std::string EllipsizeFront(TTF_Font* font, const std::string& text, int maxWidth
 }
 }  // namespace
 
-RomFoldersScreen::RomFoldersScreen() { reload(); }
+RomFoldersScreen::RomFoldersScreen() { reload(); refilter(); }
+
+void RomFoldersScreen::refilter() {
+    shown_.clear();
+    const auto& consoles = AllConsoles();
+    for (int i = 0; i < (int)consoles.size(); ++i)
+        if (NameMatch::Matches(search_.text(), {consoles[i].name, consoles[i].id})) shown_.push_back(i);
+    focus_ = 0;
+    scroll_ = 0;
+}
+
+int RomFoldersScreen::visibleRows() const {
+    const int bottom = search_.typing() ? search_.keyboardTop() - 30 : kListBottom;
+    return std::max(1, (bottom - kListTop + kRowGap) / (kRowH + kRowGap));
+}
+
+void RomFoldersScreen::keepFocusVisible() {
+    const int rows = visibleRows();
+    if (focus_ < scroll_) scroll_ = focus_;
+    if (focus_ >= scroll_ + rows) scroll_ = focus_ - rows + 1;
+    scroll_ = std::max(0, std::min(scroll_, (int)shown_.size() - rows));
+}
 
 void RomFoldersScreen::reload() {
     custom_.clear();
@@ -41,9 +62,9 @@ void RomFoldersScreen::reload() {
 }
 
 void RomFoldersScreen::startEditing() {
-    const ConsoleInfo& c = AllConsoles()[focus_];
-    (void)c;
-    text_ = custom_[focus_].empty() ? usual_[focus_] : custom_[focus_];
+    if (selected() < 0) return;
+    editIdx_ = selected();
+    text_ = custom_[editIdx_].empty() ? usual_[editIdx_] : custom_[editIdx_];
     keyboard_.resetPosition();
     editing_ = true;
     message_.clear();
@@ -51,11 +72,10 @@ void RomFoldersScreen::startEditing() {
 
 void RomFoldersScreen::finishEditing() {
     editing_ = false;
-    const ConsoleInfo& c = AllConsoles()[focus_];
     std::string path = text_;
     while (path.size() > 1 && path.back() == '/') path.pop_back();
-    const std::string current = custom_[focus_];
-    const std::string usual = usual_[focus_];
+    const std::string current = custom_[editIdx_];
+    const std::string usual = usual_[editIdx_];
     if (path == (current.empty() ? usual : current)) return;   // unchanged
     if (!path.empty() && path[0] != '/') {
         message_ = "Use a full path starting with /, e.g. /storage/emulated/0/ROMs/gba";
@@ -63,8 +83,7 @@ void RomFoldersScreen::finishEditing() {
         return;
     }
     // Typing the usual folder (or clearing the field) means "no custom folder".
-    (void)c;
-    applyFolder(focus_, path);
+    applyFolder(editIdx_, path);
 }
 
 // Saves a folder for the focused console (picked or typed).
@@ -97,24 +116,27 @@ void RomFoldersScreen::pollPicker() {
             messageError_ = true;
             return;
         }
-        focus_ = i;
+        for (int k = 0; k < (int)shown_.size(); ++k) if (shown_[k] == i) focus_ = k;
         applyFolder(i, path);
         return;
     }
 }
 
 void RomFoldersScreen::resetFocused() {
-    const ConsoleInfo& c = AllConsoles()[focus_];
-    if (custom_[focus_].empty()) return;
+    if (selected() < 0) return;
+    const ConsoleInfo& c = AllConsoles()[selected()];
+    if (custom_[selected()].empty()) return;
     messageError_ = !Platform::SetCustomRomDir(c.id, "");
     reload();
     message_ = messageError_ ? "Couldn't save the setting." : c.name + " games go to the usual folder again.";
 }
 
 void RomFoldersScreen::handleTap(int id, MenuSystem&) {
-    if (editing_ || id < 0 || id >= (int)AllConsoles().size()) return;
+    if (editing_) return;
+    search_.finishTyping();
+    if (id < 0 || id >= (int)shown_.size()) return;
     focus_ = id;
-    if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[id].id);
+    if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[shown_[id]].id);
     else startEditing();
 }
 
@@ -124,27 +146,32 @@ void RomFoldersScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         if (!editing_) finishEditing();   // Done / B closes the keyboard and saves
         return;
     }
+    if (search_.handleInput(e)) {
+        if (search_.changed()) refilter();
+        return;
+    }
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
-    const int count = (int)AllConsoles().size();
+    const int count = (int)shown_.size();
+    if (e.cbutton.button == BUTTON_B) { menuSystem.popScreen(); return; }
+    if (count == 0) return;
+    const int rows = visibleRows();
     switch (e.cbutton.button) {
-        case BUTTON_B: menuSystem.popScreen(); return;
         case BUTTON_DPAD_DOWN: focus_ = (focus_ + 1) % count; break;
         case BUTTON_DPAD_UP: focus_ = (focus_ + count - 1) % count; break;
-        case BUTTON_RIGHTSHOULDER: focus_ = std::min(count - 1, focus_ + kVisibleRows); break;
-        case BUTTON_LEFTSHOULDER: focus_ = std::max(0, focus_ - kVisibleRows); break;
+        case BUTTON_RIGHTSHOULDER: focus_ = std::min(count - 1, focus_ + rows); break;
+        case BUTTON_LEFTSHOULDER: focus_ = std::max(0, focus_ - rows); break;
         case BUTTON_A:
             // Android: the system folder picker; elsewhere: type the path.
-            if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[focus_].id);
+            if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[selected()].id);
             else startEditing();
             return;
         case BUTTON_X:
             if (Platform::CanPickFolder()) startEditing();   // type the path instead
+            else resetFocused();
             return;
-        case BUTTON_Y: resetFocused(); break;
         default: return;
     }
-    if (focus_ < scroll_) scroll_ = focus_;
-    if (focus_ >= scroll_ + kVisibleRows) scroll_ = focus_ - kVisibleRows + 1;
+    keepFocusVisible();
 }
 
 void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
@@ -161,14 +188,17 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
     TTF_Font* pathFont = GetFont(16);
     TTF_Font* small = GetFont(13, true);
     const int x = MARGIN_X, w = SCREEN_W - 2 * MARGIN_X - 16;
-    for (int i = 0; i < kVisibleRows && scroll_ + i < (int)consoles.size(); ++i) {
-        const int idx = scroll_ + i;
+    const int rows = visibleRows();
+    keepFocusVisible();
+    for (int i = 0; i < rows && scroll_ + i < (int)shown_.size(); ++i) {
+        const int pos = scroll_ + i;
+        const int idx = shown_[pos];
         const ConsoleInfo& c = consoles[idx];
         SDL_Rect row{x, kListTop + i * (kRowH + kRowGap), w, kRowH};
-        const bool focused = idx == focus_;
+        const bool focused = pos == focus_ && !search_.typing();
         FillRoundedRect(r, row, 12, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
         if (focused) DrawFocusRing(r, row, 12, t.accentPrimary, 2, 2);
-        if (!editing_) Touch::AddItem(row, idx);
+        if (!editing_) Touch::AddItem(row, pos);
 
         const std::string& customDir = custom_[idx];
         const std::string& dir = customDir.empty() ? usual_[idx] : customDir;
@@ -188,9 +218,20 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         SDL_Color pathColor = dir.empty() ? WithAlpha(t.textSecondary, 140) : (customDir.empty() ? t.textSecondary : t.textPrimary);
         DrawText(r, pathFont, shown, right - TextWidth(pathFont, shown), row.y + (kRowH - TextHeight(pathFont)) / 2, pathColor);
     }
-    if ((int)consoles.size() > kVisibleRows)
-        DrawScrollbar(r, SCREEN_W - MARGIN_X - 6, kListTop, kVisibleRows * (kRowH + kRowGap) - kRowGap,
-                      (float)kVisibleRows / consoles.size(), (float)scroll_ / (consoles.size() - kVisibleRows));
+    if ((int)shown_.size() > rows)
+        DrawScrollbar(r, SCREEN_W - MARGIN_X - 6, kListTop, rows * (kRowH + kRowGap) - kRowGap,
+                      (float)rows / shown_.size(), (float)scroll_ / (shown_.size() - rows));
+    if (shown_.empty()) {
+        const int cy = kListTop + 90;
+        RenderTextCentered(r, GetFont(24, true), "No consoles match", SCREEN_W / 2, cy, Color(t.textPrimary));
+        RenderTextCentered(r, GetFont(18), "Try another name, like \"snes\" or \"game boy\".", SCREEN_W / 2, cy + 34, Color(t.textSecondary));
+    }
+
+    search_.renderBar(r, HEADER_H + 2, search_.hasText() ? std::to_string(shown_.size()) + " of " + std::to_string(consoles.size()) : "");
+    if (search_.typing()) {
+        search_.renderKeyboard(r);
+        return;
+    }
 
     if (!message_.empty()) {
         SDL_Color c = messageError_ ? SDL_Color{255, 120, 110, 255} : t.textSecondary;
@@ -203,8 +244,8 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         const int pw = PanelWidth(900), ph = 470;
         const int px = (SCREEN_W - pw) / 2, py = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - ph) / 2;
         DrawPanel(r, SDL_Rect{px, py, pw, ph}, 24);
-        DrawText(r, GetFont(22, true), consoles[focus_].name + " folder", px + 32, py + 24, t.textPrimary);
-        DrawText(r, GetFont(15), "Usual: " + (usual_[focus_].empty() ? std::string("none on this system") : usual_[focus_]) + "   (clear the field to use it)",
+        DrawText(r, GetFont(22, true), consoles[editIdx_].name + " folder", px + 32, py + 24, t.textPrimary);
+        DrawText(r, GetFont(15), "Usual: " + (usual_[editIdx_].empty() ? std::string("none on this system") : usual_[editIdx_]) + "   (clear the field to use it)",
                  px + 32, py + 60, t.textSecondary);
         SDL_Rect field{px + 32, py + 92, pw - 64, 52};
         FillRoundedRect(r, field, 12, Lighten(t.backgroundDark, 0.06f));
@@ -218,8 +259,8 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
     } else {
         if (Platform::CanPickFolder())
-            DrawHints(r, {{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Use usual"}, {"B", "Back"}});
+            DrawHints(r, {{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Search"}, {"B", "Back"}});
         else
-            DrawHints(r, {{"DPAD", "Move"}, {"A", "Change"}, {"Y", "Use usual"}, {"B", "Back"}});
+            DrawHints(r, {{"DPAD", "Move"}, {"A", "Change"}, {"X", "Use usual"}, {"Y", "Search"}, {"B", "Back"}});
     }
 }

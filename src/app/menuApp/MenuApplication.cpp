@@ -413,6 +413,7 @@ void MenuApplication::handleGamesLoaded(GameListData* gameData) {
             fetchGameDetailsAsync(game, cover, game.console);
         };
         newListScreen->setTallGridMode(true);
+        newListScreen->enableGameSearch(gameData->baseUrl.substr(4));
         newListScreen->setSourceNote(Catalog::AgeText());
         menuSystem->popScreen();
         menuSystem->pushScreen(newListScreen);

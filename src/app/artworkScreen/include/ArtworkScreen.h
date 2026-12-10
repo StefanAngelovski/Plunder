@@ -12,6 +12,7 @@
 
 #include "../../Screen.h"
 #include "../../../art/ArtworkState.h"
+#include "../../screenListing/include/SearchBar.h"
 
 // Settings -> Artwork: cover packs per console (from the plunder-art manifest),
 // with Download / Update / Remove, and "Download all for my consoles".
@@ -41,6 +42,8 @@ private:
     };
 
     std::vector<Row> rows() const;
+    // The rows matching the search field (the "Download all" buttons use every row).
+    std::vector<Row> shownRows(const std::vector<Row>& all) const;
     // Listed packs to get for consoles that already have games (Download or Update).
     std::vector<const Row*> myConsolesToGet(const std::vector<Row>& list);
     // Every listed pack not installed or out of date.
@@ -63,4 +66,5 @@ private:
     int maxScrollPx_ = 0;
     std::string confirmRemove_;   // pack key waiting for "Remove?" confirmation
     std::string confirmName_;
+    SearchBar search_{"Search consoles"};
 };

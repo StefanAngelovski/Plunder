@@ -17,6 +17,7 @@
 #include "../../catalog/include/Catalog.h"
 #include "../../scraper/Sites.h"
 #include "../consolePolicies/ConsoleIcons.h"
+#include "../../utils/include/NameMatch.h"
 #include <algorithm>
 
 
@@ -271,6 +272,59 @@ SDL_Texture* ListScreen::consoleIcon(SDL_Renderer* renderer, const ListItem& ite
     return tex;
 }
 
+void ListScreen::setConsoleIcons(bool on) {
+    consoleIcons_ = on;
+    if (on && !searchBar_) {
+        searchBar_ = std::make_unique<SearchBar>("Search consoles");
+        allConsoles_ = items;
+    }
+}
+
+void ListScreen::enableGameSearch(const std::string& consoleKey) {
+    searchBar_ = std::make_unique<SearchBar>("Search games");
+    searchGames_ = true;
+    searchConsoleKey_ = consoleKey;
+}
+
+// Console rows matching the search text: by name ("game boy"), initials ("snes",
+// "n64") or folder key ("gba", "psx"). Game lists: the catalog's matches, best first.
+void ListScreen::applySearch() {
+    const std::string& query = searchBar_->text();
+    if (searchGames_) {
+        if (!searchBar_->hasText()) {
+            if (showingSearch_) {
+                showingSearch_ = false;
+                applyNewResult(browseItems_, browsePagination_, true);
+                browseItems_.clear();
+            }
+            return;
+        }
+        if (!showingSearch_) {
+            browseItems_ = items;
+            browsePagination_ = pagination;
+            showingSearch_ = true;
+            loadingMore = false;
+        }
+        Catalog::GlobalQuery q;
+        q.text = query;
+        q.consoleKey = searchConsoleKey_;
+        std::vector<ListItem> results;
+        for (const auto& r : Catalog::GlobalSearch(q)) results.push_back(GlobalResultItem(r));
+        applyNewResult(results, PaginationInfo(), true);
+        return;
+    }
+    std::vector<ListItem> shown;
+    for (const auto& item : allConsoles_) {
+        std::string name, count;
+        UiUtils::SplitTrailingCount(item.label, name, count);
+        std::vector<std::string> names{name};
+        const std::string key = item.consoleKey.empty() ? getFolderForScrapedConsole(name) : item.consoleKey;
+        if (!key.empty()) names.push_back(key[0] == '@' ? key.substr(1) : key);
+        if (NameMatch::Matches(query, names)) shown.push_back(item);
+    }
+    applyNewResult(shown, pagination, true);
+}
+
 // Opportunistic single-item texture load (used when ensuring a specific index is ready).
 void ListScreen::loadTexture(SDL_Renderer* renderer, int index) {
     if (index < 0 || index >= items.size() || index >= textures.size()) return;
@@ -317,9 +371,13 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
 
     // ---- Layout ----------------------------------------------------------------
     if (global) global->update();
-    const bool imageMode = global ? !global->compact() : tallGridMode;
-    const int contentTop = HEADER_H + 8 + (global ? GlobalSearchController::kBarHeight + 6 : 0);
-    const int contentBottom = (global && global->compact()) ? global->keyboardTop() - 34 : SCREEN_H - FOOTER_H - 4;
+    const bool searchTyping = searchBar_ && searchBar_->typing();
+    const bool imageMode = global ? !global->compact() : tallGridMode && !searchTyping;   // compact rows above the keyboard
+    const int contentTop = HEADER_H + 8 + (global ? GlobalSearchController::kBarHeight + 6 : 0) +
+                           (searchBar_ ? SearchBar::kHeight + 6 : 0);
+    const int contentBottom = (global && global->compact()) ? global->keyboardTop() - 34
+                            : searchTyping ? searchBar_->keyboardTop() - 34
+                            : SCREEN_H - FOOTER_H - 4;
     int gridColumns, cardW, cardH, gapX, gapY, visibleRows;
     if (imageMode) {
         gapX = 24; gapY = 24;
@@ -344,6 +402,9 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     std::string pill;
     if (pagination.totalPages > 1)
         pill = "Page " + std::to_string(pagination.currentPage) + " of " + std::to_string(pagination.totalPages);
+    else if (searchBar_ && searchBar_->hasText())
+        pill = searchGames_ ? std::to_string(items.size()) + (items.size() == 1 ? " result" : " results")
+                            : std::to_string(items.size()) + " of " + std::to_string(allConsoles_.size()) + " consoles";
     else if (!items.empty())
         pill = std::to_string(items.size()) + (imageMode ? " games" : " consoles");
     if (global) DrawHeader(renderer, global->title(), "All sites", global->pill());
@@ -528,8 +589,10 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // ---- Empty state ---------------------------------------------------------------
     if (items.empty()) {
         int cy = (contentTop + contentBottom) / 2;
-        std::string head = global ? global->emptyTitle() : "Nothing here";
-        std::string sub = global ? global->emptyHint() : "Try another search or filter.";
+        std::string head = global ? global->emptyTitle() : searchGames_ ? "No games match"
+                         : searchBar_ ? "No consoles match" : "Nothing here";
+        std::string sub = global ? global->emptyHint() : searchGames_ ? "Try other words, or Search on the home screen for live results."
+                        : searchBar_ ? "Try another name, like \"snes\" or \"game boy\"." : "Try another search or filter.";
         if (global && global->liveRunning()) DrawSpinner(renderer, SCREEN_W / 2, cy - 58, 16, t.accentPrimary);
         RenderTextCentered(renderer, GetFont(24, true), head, SCREEN_W / 2, cy - 16, Color(t.textPrimary));
         RenderTextCentered(renderer, GetFont(18), sub, SCREEN_W / 2, cy + 18, Color(t.textSecondary));
@@ -554,18 +617,18 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             DrawFooterStatus(renderer, status, global->liveRunning());
             DrawHints(renderer, global->hints());
         }
-    } else if (modalVisible) {
-        // skip
+    } else if (modalVisible || searchTyping) {
+        // skip (the keyboard covers the footer)
     } else if (loadingMore) {
         DrawFooterStatus(renderer, "Loading more…", true);
     } else if (!items.empty()) {
         DrawFooterStatus(renderer, std::to_string(selectedIndex + 1) + " / " + std::to_string(items.size()) +
                                    (sourceNote.empty() || filterActive ? "" : "  ·  " + sourceNote));  // filter results come from the site
     }
-    if (!modalVisible && !global) {
+    if (!modalVisible && !global && !searchTyping) {
         std::vector<Hint> hints = {{"DPAD", "Navigate"}};
         if (pagination.totalPages > 1) hints.push_back({"LR", "Page"});
-        if (filterForm && title != "Consoles") hints.push_back({"Y", "Search"});   // what Y opens
+        if (searchBar_ || (filterForm && title != "Consoles")) hints.push_back({"Y", "Search"});   // what Y opens
         hints.push_back({"A", "Open"});
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);
@@ -575,6 +638,12 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (global) {
         global->renderBar(renderer, HEADER_H + 2);
         global->renderOverlay(renderer);
+    }
+
+    // ---- Console search field + its keyboard ------------------------------------------
+    if (searchBar_) {
+        searchBar_->renderBar(renderer, HEADER_H + 2);
+        searchBar_->renderKeyboard(renderer);
     }
 
     // ---- Search & filter dialog ------------------------------------------------------
@@ -597,6 +666,11 @@ void ListScreen::appendItems(const std::vector<ListItem>& newItems, const Pagina
     // Prevent multiple appends at once
     if (loadingMore) {
         loadingMore = false; // Reset loading state as we're now appending
+    }
+    if (showingSearch_) {   // a page that was on its way when the search started
+        browseItems_.insert(browseItems_.end(), newItems.begin(), newItems.end());
+        browsePagination_ = newPagination;
+        return;
     }
     // Remember previous size and selection
     size_t prevSize = items.size();
@@ -686,6 +760,7 @@ void ListScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (global && global->tap(id)) return;
     // A game tapped while the keyboard is up: close it, then open the game.
     if (global && global->compact()) global->finishTyping();
+    if (searchBar_) searchBar_->finishTyping();
     if (filterForm && filterForm->visible()) { filterForm->tap(id); return; }
     if (id < 0 || id >= (int)items.size()) return;
     selectedIndex = id;
@@ -694,6 +769,10 @@ void ListScreen::handleTap(int id, MenuSystem& menuSystem) {
 
 void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     if (global && global->handleInput(e)) return;
+    if (searchBar_ && searchBar_->handleInput(e)) {
+        if (searchBar_->changed()) applySearch();
+        return;
+    }
     // Search & filter dialog: gets all input while open; Y opens it on game lists.
     if (filterForm && filterForm->visible()) { filterForm->handleInput(e); return; }
     if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == BUTTON_Y) {
