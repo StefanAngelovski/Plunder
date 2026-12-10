@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "include/GlobalSearchController.h"
 #include "../../utils/include/Touch.h"
 
@@ -77,6 +78,12 @@ void GlobalSearchController::applyResults(const std::vector<Catalog::GlobalResul
         it.site = s.site;
         it.console = s.consoleLabel;
         it.consoleName = r.consoleName.empty() ? Catalog::ConsoleNameFor(s.consoleLabel) : r.consoleName;
+        {
+            std::vector<std::string> seen;
+            for (const auto& x : r.sources)
+                if (std::find(seen.begin(), seen.end(), x.site) == seen.end()) seen.push_back(x.site);
+            it.siteCount = (int)seen.size();
+        }
         items.push_back(std::move(it));
     }
     resultCount_ = items.size();

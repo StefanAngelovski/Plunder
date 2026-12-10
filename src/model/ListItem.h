@@ -13,4 +13,7 @@ struct ListItem {
     std::string site;
     std::string console;
     std::string consoleName;   // unified console name shown on cards ("NES" on every site)
+    int siteCount = 1;         // global results: sites with this game (the page picks the best)
+    // What a global result's site badge says: "Hexrom", or "3 sites".
+    std::string siteBadge() const { return siteCount > 1 ? std::to_string(siteCount) + " sites" : site; }
 };

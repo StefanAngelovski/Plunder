@@ -441,7 +441,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     int ty = art.y + art.h + 8;
                     DrawText(renderer, tf, Ellipsize(tf, label, art.w), art.x + 2, ty, sel ? t.textPrimary : t.textSecondary);
                     TTF_Font* mf = GetFont(14);
-                    std::string meta = items[index].consoleName + "  ·  " + items[index].site;
+                    std::string meta = items[index].consoleName + "  ·  " + items[index].siteBadge();
                     DrawText(renderer, mf, Ellipsize(mf, meta, art.w), art.x + 2, ty + 24, WithAlpha(t.textSecondary, 200));
                     continue;
                 }
@@ -466,12 +466,12 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     TTF_Font* mf = GetFont(13);
                     TTF_Font* pf = GetFont(13, true);
                     const int pad = 16;
-                    int pillW = PillWidth(pf, items[index].site, 9);
+                    int pillW = PillWidth(pf, items[index].siteBadge(), 9);
                     if (sel) FillRoundedRect(renderer, SDL_Rect{card.x + 7, card.y + 12, 4, card.h - 24}, 2, t.accentPrimary);
                     int maxW = card.w - 2 * pad - pillW - 10;
                     DrawText(renderer, nf, Ellipsize(nf, label, maxW), card.x + pad, card.y + 9, sel ? t.textPrimary : Mix(t.textSecondary, t.textPrimary, 0.45f));
                     DrawText(renderer, mf, Ellipsize(mf, items[index].consoleName, maxW), card.x + pad, card.y + 33, WithAlpha(t.textSecondary, 200));
-                    DrawPill(renderer, pf, items[index].site, card.x + card.w - pad - pillW, card.y + (card.h - 22) / 2,
+                    DrawPill(renderer, pf, items[index].siteBadge(), card.x + card.w - pad - pillW, card.y + (card.h - 22) / 2,
                              WithAlpha(t.textPrimary, 16), t.textSecondary, 9, 22);
                     continue;
                 }

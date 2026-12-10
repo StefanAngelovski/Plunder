@@ -485,8 +485,23 @@ std::vector<GlobalResult> GlobalSearch(const GlobalQuery& query) {
         scored.emplace_back(score, std::move(r));
     }
     sortResults(scored, query.sort, !q.empty());
+    // One result per game: listings of the same retail game (Sources::MergeKey) join
+    // the best-placed one, which keeps its title; its sources gain the others'.
     out.reserve(scored.size());
-    for (auto& p : scored) out.push_back(std::move(p.second));
+    std::unordered_map<std::string, size_t> games;   // merge key -> index in out
+    for (auto& p : scored) {
+        const std::string k = Sources::MergeKey(p.second.consoleKey, p.second.title);
+        if (!k.empty()) {
+            auto it = games.find(k);
+            if (it != games.end()) {
+                auto& into = out[it->second].sources;
+                into.insert(into.end(), p.second.sources.begin(), p.second.sources.end());
+                continue;
+            }
+            games.emplace(k, out.size());
+        }
+        out.push_back(std::move(p.second));
+    }
     return out;
 }
 

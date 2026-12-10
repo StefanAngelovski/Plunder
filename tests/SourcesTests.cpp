@@ -216,7 +216,33 @@ void testMergeDetails() {
     checkEq(Sources::MergeDetails(tapped, best).about, "An RPG.", "about never replaced");
 }
 
+void testSearchMerge() {
+    std::printf("sources: one search result per game\n");
+    check(Catalog::LoadForTest("tests/fixtures/sources/catalog.tsv.gz"), "fixture catalog loads");
+    Catalog::GlobalQuery q;
+    q.text = "golden sun";
+    auto results = Catalog::GlobalSearch(q);
+    int gsGba = 0;
+    size_t sites = 0;
+    std::string all;
+    for (const auto& r : results) {
+        all += r.title + "[" + r.consoleKey + "," + std::to_string(r.sources.size()) + "] ";
+        if (r.consoleKey == "GBA" && Sources::MergeKey("GBA", r.title) == Sources::MergeKey("GBA", "Golden Sun")) {
+            ++gsGba;
+            sites = r.sources.size();
+        }
+    }
+    check(gsGba == 1, "Golden Sun (GBA) listed once", all);
+    check(sites == 3, "with its 3 sites", all);
+    check(all.find("Golden Sun (Beta)") != std::string::npos, "the beta stays its own result", all);
+    check(all.find("[SFC,1]") != std::string::npos, "the SNES listing stays apart", all);
+    q.site = "Romspedia";
+    for (const auto& r : Catalog::GlobalSearch(q))
+        for (const auto& s : r.sources) check(s.site == "Romspedia", "site filter still applies", s.site);
+}
+
 int main() {
+    testSearchMerge();
     testPickUsable();
     testMergeDetails();
     testSiteStats();

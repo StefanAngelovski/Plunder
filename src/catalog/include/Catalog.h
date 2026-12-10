@@ -51,7 +51,7 @@ namespace Catalog {
         std::string title;
         std::string consoleKey;    // unified console (device ROM folder, e.g. "GBA")
         std::string consoleName;   // display name, e.g. "GBA"
-        std::vector<Source> sources;   // exactly one: the listing's site
+        std::vector<Source> sources;   // the game's listings on every site (same retail game merged), best-placed first
     };
 
     // Unified consoles across sites (same device ROM folder = same console).
