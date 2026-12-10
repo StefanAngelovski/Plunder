@@ -329,6 +329,11 @@ struct FakeNet {
     std::vector<int> sleeps;
     long long freeBytes = -1;
     std::function<bool(Downloads::Entry&, bool&)> refresh;
+    // installSet fake: records each call; fails the first `setFailures` calls.
+    std::vector<std::vector<std::string>> setFiles;
+    std::vector<std::string> setFolders;
+    int setFailures = 0;
+    int installCalls = 0;   // the single-file install hook
 
     void release() { { std::lock_guard<std::mutex> l(m); hold = false; } cv.notify_all(); }
     int holdingNow() { std::lock_guard<std::mutex> l(m); return holding; }
@@ -398,7 +403,26 @@ struct FakeNet {
             if (sizes.count(p.url)) return sizes[p.url];
             return files.count(p.url) ? (long long)files[p.url].size() : -1LL;
         };
-        h.install = Downloads::Install;
+        h.install = [this](const std::string& file, const std::string& romDir, const std::string& consoleId,
+                           const std::string& tempDir) {
+            { std::lock_guard<std::mutex> l(m); ++installCalls; }
+            return Downloads::Install(file, romDir, consoleId, tempDir);
+        };
+        h.installSet = [this](const std::vector<std::string>& files, const std::string& romDir, const std::string& folder,
+                              const std::string&) {
+            Downloads::InstallResult r;
+            std::lock_guard<std::mutex> l(m);
+            setFiles.push_back(files);
+            setFolders.push_back(folder);
+            if (setFailures > 0) { --setFailures; r.text = "Couldn't unpack (fake)"; return r; }
+            mkdir((romDir + "/" + folder).c_str(), 0755);
+            writeFile(romDir + "/" + folder + "/setup.exe", "MZ");
+            for (const auto& f : files) std::remove(f.c_str());
+            r.ok = true;
+            r.text = "Unpacked to " + folder;
+            r.files = {romDir + "/" + folder};
+            return r;
+        };
         h.sleepMs = [this](int ms) { std::lock_guard<std::mutex> l(m); sleeps.push_back(ms); };
         return h;
     }
@@ -1119,6 +1143,170 @@ void testSiteOutcome() {
     check(speeds.size() == 2 && speeds[0] > 0, "outcome: a finished download has a speed");
 }
 
+// A FitGirl-style game: every part downloads first, then the set is unpacked once.
+Downloads::Entry setGame(const std::string& name) {
+    Downloads::Entry e = game(name, {"u/p1.rar", "u/p2.rar", "u/p3.rar"}, "Windows");
+    e.unpackTogether = true;
+    e.folderName = "Game";
+    return e;
+}
+void serveParts(FakeNet& net) {
+    net.files["u/p1.rar"] = pattern(30000, 1);
+    net.files["u/p2.rar"] = pattern(30000, 2);
+    net.files["u/p3.rar"] = pattern(20000, 3);
+}
+
+void testUnpackTogether() {
+    std::printf("unpack together\n");
+    const std::vector<std::string> all = {"u/p1.rar", "u/p2.rar", "u/p3.rar"};
+    {
+        std::string rom = tempDir("ut_three");
+        FakeNet net;
+        serveParts(net);
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        const std::string work = rom + "/.plunder-downloads/" + std::to_string(id);
+        check(q.waitIdle(5000), "set: finishes");
+        checkState(q, id, State::Done, "set: done");
+        check(net.callList() == all, "set: three transfers in order");
+        checkNum((long long)net.setFiles.size(), 1, "set: unpacked once");
+        if (!net.setFiles.empty())
+            check(net.setFiles[0] == std::vector<std::string>({work + "/p1.rar", work + "/p2.rar", work + "/p3.rar"}),
+                  "set: all three files, in order");
+        if (!net.setFolders.empty()) checkEq(net.setFolders[0], "Game", "set: folder name");
+        checkNum(net.installCalls, 0, "set: parts not installed one by one");
+        auto e = entry(q, id);
+        check(e && e->installedFiles == std::vector<std::string>({rom + "/Game"}), "set: installed files = the folder");
+        check(e && e->status == "Unpacked to Game", "set: status is the unpack text", e ? e->status : "");
+        check(e && e->bytesDone == 80000, "set: all bytes counted", e ? std::to_string(e->bytesDone) : "");
+        check(exists(rom + "/Game/setup.exe"), "set: game folder in the ROM folder");
+        check(!exists(work), "set: work folder removed");
+        check(q.installedGame("https://example.org/G").has_value(), "set: remembered as installed");
+    }
+    {   // testUnpackTogetherNeedsCheckKeepsParts
+        std::string rom = tempDir("ut_check");
+        FakeNet net;
+        serveParts(net);
+        net.failOnCall = {{2, 403}};
+        bool askCheck = true;
+        net.refresh = [&](Downloads::Entry&, bool& needsCheck) { needsCheck = askCheck; return false; };
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        check(q.waitIdle(5000), "set check: stops");
+        checkState(q, id, State::NeedsCheck, "set check: needs the check");
+        check(exists(rom + "/.plunder-downloads/" + std::to_string(id) + "/p1.rar"), "set check: part 1 kept");
+        askCheck = false;
+        q.retry(id);
+        check(q.waitIdle(5000), "set check: retry finishes");
+        checkState(q, id, State::Done, "set check: done after retry");
+        check(net.callList() == std::vector<std::string>({"u/p1.rar", "u/p2.rar", "u/p2.rar", "u/p3.rar"}),
+              "set check: only parts 2 and 3 again");
+        checkNum((long long)net.setFiles.size(), 1, "set check: unpacked once");
+    }
+    {   // testUnpackTogetherRetryAfterFailedUnpack
+        std::string rom = tempDir("ut_unpackfail");
+        FakeNet net;
+        serveParts(net);
+        net.setFailures = 1;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        const std::string work = rom + "/.plunder-downloads/" + std::to_string(id);
+        check(q.waitIdle(5000), "set unpack fail: stops");
+        auto e = entry(q, id);
+        check(e && e->state == State::Failed && e->status == "Couldn't unpack (fake)", "set unpack fail: failed with the reason",
+              e ? stateName(e->state) + " " + e->status : "");
+        for (const char* f : {"/p1.rar", "/p2.rar", "/p3.rar"}) check(exists(work + f), std::string("set unpack fail: kept ") + f);
+        q.retry(id);
+        check(q.waitIdle(5000), "set unpack fail: retry finishes");
+        checkState(q, id, State::Done, "set unpack fail: done after retry");
+        checkNum((long long)net.callList().size(), 3, "set unpack fail: nothing downloaded again");
+        checkNum((long long)net.setFiles.size(), 2, "set unpack fail: unpacked again");
+        check(!exists(work), "set unpack fail: work folder removed at the end");
+    }
+    {   // testUnpackTogetherSurvivesReload
+        std::string rom = tempDir("ut_reload");
+        const std::string stateFile = rom + "/queue.json";
+        int id = 0;
+        {
+            FakeNet net;
+            serveParts(net);
+            net.failOnCall = {{2, 403}};
+            net.refresh = [&](Downloads::Entry&, bool& needsCheck) { needsCheck = true; return false; };
+            Downloads::Queue q(net.hooks(rom), stateFile, 1);
+            q.add(setGame("G"));
+            id = idOf(q, "G");
+            q.waitIdle(5000);
+            check(net.callList().size() == 2, "set reload: stopped after part 1");
+        }   // Plunder closes
+        FakeNet net;
+        serveParts(net);
+        Downloads::Queue q(net.hooks(rom), stateFile, 1);
+        q.load();
+        auto e = entry(q, id);
+        check(e && e->unpackTogether, "set reload: unpack together kept");
+        check(e && e->folderName == "Game", "set reload: folder name kept", e ? e->folderName : "");
+        q.resumeAll();
+        check(q.waitIdle(5000), "set reload: finishes");
+        checkState(q, id, State::Done, "set reload: done");
+        check(net.callList() == std::vector<std::string>({"u/p2.rar", "u/p3.rar"}), "set reload: part 1 not downloaded again");
+        if (!net.setFiles.empty()) checkNum((long long)net.setFiles[0].size(), 3, "set reload: all three unpacked");
+    }
+    {   // parts already in the work folder aren't downloaded again
+        std::string rom = tempDir("ut_skip");
+        FakeNet net;
+        serveParts(net);
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        const std::string work = rom + "/.plunder-downloads/1";   // the first id of a fresh queue
+        mkdir((rom + "/.plunder-downloads").c_str(), 0755);
+        mkdir(work.c_str(), 0755);
+        writeFile(work + "/p1.rar", net.files["u/p1.rar"]);
+        q.add(setGame("G"));
+        checkNum(idOf(q, "G"), 1, "set skip: id 1");
+        check(q.waitIdle(5000), "set skip: finishes");
+        checkState(q, 1, State::Done, "set skip: done");
+        check(net.callList() == std::vector<std::string>({"u/p2.rar", "u/p3.rar"}), "set skip: finished part skipped");
+        if (!net.setFiles.empty()) checkNum((long long)net.setFiles[0].size(), 3, "set skip: all three unpacked");
+        auto e = entry(q, 1);
+        check(e && e->bytesDone == 80000, "set skip: skipped part counted", e ? std::to_string(e->bytesDone) : "");
+    }
+    {   // space: the parts and what they unpack to
+        std::string rom = tempDir("ut_space");
+        FakeNet net;
+        serveParts(net);
+        net.freeBytes = 120000;   // 1.5 x the 80000 bytes of parts
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        check(q.waitIdle(5000), "set space: stops");
+        auto e = entry(q, id);
+        check(e && e->state == State::Failed && e->status.rfind("Not enough space", 0) == 0, "set space: not enough space",
+              e ? e->status : "");
+        check(net.callList().empty(), "set space: nothing downloaded");
+    }
+    {   // the status says which part
+        Downloads::Entry e = setGame("G");
+        e.currentPart = 1;
+        e.bytesDone = 1000;
+        checkEq(Downloads::ProgressLine(e), "Part 2 of 3 \xC2\xB7 1000 B", "set: part prefix");
+    }
+    {   // EntryFor
+        GameDetails d;
+        d.title = "Kingdom Two Crowns: Royal Edition";
+        d.downloadUrl = "https://fuckingfast.co/a#K.part1.rar";
+        d.unpackTogether = true;
+        d.mappedFolder = "Windows";
+        Downloads::Entry e = Downloads::EntryFor(d, "FitGirl", "https://fitgirl-repacks.site/k/");
+        check(e.unpackTogether, "set entry: unpack together");
+        checkEq(e.folderName, Downloads::FolderNameFor(d.title), "set entry: folder name from the title");
+        GameDetails plain;
+        plain.downloadUrl = "https://example.org/a.zip";
+        check(!Downloads::EntryFor(plain, "x", "y").unpackTogether, "set entry: others not together");
+    }
+}
+
 void testFuckingFast() {
     std::printf("fuckingfast: links and session\n");
     const std::string page = "https://fuckingfast.co/n9ppgxae4ldr#Kingdom_Two_Crowns_--_fitgirl-repacks.site_--_.rar";
@@ -1152,6 +1340,7 @@ int main() {
     testUninstall();
     testArtPackEntries();
     testGameParts();
+    testUnpackTogether();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -8,6 +8,7 @@
 #include "../menuApp/include/MenuSystem.h"
 #include "../../downloads/Downloads.h"
 #include "../../scraper/Sites.h"
+#include "../../scraper/FitGirl/include/FitGirlScraper.h"
 #include "../../utils/include/ImageLoader.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
@@ -254,6 +255,8 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
         } else {
             SDL_Color c = d.state == State::Failed ? SDL_Color{239, 93, 93, 255} : d.state == State::Done ? t.accentPrimary : t.textSecondary;
             std::string text = d.state == State::Done ? "\xE2\x9C\x93 " + d.status
+                             : d.state == State::NeedsCheck && d.site == FitGirlScraper::kId
+                                 ? "Needs FuckingFast's check \xE2\x80\x94 open the game and press Download"
                              : d.state == State::NeedsCheck ? "Needs Vimm's human check \xE2\x80\x94 open the game and press Pass check, or Retry after Settings > Vimm's Lair"
                              : d.status;
             DrawText(r, lineFont, Ellipsize(lineFont, text, tw), tx, ly, c);

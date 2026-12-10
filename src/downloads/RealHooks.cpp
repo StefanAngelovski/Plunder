@@ -8,9 +8,11 @@
 #include <sys/statvfs.h>
 
 #include "../art/ArtPacks.h"
+#include "../net/FuckingFast.h"
 #include "../platform/Platform.h"
 #include "Downloads.h"
 #include "../scraper/Sites.h"
+#include "../scraper/FitGirl/include/FitGirlScraper.h"
 
 namespace Downloads {
 
@@ -38,12 +40,31 @@ Hooks RealHooks() {
                     long* status, std::string* error) {
         Http::Request r;
         r.url = part.url;
+        // A FuckingFast part page: a fresh file link right before each transfer.
+        if (FuckingFast::IsPageUrl(part.url)) {
+            switch (FuckingFast::Resolve(part.url, r.url, error)) {
+                case FuckingFast::Resolved::Ok: break;
+                case FuckingFast::Resolved::NeedsCheck:   // the queue asks refreshLinks, which says NeedsCheck
+                    if (status) *status = 403;
+                    if (error) *error = "needs FuckingFast's check";
+                    return Http::Result::Failed;
+                case FuckingFast::Resolved::Failed:
+                    if (status) *status = 0;   // retried with backoff
+                    return Http::Result::Failed;
+            }
+        }
         PrepareRequest(r);
         r.resume = true;
         return Http::Download(r, path, progress, error, status);
     };
     h.refreshLinks = [](Entry& entry, bool& needsCheck) {
         if (IsArtEntry(entry.consoleId)) return false;   // pack links don't expire
+        if (entry.site == FitGirlScraper::kId) {
+            // Part pages never change; each transfer resolves its own file link. A
+            // refused session was cleared by Resolve, so no session = check again.
+            needsCheck = !FuckingFast::HasSession();
+            return false;
+        }
         auto scraper = Sites::Create(entry.site);
         if (!scraper) return false;
         GameDetails details = scraper->fetchGameDetails(entry.gameUrl);
@@ -66,9 +87,10 @@ Hooks RealHooks() {
         if (statvfs(dir.c_str(), &st) != 0) return -1;
         return (long long)st.f_bavail * (long long)st.f_frsize;
     };
-    h.remoteSize = [](const Part& part) {
+    h.remoteSize = [](const Part& part) -> long long {
         Http::Request r;
         r.url = part.url;
+        if (FuckingFast::IsPageUrl(part.url) && FuckingFast::Resolve(part.url, r.url) != FuckingFast::Resolved::Ok) return -1;
         PrepareRequest(r);
         r.timeoutSeconds = 20;
         return Http::RemoteSize(r);
@@ -80,6 +102,7 @@ Hooks RealHooks() {
         }
         return Install(file, romDir, consoleId, tempDir);
     };
+    h.installSet = InstallSet;
     h.installed = [] { Platform::RomsChanged(); };
     h.finished = [](const std::string& site, double speed, bool ok) { AppSiteStats().Record(site, speed, ok); };
     return h;

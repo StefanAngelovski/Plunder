@@ -31,6 +31,10 @@ Entry EntryFor(const GameDetails& details, const std::string& site, const std::s
     e.consoleId = details.mappedFolder;
     e.consoleName = withoutCount(details.consoleName);
     e.parts = PartsFor(details);
+    if (details.unpackTogether) {
+        e.unpackTogether = true;
+        e.folderName = FolderNameFor(details.title);
+    }
     return e;
 }
 

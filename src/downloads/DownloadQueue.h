@@ -33,6 +33,10 @@ struct Entry {
     std::string status;                        // "Disc 2 of 3 · 61%", "Retrying in 15 s", "Saved to …"
     int retries = 0;
     std::vector<std::string> installedFiles;   // what the finished download put into the ROM folder
+    // The parts are one archive set (FitGirl): all download first, then they're
+    // unpacked once into romDir/folderName.
+    bool unpackTogether = false;
+    std::string folderName;
 };
 
 // Everything the queue does outside itself; RealHooks() wires the real ones,
@@ -50,6 +54,9 @@ struct Hooks {
     std::function<long long(const Part&)> remoteSize;                    // -1 = unknown
     std::function<InstallResult(const std::string& file, const std::string& romDir,
                                 const std::string& consoleId, const std::string& tempDir)> install;
+    // Unpacks an unpack-together entry's parts into romDir/folderName (InstallSet).
+    std::function<InstallResult(const std::vector<std::string>& files, const std::string& romDir,
+                                const std::string& folderName, const std::string& tempDir)> installSet;
     // Waits between retries. Unset: the queue waits itself (woken by pause/cancel).
     std::function<void(int ms)> sleepMs;
     // A game landed in a ROM folder (optional).

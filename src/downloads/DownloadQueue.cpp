@@ -31,12 +31,14 @@ void makeDirs(const std::string& path) {
     }
 }
 std::string discPrefix(const Entry& e) {
-    if (e.parts.size() < 2) return "";
-    return "Disc " + std::to_string(e.currentPart + 1) + " of " + std::to_string(e.parts.size()) + " · ";
+    if (e.parts.size() < 2 || e.currentPart >= (int)e.parts.size()) return "";
+    return std::string(e.unpackTogether ? "Part " : "Disc ") + std::to_string(e.currentPart + 1) + " of " +
+           std::to_string(e.parts.size()) + " · ";
 }
 // Extracted archives need room for the archive and its contents at once.
 long long roomFor(const Entry& e, const Part& p, long long size) {
-    const bool unpacked = IsArtEntry(e.consoleId) || (IsArchiveName(p.fileName) && shouldUnzipForFolder(e.consoleId));
+    const bool unpacked = e.unpackTogether || IsArtEntry(e.consoleId) ||
+                          (IsArchiveName(p.fileName) && shouldUnzipForFolder(e.consoleId));
     return unpacked ? size * 2 : size;
 }
 
@@ -468,9 +470,29 @@ void Queue::run(int id) {
     const std::string work = workDir(e, romDir);
     makeDirs(work);
 
+    // An archive set's parts that are already downloaded (the queue's state can lag
+    // behind the files after a crash) aren't downloaded again.
+    if (e.unpackTogether) {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* p = find(id);
+        if (!p) return;
+        bool skipped = false;
+        while (p->currentPart < (int)p->parts.size()) {
+            long long size = fileSize(work + "/" + p->parts[p->currentPart].fileName);
+            if (size < 0) break;
+            p->partsDoneBytes += size;
+            p->bytesDone = p->partsDoneBytes;
+            ++p->currentPart;
+            skipped = true;
+        }
+        if (skipped) saveLocked();
+        e = *p;
+    }
+
     // Sizes: the total for progress, and the free-space check.
     {
-        long long total = e.partsDoneBytes, need = 0;
+        // An archive set's downloaded parts still need room to be unpacked.
+        long long total = e.partsDoneBytes, need = e.unpackTogether ? e.partsDoneBytes : 0;
         bool known = true;
         for (size_t i = e.currentPart; i < e.parts.size() && known; ++i) {
             long long size = hooks_.remoteSize ? hooks_.remoteSize(e.parts[i]) : -1;
@@ -479,7 +501,8 @@ void Queue::run(int id) {
             need += roomFor(e, e.parts[i], size);
         }
         if (known) {
-            long long have = std::max(0LL, fileSize(work + "/" + e.parts[e.currentPart].fileName + ".part"));
+            long long have = e.currentPart < (int)e.parts.size()
+                ? std::max(0LL, fileSize(work + "/" + e.parts[e.currentPart].fileName + ".part")) : 0;
             need -= have;
             {
                 std::lock_guard<std::mutex> l(m_);
@@ -545,6 +568,18 @@ void Queue::run(int id) {
             std::rename(partPath.c_str(), file.c_str());
             long long size = std::max(0LL, fileSize(file));
             transferBytes += std::max(0LL, size - before);
+            if (e.unpackTogether) {   // unpacked with the others at the end
+                std::lock_guard<std::mutex> l(m_);
+                if (Entry* p = find(id)) {
+                    p->partsDoneBytes += size;
+                    p->bytesDone = p->partsDoneBytes;
+                    ++p->currentPart;
+                    p->retries = 0;
+                    refreshed = false;
+                    saveLocked();
+                }
+                continue;
+            }
             {
                 std::lock_guard<std::mutex> l(m_);
                 if (Entry* p = find(id)) {
@@ -621,6 +656,29 @@ void Queue::run(int id) {
         wait(kBackoffMs[retries], id);
     }
 
+    if (e.unpackTogether) {
+        std::vector<std::string> files;
+        for (const auto& part : e.parts) files.push_back(work + "/" + part.fileName);
+        {
+            std::lock_guard<std::mutex> l(m_);
+            Entry* p = find(id);
+            if (!p) return;
+            p->state = State::Finishing;
+            p->status = "Unpacking…";
+            p->bytesPerSecond = 0;
+            saveLocked();
+        }
+        const std::string folder = e.folderName.empty() ? FolderNameFor(e.title) : e.folderName;
+        InstallResult installed;
+        if (hooks_.installSet) installed = hooks_.installSet(files, romDir, folder, work + "/extract");
+        else installed.text = "Download failed (can't unpack here)";
+        if (!installed.ok) { fail(installed.text); return; }   // the parts stay for Retry
+        if (hooks_.installed) hooks_.installed();
+        lastText = installed.text;
+        std::lock_guard<std::mutex> l(m_);
+        if (Entry* p = find(id)) p->installedFiles = installed.files;
+    }
+
     RemoveTree(work);
     {
         std::lock_guard<std::mutex> l(m_);
@@ -634,7 +692,7 @@ void Queue::run(int id) {
 void Queue::finishDone(Entry& entry, const std::string& lastText) {   // m_ held
     Entry* p = &entry;
     std::string text = lastText;
-    if (p->parts.size() > 1) text = "All " + std::to_string(p->parts.size()) + " discs: " + lastText;
+    if (p->parts.size() > 1 && !p->unpackTogether) text = "All " + std::to_string(p->parts.size()) + " discs: " + lastText;
     p->bytesDone = p->partsDoneBytes;
     if (p->bytesTotal <= 0) p->bytesTotal = p->bytesDone;
     finished_.push_back(p->title);
@@ -664,6 +722,8 @@ void Queue::saveLocked() {
         json_object_object_add(o, "bytesDone", json_object_new_int64(e.bytesDone));
         json_object_object_add(o, "bytesTotal", json_object_new_int64(e.bytesTotal));
         json_object_object_add(o, "partsDoneBytes", json_object_new_int64(e.partsDoneBytes));
+        json_object_object_add(o, "unpackTogether", json_object_new_boolean(e.unpackTogether));
+        json_object_object_add(o, "folderName", json_object_new_string(e.folderName.c_str()));
         json_object* parts = json_object_new_array();
         for (const auto& p : e.parts) {
             json_object* po = json_object_new_object();
@@ -743,6 +803,11 @@ void Queue::load() {
                 e.bytesDone = jsonInt(o, "bytesDone");
                 e.bytesTotal = jsonInt(o, "bytesTotal");
                 e.partsDoneBytes = jsonInt(o, "partsDoneBytes");
+                {
+                    json_object* v = nullptr;
+                    e.unpackTogether = json_object_object_get_ex(o, "unpackTogether", &v) && json_object_get_boolean(v);
+                }
+                e.folderName = jsonString(o, "folderName");
                 json_object* parts = nullptr;
                 if (json_object_object_get_ex(o, "parts", &parts) && json_object_is_type(parts, json_type_array))
                     for (size_t j = 0; j < json_object_array_length(parts); ++j) {
