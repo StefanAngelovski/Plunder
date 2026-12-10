@@ -18,6 +18,7 @@
 #include "../../scraper/Sites.h"
 #include "../consolePolicies/ConsoleIcons.h"
 #include "../../utils/include/NameMatch.h"
+#include "../../model/Consoles.h"
 #include <algorithm>
 
 
@@ -320,6 +321,8 @@ void ListScreen::applySearch() {
         std::vector<std::string> names{name};
         const std::string key = item.consoleKey.empty() ? getFolderForScrapedConsole(name) : item.consoleKey;
         if (!key.empty()) names.push_back(key[0] == '@' ? key.substr(1) : key);
+        for (const auto& c : AllConsoles())   // full name too: All Sites lists "GB", sites "GBA ROMs"
+            if (c.id == key) names.push_back(c.name);
         if (NameMatch::Matches(query, names)) shown.push_back(item);
     }
     applyNewResult(shown, pagination, true);

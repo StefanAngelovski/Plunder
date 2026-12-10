@@ -236,7 +236,7 @@ void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         return;
     }
     const auto all = rows();
-    const auto top = topActions(all);
+    const auto top = search_.hasText() ? std::vector<Action>{} : topActions(all);
     const auto list = shownRows(all);
     const int first = top.empty() ? 0 : -1;
     focus_ = std::max(first, std::min(focus_, (int)list.size() - 1));
@@ -273,7 +273,8 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         if (done) m = loaded_->manifest;
     }
     const auto all = rows();
-    const auto top = search_.typing() ? std::vector<Action>{} : topActions(all);   // the keyboard needs the room
+    // No "Download all" while searching: it would look like it downloads only the matches.
+    const auto top = search_.typing() || search_.hasText() ? std::vector<Action>{} : topActions(all);
     const auto list = shownRows(all);
     const bool hasAll = !top.empty();
     const int first = hasAll ? -1 : 0;
