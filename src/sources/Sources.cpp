@@ -1,5 +1,6 @@
 #include "Sources.h"
 
+#include <algorithm>
 #include <cctype>
 
 #include "../art/ArtMatch.h"
@@ -104,6 +105,57 @@ std::string MergeKey(const std::string& consoleKey, const std::string& title) {
     if (key.empty()) return "";
     if (standaloneX(title)) key += "#x";
     return consoleKey + "\t" + key;
+}
+
+std::vector<Ranked> Rank(const std::vector<Catalog::Source>& sources, const Downloads::SiteStats& stats,
+                         const std::string& preferredRegion, bool canVerify) {
+    constexpr double kDefaultSpeed = 1024.0 * 1024.0;
+    const std::string pref = preferredRegion.empty() ? "USA" : preferredRegion;
+    auto regionRank = [&](const std::string& r) {
+        if (r == pref) return 0;
+        if (r.empty()) return 1;
+        static const char* order[] = {"USA", "World", "Europe", "Japan"};
+        int rank = 2;
+        for (const char* o : order) {
+            if (pref == o) continue;
+            if (r == o) return rank;
+            ++rank;
+        }
+        return rank;
+    };
+    struct Row { Ranked r; int check, region, unreliable; size_t index; };
+    std::vector<Row> rows;
+    for (size_t i = 0; i < sources.size(); ++i) {
+        Row row;
+        row.r.source = sources[i];
+        row.r.region = RegionOf(sources[i].title);
+        const double learned = stats.Speed(sources[i].site);
+        row.r.speed = learned > 0 ? learned : kDefaultSpeed;
+        row.check = (!canVerify && sources[i].site == "Vimm's Lair") ? 1 : 0;
+        row.region = regionRank(row.r.region);
+        const int failed = stats.Failures(sources[i].site), ok = stats.Successes(sources[i].site);
+        row.unreliable = (failed >= 2 && failed > ok) ? 1 : 0;
+        row.index = i;
+        rows.push_back(row);
+    }
+    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        if (a.check != b.check) return a.check < b.check;
+        if (a.region != b.region) return a.region < b.region;
+        if (a.unreliable != b.unreliable) return a.unreliable < b.unreliable;
+        if (a.r.speed != b.r.speed) return a.r.speed > b.r.speed;
+        return a.index < b.index;
+    });
+    std::vector<Ranked> out;
+    for (const auto& row : rows) out.push_back(row.r);
+    if (out.size() == 1) out[0].reason = "only source";
+    else if (!rows.empty()) {
+        const Row& best = rows[0];
+        const Row& next = rows[1];
+        if (next.check > best.check) out[0].reason = "direct download";
+        else if (next.region > best.region) out[0].reason = "your region";
+        else if (stats.Known(best.r.source.site) && best.r.speed > next.r.speed) out[0].reason = "fastest for you";
+    }
+    return out;
 }
 
 }  // namespace Sources

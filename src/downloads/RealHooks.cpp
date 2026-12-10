@@ -3,6 +3,7 @@
 #include "DownloadQueue.h"
 #include "GameParts.h"
 #include "SiteRequests.h"
+#include "SiteStats.h"
 
 #include <sys/statvfs.h>
 
@@ -80,6 +81,7 @@ Hooks RealHooks() {
         return Install(file, romDir, consoleId, tempDir);
     };
     h.installed = [] { Platform::RomsChanged(); };
+    h.finished = [](const std::string& site, double speed, bool ok) { AppSiteStats().Record(site, speed, ok); };
     return h;
 }
 

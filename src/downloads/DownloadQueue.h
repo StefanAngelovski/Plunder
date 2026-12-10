@@ -54,6 +54,10 @@ struct Hooks {
     std::function<void(int ms)> sleepMs;
     // A game landed in a ROM folder (optional).
     std::function<void()> installed;
+    // How a game download from a ROM site went (optional; not for art packs): finished
+    // (bytes per second while transferring) or failed at the site (HTTP error, retries
+    // used up). Install problems, cancels and pauses aren't reported.
+    std::function<void(const std::string& site, double bytesPerSecond, bool ok)> finished;
 };
 
 // A game this queue put into a ROM folder, kept (and saved) so it can be removed later.
@@ -100,6 +104,7 @@ private:
     };
 
     void worker();
+    void finishDone(Entry& e, const std::string& lastText);
     void run(int id);
     Entry* find(int id);
     const Entry* find(int id) const;

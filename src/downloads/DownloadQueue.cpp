@@ -455,6 +455,13 @@ void Queue::run(int id) {
         std::lock_guard<std::mutex> l(m_);
         if (Entry* p = find(id)) setFinal(*p, State::Failed, status);
     };
+    const bool reportSite = hooks_.finished && !IsArtEntry(e.consoleId) && !e.site.empty();
+    auto siteFail = [&](const std::string& status) {
+        fail(status);
+        if (reportSite) hooks_.finished(e.site, 0, false);
+    };
+    double transferSecs = 0;
+    long long transferBytes = 0;
 
     const std::string romDir = hooks_.romDir ? hooks_.romDir(e.consoleId) : "";
     if (romDir.empty()) { fail("Download failed (console folder missing)."); return; }
@@ -527,12 +534,17 @@ void Queue::run(int id) {
 
         long status = 0;
         std::string error;
+        const long long before = std::max(0LL, fileSize(partPath));
+        const auto started = Clock::now();
         Http::Result result = hooks_.transfer(part, partPath, progress, &status, &error);
+        transferSecs += std::chrono::duration<double>(Clock::now() - started).count();
+        if (result != Http::Result::Ok) transferBytes += std::max(0LL, std::max(0LL, fileSize(partPath)) - before);
 
         if (result == Http::Result::Ok) {
             const std::string file = work + "/" + part.fileName;
             std::rename(partPath.c_str(), file.c_str());
             long long size = std::max(0LL, fileSize(file));
+            transferBytes += std::max(0LL, size - before);
             {
                 std::lock_guard<std::mutex> l(m_);
                 if (Entry* p = find(id)) {
@@ -585,7 +597,7 @@ void Queue::run(int id) {
                     continue;
                 }
             }
-            fail(discPrefix(e) + "Download failed (HTTP " + std::to_string(status) + ")");
+            siteFail(discPrefix(e) + "Download failed (HTTP " + std::to_string(status) + ")");
             return;
         }
         int retries;
@@ -601,7 +613,7 @@ void Queue::run(int id) {
             }
         }
         if (retries >= kMaxRetries) {
-            fail(discPrefix(e) + "Download failed" + (error.empty() ? "" : ": " + error));
+            siteFail(discPrefix(e) + "Download failed" + (error.empty() ? "" : ": " + error));
             return;
         }
         std::fprintf(stderr, "[Downloads] %s: %s (HTTP %ld), retry %d in %d s\n", e.title.c_str(), error.c_str(), status,
@@ -610,9 +622,17 @@ void Queue::run(int id) {
     }
 
     RemoveTree(work);
-    std::lock_guard<std::mutex> l(m_);
-    Entry* p = find(id);
-    if (!p) return;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* p = find(id);
+        if (!p) return;
+        finishDone(*p, lastText);
+    }
+    if (reportSite) hooks_.finished(e.site, transferBytes / std::max(transferSecs, 0.001), true);
+}
+
+void Queue::finishDone(Entry& entry, const std::string& lastText) {   // m_ held
+    Entry* p = &entry;
     std::string text = lastText;
     if (p->parts.size() > 1) text = "All " + std::to_string(p->parts.size()) + " discs: " + lastText;
     p->bytesDone = p->partsDoneBytes;

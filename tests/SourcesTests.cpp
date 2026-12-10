@@ -5,6 +5,9 @@
 
 #include "catalog/include/Catalog.h"
 #include "sources/Sources.h"
+#include "downloads/SiteStats.h"
+
+#include <unistd.h>
 
 static int g_checks = 0, g_failed = 0;
 static void check(bool ok, const std::string& what, const std::string& detail = "") {
@@ -77,7 +80,69 @@ void testSourcesFor() {
     checkEq(urls(Catalog::SourcesFor("Hexrom", "https://nowhere", "Golden Sun")), "https://nowhere", "unknown page: only itself");
 }
 
+void testSiteStats() {
+    std::printf("sources: site speeds\n");
+    char tmpl[] = "/tmp/sitestatsXXXXXX";
+    const std::string dir = mkdtemp(tmpl);
+    const std::string path = dir + "/site_stats.json";
+    {
+        Downloads::SiteStats st(path);
+        check(!st.Known("Hexrom"), "unknown at first");
+        check(st.Speed("Hexrom") == 0, "no speed yet");
+        st.Record("Hexrom", 1000000, true);
+        check(st.Speed("Hexrom") == 1000000, "first sample is the speed");
+        st.Record("Hexrom", 2000000, true);
+        check(st.Speed("Hexrom") > 1000000 && st.Speed("Hexrom") < 2000000, "smoothed");
+        st.Record("Romspedia", 0, false);
+        check(st.Failures("Romspedia") == 1 && st.Successes("Romspedia") == 0, "failure counted");
+        check(st.Speed("Romspedia") == 0, "a failure has no speed");
+    }
+    Downloads::SiteStats again(path);
+    check(again.Known("Hexrom") && again.Speed("Hexrom") > 1000000, "saved and loaded");
+    check(again.Successes("Hexrom") == 2 && again.Failures("Romspedia") == 1, "counts saved");
+    { std::FILE* f = std::fopen(path.c_str(), "w"); std::fputs("not json", f); std::fclose(f); }
+    Downloads::SiteStats broken(path);
+    check(!broken.Known("Hexrom"), "corrupt file: starts empty");
+}
+
+static Catalog::Source src(const std::string& site, const std::string& title) {
+    return {title, site, "GBA", "https://" + site + "/" + title, ""};
+}
+static std::string order(const std::vector<Sources::Ranked>& v) {
+    std::string s;
+    for (const auto& r : v) s += (s.empty() ? "" : ", ") + r.source.site;
+    return s;
+}
+
+void testRank() {
+    std::printf("sources: best source\n");
+    Downloads::SiteStats st("");
+    std::vector<Catalog::Source> v{src("Hexrom", "Golden Sun"), src("Romspedia", "Golden Sun (EU)"), src("Vimm's Lair", "Golden Sun (USA)")};
+    // No history: region decides (tapped "" = no preference -> USA first), then the tapped one.
+    checkEq(order(Sources::Rank(v, st, "", true)), "Vimm's Lair, Hexrom, Romspedia", "region first, untagged next, then Europe");
+    // The tapped listing's region is the preference.
+    checkEq(order(Sources::Rank(v, st, "Europe", true)), "Romspedia, Hexrom, Vimm's Lair", "Europe preferred");
+    // Vimm needs its check, which this device can't do: it drops behind the direct sites.
+    checkEq(order(Sources::Rank(v, st, "", false)), "Hexrom, Romspedia, Vimm's Lair", "no human check here");
+    // Learned speeds: same region tier, the faster site wins.
+    std::vector<Catalog::Source> w{src("Hexrom", "Golden Sun"), src("Romspedia", "Golden Sun"), src("ConsoleRoms", "Golden Sun")};
+    checkEq(order(Sources::Rank(w, st, "", true)), "Hexrom, Romspedia, ConsoleRoms", "no history: tapped order");
+    st.Record("Romspedia", 5000000, true);
+    st.Record("Hexrom", 300000, true);
+    auto r = Sources::Rank(w, st, "", true);
+    checkEq(order(r), "Romspedia, ConsoleRoms, Hexrom", "fastest first; unknown sites get the default speed");
+    if (!r.empty()) checkEq(r.front().reason, "fastest for you", "reason");
+    // A site that keeps failing goes last, whatever its speed.
+    st.Record("Romspedia", 0, false); st.Record("Romspedia", 0, false); st.Record("Romspedia", 0, false);
+    checkEq(order(Sources::Rank(w, st, "", true)), "ConsoleRoms, Hexrom, Romspedia", "unreliable last");
+    std::vector<Catalog::Source> one{src("Hexrom", "Golden Sun")};
+    auto o = Sources::Rank(one, st, "", true);
+    check(o.size() == 1 && o[0].reason == "only source", "single source");
+}
+
 int main() {
+    testSiteStats();
+    testRank();
     testRegion();
     testMergeKey();
     testSourcesFor();

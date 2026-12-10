@@ -979,7 +979,40 @@ void testArtPackEntries() {
 }
 }  // namespace
 
+void testSiteOutcome() {
+    std::printf("queue: site outcomes\n");
+    const std::string big = pattern(80000, 5);
+    std::string rom = tempDir("q_outcome");
+    FakeNet net;
+    net.files["u/a.gba"] = big;
+    net.failOnCall[2] = 404;   // B: its only try
+    std::vector<std::string> seen;
+    std::vector<double> speeds;
+    std::mutex m;
+    auto hooks = net.hooks(rom);
+    hooks.finished = [&](const std::string& site, double speed, bool ok) {
+        std::lock_guard<std::mutex> l(m);
+        seen.push_back(site + (ok ? ":ok" : ":failed"));
+        speeds.push_back(speed);
+    };
+    Downloads::Queue q(hooks, rom + "/queue.json", 1);
+    auto a = game("A", {"u/a.gba"});
+    a.site = "Hexrom";
+    q.add(a);
+    check(q.waitIdle(5000), "outcome: A finishes");
+    auto b = game("B", {"u/b.gba"});
+    b.site = "Romspedia";
+    q.add(b);
+    check(q.waitIdle(5000), "outcome: B ends");
+    std::lock_guard<std::mutex> l(m);
+    std::string all;
+    for (auto& x : seen) all += (all.empty() ? "" : " ") + x;
+    check(all == "Hexrom:ok Romspedia:failed", "outcome: one report each", all);
+    check(speeds.size() == 2 && speeds[0] > 0, "outcome: a finished download has a speed");
+}
+
 int main() {
+    testSiteOutcome();
     testResume();
     testInstall();
     testQueue();
