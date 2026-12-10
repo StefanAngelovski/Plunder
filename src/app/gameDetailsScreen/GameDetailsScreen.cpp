@@ -39,6 +39,11 @@ GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* ic
 }
 
 GameDetailsScreen::~GameDetailsScreen() {
+    if (hostCheckOpen_) {   // left the page with the check open: keep a passed result, drop the rest
+        std::string cookies, userAgent;
+        bool passed = false;
+        if (Platform::TakeHostCheckResult(cookies, userAgent, passed) && passed) FuckingFast::SetSession(cookies, userAgent);
+    }
     if (placeholder_) SDL_DestroyTexture(placeholder_);
     for (auto* t : shots_) if (t) SDL_DestroyTexture(t);
     for (SDL_Texture* t : {heroTex_, logoTex_, trailerThumb_, blurTex_, coverCard_}) if (t) SDL_DestroyTexture(t);

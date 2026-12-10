@@ -474,6 +474,13 @@ std::string g_hostCheckCookies;
 std::string g_hostCheckAgent;
 
 void PassHostCheck(const std::string& url) {
+    {   // a new check starts clean: drop any result nobody took
+        std::lock_guard<std::mutex> lock(g_hostCheckMutex);
+        g_hostCheckReady = false;
+        g_hostCheckPassed = false;
+        g_hostCheckCookies.clear();
+        g_hostCheckAgent.clear();
+    }
     if (!callActivity("passHostCheck", "(Ljava/lang/String;)Z", url)) {
         std::lock_guard<std::mutex> lock(g_hostCheckMutex);
         g_hostCheckReady = true;
