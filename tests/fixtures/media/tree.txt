@@ -1,0 +1,9 @@
+Named_Snaps/Golden Sun (USA, Europe).png
+Named_Titles/Golden Sun (USA, Europe).png
+Named_Snaps/Golden Sun (Japan).png
+Named_Titles/Advance Wars (USA).png
+Named_Titles/Advance Wars (USA) (Beta).png
+Named_Snaps/Advance Wars (USA) (Beta).png
+Named_Snaps/Mega Man Zero (Europe).png
+Named_Boxarts/Kirby (USA).png
+Named_Snaps/Tetris & Dr. Mario (USA).png

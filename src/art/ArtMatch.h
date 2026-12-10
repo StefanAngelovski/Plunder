@@ -45,6 +45,11 @@ public:
     // Layer 1: the title's key. Layer 2: the part before a subtitle, only when
     // the full title's key isn't listed. "" when neither matches.
     std::string Find(const std::string& title) const;
+    // The value stored under an exact key ("#repo" in a media index); "" if none.
+    std::string Get(const std::string& rawKey) const {
+        auto it = files_.find(rawKey);
+        return it == files_.end() ? "" : it->second;
+    }
     size_t Size() const { return files_.size(); }
     int KeyVersion() const { return keyVersion_; }
 

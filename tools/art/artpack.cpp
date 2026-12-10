@@ -10,11 +10,19 @@
 //       with the app's own matching. CONSOLEMAP: device folder key<TAB>pack key.
 //       Prints a Markdown table.
 //
+//   artpack media TREE_PATHS.txt TRAILERS.tsv REPO OUT.tsv
+//       TREE_PATHS: the libretro repo's file paths (Named_Snaps/<name>.png, Named_Titles/<name>.png).
+//       TRAILERS: LaunchBox name<TAB>video URL<TAB>alternate names (|-separated), see plunder-art
+//       tools/lb-trailers.py. Writes the console's media index: "#plunder-art<TAB>keyVersion<TAB>N",
+//       "#repo<TAB>REPO", then key<TAB>libretro name<TAB>flags (t title, s snap)<TAB>trailer
+//       (a YouTube ID or a video URL; may be empty).
+//
 // Matching lives in src/art/ArtMatch (shared with the app).
 
 #include "art/ArtMatch.h"
 #include "app/consolePolicies/ConsoleFolderMap.h"
 
+#include <cctype>
 #include <cstdio>
 #include <unistd.h>
 #include <fstream>
@@ -55,6 +63,81 @@ int index(const std::string& namesPath, const std::string& outDir) {
         if (fetched.insert(kv.second).second) fetch << kv.second << "\t" << file << "\n";
     }
     std::printf("covers %zu (from %zu names)\n", fetched.size(), names.size());
+    return 0;
+}
+
+// "AbCdEfGhIjK" from YouTube watch / youtu.be / embed / shorts links; other URLs as they are.
+std::string trailerOf(const std::string& url) {
+    static const char* marks[] = {"youtube.com/watch?v=", "youtube.com/watch?feature=player_embedded&v=", "youtu.be/",
+                                  "youtube.com/embed/", "youtube.com/shorts/", "youtube.com/v/"};
+    for (const char* m : marks) {
+        size_t p = url.find(m);
+        if (p == std::string::npos) continue;
+        p += std::string(m).size();
+        std::string id;
+        while (p < url.size() && (std::isalnum((unsigned char)url[p]) || url[p] == '-' || url[p] == '_')) id += url[p++];
+        return id.size() == 11 ? id : "";
+    }
+    if (url.rfind("https://", 0) == 0) return url;
+    return "";
+}
+
+int media(const std::string& treePath, const std::string& trailersPath, const std::string& repo, const std::string& outPath) {
+    std::ifstream tree(treePath);
+    if (!tree) { std::fprintf(stderr, "cannot read %s\n", treePath.c_str()); return 1; }
+    std::map<std::string, std::string> flags;   // libretro name -> "t", "s", "ts"
+    for (std::string line; std::getline(tree, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const bool title = line.rfind("Named_Titles/", 0) == 0, snap = line.rfind("Named_Snaps/", 0) == 0;
+        if ((!title && !snap) || line.size() < 4 || line.compare(line.size() - 4, 4, ".png") != 0) continue;
+        const std::string name = line.substr(line.find('/') + 1, line.size() - line.find('/') - 5);
+        if (name.empty() || !Art::IsRetail(name)) continue;
+        std::string& f = flags[name];
+        if (title && f.find('t') == std::string::npos) f = "t" + f;
+        if (snap && f.find('s') == std::string::npos) f += "s";
+    }
+    // Per key: best region, then the most pictures, then the shortest name.
+    std::map<std::string, std::string> chosen;
+    for (const auto& kv : flags) {
+        const std::string key = Art::Key(kv.first);
+        if (key.empty()) continue;
+        auto it = chosen.find(key);
+        if (it == chosen.end()) { chosen[key] = kv.first; continue; }
+        const std::string& old = it->second;
+        auto rank = [&](const std::string& n) { return std::make_tuple(Art::RegionRank(n), -(int)flags[n].size(), n.size(), n); };
+        if (rank(kv.first) < rank(old)) it->second = kv.first;
+    }
+    std::map<std::string, std::string> trailers;   // key -> trailer (first LaunchBox entry wins)
+    {
+        std::ifstream in(trailersPath);
+        for (std::string line; std::getline(in, line);) {
+            auto f = split(line);
+            if (f.size() < 2) continue;
+            const std::string t = trailerOf(f[1]);
+            if (t.empty()) continue;
+            std::vector<std::string> names{f[0]};
+            if (f.size() >= 3) {
+                size_t start = 0;
+                for (size_t p; (p = f[2].find('|', start)) != std::string::npos; start = p + 1) names.push_back(f[2].substr(start, p - start));
+                names.push_back(f[2].substr(start));
+            }
+            for (const auto& n : names) {
+                const std::string k = Art::Key(n);
+                if (!k.empty()) trailers.emplace(k, t);
+            }
+        }
+    }
+    std::ofstream out(outPath);
+    if (!out) { std::fprintf(stderr, "cannot write %s\n", outPath.c_str()); return 1; }
+    out << "#plunder-art\tkeyVersion\t" << Art::kKeyVersion << "\n#repo\t" << repo << "\n";
+    size_t withTrailer = 0;
+    for (const auto& kv : chosen) {
+        auto t = trailers.find(kv.first);
+        const std::string trailer = t == trailers.end() ? "" : t->second;
+        withTrailer += !trailer.empty();
+        out << kv.first << "\t" << kv.second << "\t" << flags[kv.second] << "\t" << trailer << "\n";
+    }
+    std::printf("media %zu games, %zu with a trailer\n", chosen.size(), withTrailer);
     return 0;
 }
 
@@ -114,6 +197,8 @@ int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "index" && argc == 4) return index(argv[2], argv[3]);
     if (mode == "report" && argc == 5) return report(argv[2], argv[3], argv[4]);
-    std::fprintf(stderr, "usage: artpack index NAMES.txt OUT_DIR\n       artpack report PACKS_DIR CATALOG.tsv CONSOLEMAP.tsv\n");
+    if (mode == "media" && argc == 6) return media(argv[2], argv[3], argv[4], argv[5]);
+    std::fprintf(stderr, "usage: artpack index NAMES.txt OUT_DIR\n       artpack report PACKS_DIR CATALOG.tsv CONSOLEMAP.tsv\n"
+                         "       artpack media TREE_PATHS.txt TRAILERS.tsv REPO OUT.tsv\n");
     return 2;
 }

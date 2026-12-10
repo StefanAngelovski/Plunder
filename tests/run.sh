@@ -50,4 +50,14 @@ mkdir -p "$out/artpack_packs/GBA" && cp "$out/artpack_out/index.tsv" "$out/artpa
 grep -qE '^\| GBA \| Hexrom \| 2 \| 3 \|' "$out/artpack_report.md" || { echo "  FAIL artpack report:"; cat "$out/artpack_report.md"; fail=1; }
 # The report is published as-is: nothing but the Markdown table on stdout.
 grep -qv '^|' "$out/artpack_report.md" && { echo "  FAIL artpack report has non-table lines:"; grep -v '^|' "$out/artpack_report.md" | head -3; fail=1; }
+# artpack media: screenshots per key (from the libretro tree) and trailer links.
+"$out/artpack" media tests/fixtures/media/tree.txt tests/fixtures/media/trailers.tsv libretro-thumbnails/Nintendo_-_Game_Boy_Advance "$out/artpack_out/media.tsv" >/dev/null
+expect media.tsv $'#plunder-art\tkeyVersion\t1'
+expect media.tsv $'#repo\tlibretro-thumbnails/Nintendo_-_Game_Boy_Advance'
+expect media.tsv $'goldensun\tGolden Sun (USA, Europe)\tts\tAbCdEfGhIjK'
+expect media.tsv $'advancewars\tAdvance Wars (USA)\tt\thttps://cdn.akamai.steamstatic.com/steam/apps/1/movie480.mp4'
+expect media.tsv $'megamanzero\tMega Man Zero (Europe)\ts\tZyXwVuTsRqP'
+expect media.tsv $'tetrisanddrmario\tTetris & Dr. Mario (USA)\ts\tQqQqQqQqQqQ'
+refuse media.tsv 'Beta'
+refuse media.tsv 'kirby'
 [ $fail = 0 ] && echo "artpack checks passed" || exit 1

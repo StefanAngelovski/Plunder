@@ -109,6 +109,17 @@ void testIndex() {
         old.Load(path);
         check(old.KeyVersion() == 0, "no header: version 0");
     }
+    {   // A media index: a "#repo" line, and rows with several columns kept whole.
+        const std::string path = "build/tests/media_index.tsv";
+        std::ofstream(path) << "#plunder-art\tkeyVersion\t1\n#repo\tlibretro-thumbnails/X\n"
+                            << "goldensun\tGolden Sun (USA, Europe)\tts\tAbCdEfGhIjK\n";
+        Art::Index ix;
+        check(ix.Load(path), "media: load");
+        checkEq(ix.Get("#repo"), "libretro-thumbnails/X", "media: #repo line");
+        checkEq(ix.Get("nothere"), "", "media: missing key");
+        checkEq(ix.Find("Golden Sun"), "Golden Sun (USA, Europe)\tts\tAbCdEfGhIjK", "media: row kept whole");
+        checkEq(ix.Find("#repo"), "", "media: Find never returns # lines");
+    }
 }
 
 
