@@ -512,8 +512,8 @@ std::vector<Source> SourcesFor(const std::string& site, const std::string& gameU
     if (page == data->byPage.end()) return out;
     const Entry& mine = data->entries[page->second];
     for (const auto& s : mine.sources)
-        if (s.site == site && s.url == gameUrl) { out.front().consoleLabel = s.consoleLabel; out.front().image = s.image; }
-    const std::string k = Sources::MergeKey(mine.consoleKey, title);
+        if (s.site == site && s.url == gameUrl) out.front() = s;   // the listing's own title, label, image
+    const std::string k = Sources::MergeKey(mine.consoleKey, out.front().title);
     if (k.empty()) return out;
     auto it = data->byMergeKey.find(k);
     if (it == data->byMergeKey.end()) return out;

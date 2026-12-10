@@ -42,6 +42,7 @@
 #include "../../../utils/include/StringUtils.h"
 #include "../../ControllerButtons.h"
 #include "../../../downloads/DownloadQueue.h"
+#include "../../../sources/Sources.h"
 
 /// ========================================================== ///
 class MenuSystem;
@@ -61,14 +62,45 @@ class GameDetailsScreen : public Screen {
         // Where the game came from (a Sites id, the game page, the list's cover): its downloads entry.
         void setSource(const std::string& site, const std::string& gameUrl, const std::string& listCoverUrl = "") {
             site_ = site; gameUrl_ = gameUrl; listCoverUrl_ = listCoverUrl;
+            tappedSite_ = site; tappedUrl_ = gameUrl;
         }
+        // The list's title for the game (matches it to the same game on other sites).
+        void setListTitle(const std::string& title) { listTitle_ = title; }
 
     private:
         GameDetails details;
         std::string site_, gameUrl_, listCoverUrl_;
-        std::optional<Downloads::Entry> queueEntry() const;   // this game in the download queue
+        std::optional<Downloads::Entry> queueEntry() const;   // this game (any of its sources) in the download queue
+
+        // Best source: the same game on other sites, ranked in the background; the
+        // Download switches to the best one that has a download (see Sources).
+        struct BestJob {
+            std::mutex mutex;
+            bool done = false;
+            std::vector<Sources::Ranked> ranked;
+            std::optional<Sources::Picked> picked;
+            bool pickBusy = false, pickDone = false;   // a source chosen in the picker
+            int pickIndex = -1;
+            GameDetails pickDetails;
+        };
+        std::shared_ptr<BestJob> best_ = std::make_shared<BestJob>();
+        bool bestStarted_ = false;
+        GameDetails tapped_;                  // the page as opened
+        std::string tappedSite_, tappedUrl_, listTitle_;
+        std::vector<Sources::Ranked> ranked_; // empty until ranked
+        int activeSource_ = -1;               // ranked_ index the Download uses
+        std::string fromReason_;
+        bool userChose_ = false;              // picked in Sources, or pressed Download: no more switching
+        bool pickerOpen_ = false;
+        int pickerFocus_ = 0;
+        void startBest();
+        void pollBest();
+        void useSource(int index, const GameDetails& page, const std::string& reason);
+        void pickSource(int index);
+        void renderPicker(SDL_Renderer* renderer);
+        bool showSourcesRow() const { return ranked_.size() > 1 && activeSource_ >= 0; }
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
-        int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game
+        int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game, 2: Sources
         bool confirmRemove_ = false;     // "Remove <game>?" is open
         void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);
         void removeInstalledGame();

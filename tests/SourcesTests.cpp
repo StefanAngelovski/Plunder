@@ -7,6 +7,7 @@
 #include "sources/Sources.h"
 #include "downloads/SiteStats.h"
 
+#include <map>
 #include <unistd.h>
 
 static int g_checks = 0, g_failed = 0;
@@ -35,6 +36,13 @@ void testRegion() {
     checkEq(Sources::RegionOf("Tetris (World)"), "World", "World");
     checkEq(Sources::RegionOf("Golden Sun"), "", "no tag");
     checkEq(Sources::RegionOf("Golden Sun (UK)"), "Europe", "UK is Europe");
+    // GoodTools country codes: other-language releases, ranked after the main regions.
+    checkEq(Sources::RegionOf("Golden Sun (S)"), "Spain", "S");
+    checkEq(Sources::RegionOf("Golden Sun (I)"), "Italy", "I");
+    checkEq(Sources::RegionOf("Golden Sun (Koma) (G)"), "Germany", "G after a group tag");
+    checkEq(Sources::RegionOf("Golden Sun (Moleia) (F)"), "France", "F");
+    checkEq(Sources::RegionOf("Golden Sun (K)"), "Korea", "K");
+    checkEq(Sources::RegionOf("Golden Sun (Spain)"), "Spain", "Spain spelled out");
 }
 
 void testMergeKey() {
@@ -76,6 +84,8 @@ void testSourcesFor() {
     }
     checkEq(urls(Catalog::SourcesFor("Romspedia", "https://r/gs", "Golden Sun")), "https://r/gs https://h/gs https://v/gs", "from another site");
     checkEq(urls(Catalog::SourcesFor("Hexrom", "https://h/gsbeta", "Golden Sun (Beta)")), "https://h/gsbeta", "beta: only itself");
+    checkEq(urls(Catalog::SourcesFor("Hexrom", "https://h/gs", "Golden Sun GBA ROM Download")),
+            "https://h/gs https://r/gs https://v/gs", "a known page matches by its catalog title");
     checkEq(urls(Catalog::SourcesFor("Hexrom", "https://h/mmx", "Mega Man X")), "https://h/mmx", "Mega Man X alone");
     checkEq(urls(Catalog::SourcesFor("Hexrom", "https://nowhere", "Golden Sun")), "https://nowhere", "unknown page: only itself");
 }
@@ -116,6 +126,9 @@ static std::string order(const std::vector<Sources::Ranked>& v) {
 
 void testRank() {
     std::printf("sources: best source\n");
+    Downloads::SiteStats none("");
+    std::vector<Catalog::Source> langs{src("A", "Golden Sun (S)"), src("B", "Golden Sun"), src("C", "Golden Sun (Japan)")};
+    checkEq(order(Sources::Rank(langs, none, "", true)), "B, C, A", "other languages after Japan");
     Downloads::SiteStats st("");
     std::vector<Catalog::Source> v{src("Hexrom", "Golden Sun"), src("Romspedia", "Golden Sun (EU)"), src("Vimm's Lair", "Golden Sun (USA)")};
     // No history: region decides (tapped "" = no preference -> USA first), then the tapped one.
@@ -140,7 +153,72 @@ void testRank() {
     check(o.size() == 1 && o[0].reason == "only source", "single source");
 }
 
+static Sources::Ranked ranked(const std::string& site) {
+    Sources::Ranked r;
+    r.source = src(site, "Golden Sun");
+    return r;
+}
+
+void testPickUsable() {
+    std::printf("sources: switching to the best source\n");
+    std::vector<Sources::Ranked> v{ranked("Romspedia"), ranked("ConsoleRoms"), ranked("Hexrom"), ranked("Vimm's Lair")};
+    std::vector<std::string> asked;
+    std::map<std::string, GameDetails> pages;
+    pages["https://Romspedia/Golden Sun"].downloadNote = "No download link.";   // broken page
+    pages["https://ConsoleRoms/Golden Sun"].downloadUrl = "https://c/gs.zip";
+    auto fetch = [&](const Catalog::Source& s) { asked.push_back(s.site); return pages[s.url]; };
+    auto r = Sources::PickUsable(v, "https://Hexrom/Golden Sun", fetch, true);
+    check(r.has_value() && r->index == 1, "skips a source without a download");
+    if (r) checkEq(r->details.downloadUrl, "https://c/gs.zip", "the usable source's details");
+    checkEq(std::to_string(asked.size()), "2", "stops at the first usable one");
+    // The tapped page ranks above the rest: nothing to fetch.
+    asked.clear();
+    check(!Sources::PickUsable(v, "https://Romspedia/Golden Sun", fetch, true), "tapped one is best: keep it");
+    check(asked.empty(), "tapped one best: no fetch");
+    // Reaching the tapped one stops the search (it's better than what's below).
+    asked.clear();
+    pages["https://ConsoleRoms/Golden Sun"].downloadUrl = "";
+    check(!Sources::PickUsable(v, "https://Hexrom/Golden Sun", fetch, true), "nothing better than the tapped one");
+    checkEq(std::to_string(asked.size()), "2", "tried only the ones above it");
+    // At most 3 tries.
+    asked.clear();
+    std::vector<Sources::Ranked> many{ranked("A"), ranked("B"), ranked("C"), ranked("D"), ranked("E")};
+    pages["https://D/Golden Sun"].downloadUrl = "https://d/x.zip";
+    check(!Sources::PickUsable(many, "https://E/Golden Sun", fetch, true), "gives up after 3");
+    checkEq(std::to_string(asked.size()), "3", "3 tries");
+    // A human check counts only where it can be done.
+    std::vector<Sources::Ranked> vimm{ranked("Vimm's Lair"), ranked("Hexrom")};
+    pages["https://Vimm's Lair/Golden Sun"].verifyUrl = "https://vimm/check";
+    check(Sources::PickUsable(vimm, "https://Hexrom/Golden Sun", fetch, true).has_value(), "check usable on Android");
+    check(!Sources::PickUsable(vimm, "https://Hexrom/Golden Sun", fetch, false), "check not usable elsewhere");
+}
+
+void testMergeDetails() {
+    std::printf("sources: page keeps the tapped game's look\n");
+    GameDetails tapped;
+    tapped.title = "Golden Sun"; tapped.about = "An RPG."; tapped.iconUrl = "https://h/gs.jpg";
+    tapped.consoleName = "GBA ROMs"; tapped.mappedFolder = "GBA"; tapped.genre = "RPG"; tapped.fileSize = "8 MB";
+    tapped.downloadUrl = "https://h/gs.zip";
+    GameDetails best;
+    best.title = "Golden Sun (USA)"; best.downloadUrl = "https://c/gs.zip"; best.fileSize = "7.9 MB";
+    best.consoleName = "Game Boy Advance"; best.language = "English";
+    GameDetails m = Sources::MergeDetails(tapped, best);
+    checkEq(m.title, "Golden Sun", "title kept");
+    checkEq(m.about, "An RPG.", "about kept");
+    checkEq(m.iconUrl, "https://h/gs.jpg", "cover kept");
+    checkEq(m.mappedFolder, "GBA", "ROM folder kept");
+    checkEq(m.consoleName, "GBA ROMs", "console kept");
+    checkEq(m.downloadUrl, "https://c/gs.zip", "download from the best source");
+    checkEq(m.fileSize, "7.9 MB", "its size");
+    checkEq(m.language, "English", "its region");
+    checkEq(m.genre, "RPG", "missing facts filled from the tapped page");
+    best.about = "Other text.";
+    checkEq(Sources::MergeDetails(tapped, best).about, "An RPG.", "about never replaced");
+}
+
 int main() {
+    testPickUsable();
+    testMergeDetails();
     testSiteStats();
     testRank();
     testRegion();

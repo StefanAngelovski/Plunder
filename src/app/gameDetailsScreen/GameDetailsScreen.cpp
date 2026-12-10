@@ -11,9 +11,13 @@
 #include "../../scraper/Vimm/include/VimmScraper.h"
 #include "../../downloads/Downloads.h"
 #include "../../downloads/GameParts.h"
+#include "../../downloads/SiteStats.h"
+#include "../../catalog/include/Catalog.h"
+#include "../../scraper/Sites.h"
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
     : details(details), iconTexture(iconTexture), triedSession_(VimmAccount::Generation()) {
+    tapped_ = details;
     // Initialize SDL_mixer for cancel sound
     if (Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 2048) == 0) {
         mixerInitialized = true;
@@ -122,8 +126,10 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const State qs = queued ? queued->state : State::Canceled;
     const bool downloading = qs == State::Downloading || qs == State::Finishing;
     const bool installed = qs == State::Done && queued && !queued->installedFiles.empty();
-    if (!installed) actionFocus_ = 0;
-    const int actionH = downloading ? 112 : installed ? 56 + 10 + 48 : 56;
+    const bool sourcesRow = showSourcesRow() && !downloading && !installed;
+    if (!installed && actionFocus_ == 1) actionFocus_ = 0;
+    if (!sourcesRow && actionFocus_ == 2) actionFocus_ = 0;
+    const int actionH = (downloading ? 112 : installed ? 56 + 10 + 48 : 56) + (sourcesRow ? 46 : 0);
     // The cover has the shape picked in Settings -> Cover Shape (cropped to fill),
     // as big as fits above the action buttons.
     bool hasCover = false;
@@ -207,6 +213,26 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                             qs == State::Done ? "Installed \xE2\x9C\x93" : "Download";
         RenderTextCenteredInBox(renderer, GetFont(19, true), label, btn, Color(fg));
         Touch::AddItem(btn, 0);
+        if (sourcesRow) {
+            // "From Hexrom · fastest for you        3 sources ›": opens the Sources picker.
+            SDL_Rect row{actionArea.x, btn.y + btn.h + 10, actionArea.w, 36};
+            const bool on = buttonFocused && actionFocus_ == 2 && !TouchMode();
+            FillRoundedRect(renderer, row, 10, on ? WithAlpha(t.accentPrimary, 60) : WithAlpha(t.textPrimary, 10));
+            if (on) DrawFocusRing(renderer, row, 10, t.accentPrimary, 2, 2);
+            bool picking;
+            {
+                std::lock_guard<std::mutex> lock(best_->mutex);
+                picking = best_->pickBusy;
+            }
+            TTF_Font* sf = GetFont(14, true);
+            const std::string right = std::to_string(ranked_.size()) + " sources \xE2\x80\xBA";
+            const int rwid = TextWidth(sf, right);
+            DrawText(renderer, sf, right, row.x + row.w - 12 - rwid, row.y + 9, t.accentPrimary);
+            const std::string left = picking ? "Loading\xE2\x80\xA6" :
+                "From " + ranked_[activeSource_].source.site + (fromReason_.empty() ? "" : " \xC2\xB7 " + fromReason_);
+            DrawText(renderer, GetFont(14), Ellipsize(GetFont(14), left, row.w - 36 - rwid), row.x + 12, row.y + 9, t.textSecondary);
+            Touch::AddItem(row, 6);
+        }
         if (installed) {
             // Remove game: deletes what this download put into the ROM folder (asks first).
             SDL_Rect rm{actionArea.x, btn.y + btn.h + 10, actionArea.w, 48};
@@ -321,7 +347,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         // the popup / confirmation draws its own hints
     } else if (buttonFocused) {
         const char* action = downloading || qs == State::Queued ? "View downloads" : qs == State::Paused ? "Resume" :
-                             qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : qs == State::Done ? "Details" : "Download";
+                             qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : actionFocus_ == 2 ? "Sources" :
+                             qs == State::Done ? "Details" : "Download";
         DrawHints(renderer, {{"DPAD", "Read about"}, {"A", action}, {"B", "Back"}});
     } else {
         DrawHints(renderer, {{"DPAD", "Scroll, down to Download"}, {"B", "Back"}});
@@ -329,6 +356,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
 
     if (!showDownloadPopup && !(confirmRemove_ && installed) && (qs == State::Failed || qs == State::Done || qs == State::NeedsCheck))
         DrawFooterStatus(renderer, queued->status);   // why it failed / where it went
+    if (pickerOpen_ && !showDownloadPopup) renderPicker(renderer);
     if (showDownloadPopup) {
         RenderDownloadPopup(renderer, downloadPopupMessage);
         Touch::Block();
@@ -394,6 +422,10 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 3) { buttonFocused = true; actionFocus_ = 1; confirmRemove_ = true; return; }
     if (id == 4) { removeInstalledGame(); return; }
     if (id == 5) { confirmRemove_ = false; return; }
+    if (id == 6) { buttonFocused = true; actionFocus_ = 2; pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); return; }
+    if (id == 7) { pickerOpen_ = false; return; }
+    if (id == 8) return;   // the picker panel (not a row)
+    if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
     buttonFocused = true;
     actionFocus_ = 0;
     SDL_Event ev;
@@ -412,6 +444,16 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             showDownloadPopup = false;
         return;
     }
+    if (pickerOpen_) {
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+            const int n = (int)ranked_.size();
+            if (e.cbutton.button == BUTTON_B) pickerOpen_ = false;
+            else if (e.cbutton.button == BUTTON_DPAD_DOWN && n > 0) pickerFocus_ = (pickerFocus_ + 1) % n;
+            else if (e.cbutton.button == BUTTON_DPAD_UP && n > 0) pickerFocus_ = (pickerFocus_ + n - 1) % n;
+            else if (e.cbutton.button == BUTTON_A) { pickerOpen_ = false; pickSource(pickerFocus_); }
+        }
+        return;
+    }
     if (confirmRemove_) {
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
             if (e.cbutton.button == BUTTON_A) removeInstalledGame();
@@ -428,8 +470,14 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         // Activate download button (A = select)
         if (buttonFocused && e.cbutton.button == BUTTON_A) {
             if (actionFocus_ == 1) confirmRemove_ = true;
+            else if (actionFocus_ == 2) { pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); }
             else pressAction(menuSystem);
             return;
+        }
+        // Download / Sources row.
+        if (buttonFocused && showSourcesRow() && !queueEntry()) {
+            if (e.cbutton.button == BUTTON_DPAD_DOWN && actionFocus_ == 0) { actionFocus_ = 2; return; }
+            if (e.cbutton.button == BUTTON_DPAD_UP && actionFocus_ == 2) { actionFocus_ = 0; return; }
         }
         // Installed: Down/Up move between the Installed button and Remove game.
         {
@@ -468,7 +516,11 @@ bool GameDetailsScreen::scrollBy(int dyPixels) {
 std::optional<Downloads::Entry> GameDetailsScreen::queueEntry() const {
     Downloads::Queue* q = Downloads::App();
     if (!q || gameUrl_.empty()) return std::nullopt;
-    return q->forGame(gameUrl_);
+    if (auto e = q->forGame(gameUrl_)) return e;
+    for (const auto& r : ranked_)   // the same game queued or installed from another site
+        if (r.source.url != gameUrl_)
+            if (auto e = q->forGame(r.source.url)) return e;
+    return std::nullopt;
 }
 
 // The Download button: what it does depends on where the game is in the queue.
@@ -512,6 +564,7 @@ void GameDetailsScreen::startDownloadNow() {
         q->retry(queued->id);
         return;
     }
+    userChose_ = true;   // no switching under a running download
     if (gameUrl_.empty()) gameUrl_ = details.downloadUrl;   // opened without a game page: the file names the entry
     Downloads::Entry entry = Downloads::EntryFor(details, site_, gameUrl_);
     if (!listCoverUrl_.empty()) entry.coverUrl = listCoverUrl_;   // the list already cached this one
@@ -604,6 +657,8 @@ void GameDetailsScreen::pollCheck() {
 // Analog stick: smooth scrolling of the About text.
 void GameDetailsScreen::tick() {
     pollCheck();
+    if (!bestStarted_) { bestStarted_ = true; startBest(); }
+    pollBest();
     Uint32 now = SDL_GetTicks();
     float dt = aboutStickTick ? std::min(0.1f, (now - aboutStickTick) / 1000.0f) : 0.0f;
     aboutStickTick = now;
@@ -611,4 +666,152 @@ void GameDetailsScreen::tick() {
     if (amount == 0.0f || aboutMaxScrollPx <= 0.0f) return;
     aboutScrollPx = std::max(0.0f, std::min(aboutScrollPx + amount * 900.0f * dt, aboutMaxScrollPx));   // up to 900 px/s
     aboutScrollTargetPx = aboutScrollPx;
+}
+// ---- Best source ------------------------------------------------------------------------------
+
+namespace {
+GameDetails fetchSourcePage(const Catalog::Source& s) {
+    auto scraper = Sites::Create(s.site);
+    return scraper ? scraper->fetchGameDetails(s.url) : GameDetails{};
+}
+
+std::string speedText(double bytesPerSecond) {
+    char buf[32];
+    if (bytesPerSecond >= 1024.0 * 1024.0) std::snprintf(buf, sizeof buf, "%.1f MB/s", bytesPerSecond / (1024.0 * 1024.0));
+    else std::snprintf(buf, sizeof buf, "%.0f KB/s", bytesPerSecond / 1024.0);
+    return buf;
+}
+}  // namespace
+
+void GameDetailsScreen::startBest() {
+    if (tappedSite_.empty() || tappedUrl_.empty()) return;
+    std::shared_ptr<BestJob> job = best_;
+    const std::string site = tappedSite_, url = tappedUrl_, title = listTitle_.empty() ? tapped_.title : listTitle_;
+    const bool canVerify = Platform::CanVerifyInBrowser();
+    std::thread([job, site, url, title, canVerify] {
+        const auto sources = Catalog::SourcesFor(site, url, title);
+        auto ranked = Sources::Rank(sources, Downloads::AppSiteStats(), Sources::RegionOf(sources.front().title), canVerify);
+        {
+            std::lock_guard<std::mutex> lock(job->mutex);
+            job->ranked = ranked;   // the picker can open while the best page loads
+        }
+        std::optional<Sources::Picked> picked;
+        if (ranked.size() > 1) picked = Sources::PickUsable(ranked, url, fetchSourcePage, canVerify);
+        std::lock_guard<std::mutex> lock(job->mutex);
+        job->picked = picked;
+        job->done = true;
+    }).detach();
+}
+
+void GameDetailsScreen::pollBest() {
+    std::optional<Sources::Picked> picked;
+    bool done = false, pickDone = false;
+    int pickIndex = -1;
+    GameDetails pickDetails;
+    {
+        std::lock_guard<std::mutex> lock(best_->mutex);
+        if (ranked_.empty() && !best_->ranked.empty()) {
+            ranked_ = best_->ranked;
+            for (size_t i = 0; i < ranked_.size(); ++i)
+                if (ranked_[i].source.url == tappedUrl_) activeSource_ = (int)i;
+            if (activeSource_ == 0) fromReason_ = ranked_[0].reason;
+        }
+        if (best_->done) { done = true; best_->done = false; picked = best_->picked; }
+        if (best_->pickDone) { pickDone = true; best_->pickDone = false; pickIndex = best_->pickIndex; pickDetails = best_->pickDetails; }
+    }
+    // Switch only while the user hasn't acted and nothing of this game is in the queue.
+    if (done && picked && !userChose_ && !queueEntry() && !browserOpen_)
+        useSource((int)picked->index, picked->details,
+                  picked->index == 0 && !ranked_[0].reason.empty() ? ranked_[0].reason : "best that works");
+    if (pickDone && pickIndex >= 0 && pickIndex < (int)ranked_.size()) {
+        const bool canVerify = Platform::CanVerifyInBrowser();
+        if (!pickDetails.downloadUrl.empty() || (canVerify && !pickDetails.verifyUrl.empty())) {
+            useSource(pickIndex, pickDetails, "your pick");
+        } else {
+            showDownloadPopup = true;
+            downloadPopupMessage = ranked_[pickIndex].source.site + " has no download for this game right now." +
+                                   (pickDetails.downloadNote.empty() ? "" : " " + pickDetails.downloadNote);
+        }
+    }
+}
+
+void GameDetailsScreen::useSource(int index, const GameDetails& page, const std::string& reason) {
+    const Catalog::Source& s = ranked_[index].source;
+    details = s.url == tappedUrl_ ? tapped_ : Sources::MergeDetails(tapped_, page);
+    site_ = s.site;
+    gameUrl_ = s.url;
+    activeSource_ = index;
+    fromReason_ = reason;
+    triedSession_ = VimmAccount::Generation();
+    std::printf("[Sources] %s: using %s (%s)\n", tapped_.title.c_str(), s.site.c_str(), reason.c_str());
+}
+
+void GameDetailsScreen::pickSource(int index) {
+    if (index < 0 || index >= (int)ranked_.size()) return;
+    userChose_ = true;
+    if (index == activeSource_) return;
+    if (ranked_[index].source.url == tappedUrl_) { useSource(index, tapped_, "your pick"); return; }
+    std::shared_ptr<BestJob> job = best_;
+    {
+        std::lock_guard<std::mutex> lock(job->mutex);
+        if (job->pickBusy) return;
+        job->pickBusy = true;
+    }
+    const Catalog::Source source = ranked_[index].source;
+    std::thread([job, source, index] {
+        GameDetails page = fetchSourcePage(source);
+        std::lock_guard<std::mutex> lock(job->mutex);
+        job->pickBusy = false;
+        job->pickDone = true;
+        job->pickIndex = index;
+        job->pickDetails = page;
+    }).detach();
+}
+
+// Sources: every site with this game, best first; pick one to download from.
+void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
+    using namespace UiUtils;
+    const ThemeColors& t = Theme::getInstance().colors();
+    DrawScrim(renderer);
+    Touch::Block();
+    Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 7);   // outside closes
+    const int n = (int)ranked_.size();
+    const int rowH = 64, shown = std::min(n, std::max(2, (SCREEN_H - 260) / rowH));
+    const int w = PanelWidth(720), x = (SCREEN_W - w) / 2;
+    const int h = 96 + shown * rowH + 20;
+    const int y = (SCREEN_H - h) / 2 - 10;
+    DrawPanel(renderer, SDL_Rect{x, y, w, h}, 24);
+    Touch::AddItem(SDL_Rect{x, y, w, h}, 8);   // the panel itself: nothing
+    DrawText(renderer, GetFont(23, true), "Sources", x + 32, y + 26, t.textPrimary);
+    DrawText(renderer, GetFont(15), "Best first: your region, sites that work, then your download speed", x + 32, y + 60, t.textSecondary);
+    const int first = std::max(0, std::min(pickerFocus_ - shown + 1, n - shown));
+    const Downloads::SiteStats& stats = Downloads::AppSiteStats();
+    for (int i = first; i < first + shown; ++i) {
+        const Sources::Ranked& r = ranked_[i];
+        SDL_Rect row{x + 20, y + 96 + (i - first) * rowH, w - 40, rowH - 8};
+        const bool focus = i == pickerFocus_ && !TouchMode();
+        FillRoundedRect(renderer, row, 12, focus ? WithAlpha(t.accentPrimary, 70) : WithAlpha(t.textPrimary, 8));
+        if (focus) DrawFocusRing(renderer, row, 12, t.accentPrimary, 2, 2);
+        TTF_Font* nf = GetFont(18, true);
+        DrawText(renderer, nf, r.source.site, row.x + 16, row.y + 8, t.textPrimary);
+        int tagX = row.x + 16 + TextWidth(nf, r.source.site) + 12;
+        auto tag = [&](const std::string& text, SDL_Color c) {
+            TTF_Font* tf = GetFont(12, true);
+            SDL_Rect b{tagX, row.y + 10, TextWidth(tf, text) + 16, 20};
+            FillRoundedRect(renderer, b, 10, WithAlpha(c, 60));
+            RenderTextCenteredInBox(renderer, tf, text, b, Color(t.textPrimary));
+            tagX += b.w + 8;
+        };
+        if (i == 0) tag("BEST", t.accentPrimary);
+        if (i == activeSource_) tag("IN USE", SDL_Color{120, 200, 140, 255});
+        std::string sub = r.source.title;
+        if (!r.region.empty()) sub += " \xC2\xB7 " + r.region;
+        sub += " \xC2\xB7 " + (stats.Known(r.source.site) ? speedText(stats.Speed(r.source.site)) + " for you" : std::string("not used yet"));
+        if (stats.Failures(r.source.site) > 0) sub += " \xC2\xB7 " + std::to_string(stats.Failures(r.source.site)) + " failed";
+        TTF_Font* sf = GetFont(14);
+        DrawText(renderer, sf, Ellipsize(sf, sub, row.w - 32), row.x + 16, row.y + 33, t.textSecondary);
+        Touch::AddItem(row, 100 + i);
+    }
+    if (n > shown) DrawScrollbar(renderer, x + w - 14, y + 96, shown * rowH - 8, (float)shown / n, (float)first / std::max(1, n - shown));
+    DrawHints(renderer, {{"DPAD", "Choose"}, {"A", "Use this source"}, {"B", "Close"}});
 }

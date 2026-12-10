@@ -19,7 +19,7 @@
 #include <regex>
 
 // ===================== Internal helper structs & constants ===================== //
-struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl, listCoverUrl; };
+struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl, listCoverUrl, listTitle; };
 enum EventCode { 
     EVENT_CONSOLES_LOADED = 1, 
     EVENT_GAMES_LOADED = 2, 
@@ -383,6 +383,7 @@ void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex
     auto screen = std::make_shared<GameDetailsScreen>(detailsWithTex->details, detailsWithTex->texture);
     screen->setPlaceholderLogo(Sites::LogoPath(currentSite));
     screen->setSource(currentSite, detailsWithTex->gameUrl, detailsWithTex->listCoverUrl);
+    screen->setListTitle(detailsWithTex->listTitle);
     menuSystem->pushScreen(screen);
     delete detailsWithTex;
 }
@@ -476,7 +477,7 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
             details.mappedFolder = getFolderForScrapedConsole(details.consoleName);
         }
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl, game.imagePath};
+        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl, game.imagePath, game.label};
         SDL_PushEvent(&event);
     }).detach();
 }

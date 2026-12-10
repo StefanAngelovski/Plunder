@@ -1,9 +1,12 @@
 #pragma once
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "../catalog/include/Catalog.h"
 #include "../downloads/SiteStats.h"
+#include "../model/GameDetails.h"
 
 // One game on several ROM sites: which listings are the same game, and which
 // one to download from.
@@ -33,5 +36,22 @@ struct Ranked {
 // with no history count as 1 MB/s), then the given order (the tapped one first).
 std::vector<Ranked> Rank(const std::vector<Catalog::Source>& sources, const Downloads::SiteStats& stats,
                          const std::string& preferredRegion, bool canVerify);
+
+struct Picked {
+    size_t index = 0;      // into the ranked list
+    GameDetails details;   // that source's game page
+};
+
+// The source to switch the page's Download to: the first ranked one above the
+// tapped page (tappedUrl) whose page has a download (a URL, or a human check when
+// canVerify). Fetches at most 3 pages. Nothing when the tapped one is best or no
+// better one works.
+std::optional<Picked> PickUsable(const std::vector<Ranked>& ranked, const std::string& tappedUrl,
+                                 const std::function<GameDetails(const Catalog::Source&)>& fetch, bool canVerify);
+
+// The page after switching: the download, size and region from `best`; the title,
+// About text, cover, console and ROM folder from `tapped`; other facts from `best`,
+// or from `tapped` where `best` has none.
+GameDetails MergeDetails(const GameDetails& tapped, const GameDetails& best);
 
 }  // namespace Sources

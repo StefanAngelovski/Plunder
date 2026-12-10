@@ -96,6 +96,16 @@ std::string RegionOf(const std::string& title) {
         if (t == "europe" || t == "eu" || t == "e" || t == "uk" || t == "eur") return "Europe";
         if (t == "japan" || t == "jp" || t == "j" || t == "jpn") return "Japan";
     }
+    // Other countries (GoodTools codes or names): releases in other languages.
+    static const std::pair<const char*, const char*> others[] = {
+        {"f", "France"}, {"france", "France"}, {"fr", "France"}, {"g", "Germany"}, {"germany", "Germany"}, {"de", "Germany"},
+        {"s", "Spain"}, {"spain", "Spain"}, {"es", "Spain"}, {"i", "Italy"}, {"italy", "Italy"}, {"it", "Italy"},
+        {"k", "Korea"}, {"korea", "Korea"}, {"kr", "Korea"}, {"c", "China"}, {"china", "China"}, {"ch", "China"},
+        {"b", "Brazil"}, {"brazil", "Brazil"}, {"br", "Brazil"}, {"nl", "Netherlands"}, {"netherlands", "Netherlands"},
+        {"sw", "Sweden"}, {"sweden", "Sweden"}, {"a", "Australia"}, {"australia", "Australia"}, {"as", "Asia"}, {"asia", "Asia"}};
+    for (const auto& t : tags(title))
+        for (const auto& o : others)
+            if (t == o.first) return o.second;
     return "";
 }
 
@@ -156,6 +166,36 @@ std::vector<Ranked> Rank(const std::vector<Catalog::Source>& sources, const Down
         else if (stats.Known(best.r.source.site) && best.r.speed > next.r.speed) out[0].reason = "fastest for you";
     }
     return out;
+}
+
+std::optional<Picked> PickUsable(const std::vector<Ranked>& ranked, const std::string& tappedUrl,
+                                 const std::function<GameDetails(const Catalog::Source&)>& fetch, bool canVerify) {
+    int tries = 0;
+    for (size_t i = 0; i < ranked.size() && tries < 3; ++i) {
+        if (ranked[i].source.url == tappedUrl) return std::nullopt;
+        ++tries;
+        GameDetails d = fetch(ranked[i].source);
+        if (!d.downloadUrl.empty() || (canVerify && !d.verifyUrl.empty())) return Picked{i, d};
+    }
+    return std::nullopt;
+}
+
+GameDetails MergeDetails(const GameDetails& tapped, const GameDetails& best) {
+    GameDetails m = best;
+    m.title = tapped.title.empty() ? best.title : tapped.title;
+    m.about = tapped.about;
+    m.iconUrl = tapped.iconUrl.empty() ? best.iconUrl : tapped.iconUrl;
+    m.consoleName = tapped.consoleName.empty() ? best.consoleName : tapped.consoleName;
+    m.mappedFolder = tapped.mappedFolder.empty() ? best.mappedFolder : tapped.mappedFolder;
+    auto fill = [](std::string& v, const std::string& from) { if (v.empty()) v = from; };
+    fill(m.publisher, tapped.publisher);
+    fill(m.genre, tapped.genre);
+    fill(m.releaseDate, tapped.releaseDate);
+    fill(m.downloads, tapped.downloads);
+    fill(m.views, tapped.views);
+    fill(m.language, tapped.language);
+    if (m.fields.empty()) m.fields = tapped.fields;
+    return m;
 }
 
 }  // namespace Sources
