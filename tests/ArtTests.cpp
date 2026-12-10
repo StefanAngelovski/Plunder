@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "art/ArtMatch.h"
+#include "art/MediaStore.h"
 #include "art/ArtPacks.h"
 #include "art/CoverShape.h"
 #include "art/ArtworkState.h"
@@ -353,7 +354,68 @@ void testArtworkState() {
 }
 }  // namespace
 
+void testMediaStore() {
+    std::printf("art: media store\n");
+    const std::string root = tempRoot("media");
+    const std::string gz = root + "/fixture.tsv.gz";
+    std::system(("printf '#plunder-art\\tkeyVersion\\t1\\n#repo\\tlibretro-thumbnails/Nintendo_-_Game_Boy_Advance\\n"
+                 "goldensun\\tGolden Sun (USA, Europe)\\tts\\tAbCdEfGhIjK\\n"
+                 "advancewars\\tAdvance Wars (USA)\\tt\\thttps://cdn.example/movie480.mp4\\n"
+                 "megamanzero\\tMega Man Zero (Europe)\\ts\\t\\n"
+                 "tetrisanddrmario\\tTetris & Dr. Mario (USA)\\ts\\t\\n' | gzip > '" + gz + "'").c_str());
+    std::vector<std::string> fetched;
+    bool serve = true;
+    auto fetch = [&](const std::string& url, const std::string& path) {
+        fetched.push_back(url);
+        if (!serve) return false;
+        return std::system(("cp '" + gz + "' '" + path + "'").c_str()) == 0;
+    };
+    long long now = 1000000;
+    Art::MediaStore store(root + "/cache", fetch, [&] { return now; }, /*async=*/false);
+    bool pending = true;
+    auto m = store.Find("GBA", "Golden Sun", &pending);
+    check(m.has_value() && !pending, "media: fetched on first use, then found");
+    check(fetched.size() == 1 && fetched[0] == "https://github.com/StefanAngelovski/plunder-art/releases/latest/download/media-GBA.tsv.gz",
+          "media: the console's index URL", fetched.empty() ? "" : fetched[0]);
+    if (m) {
+        checkEq(m->titleUrl, "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Titles/Golden%20Sun%20%28USA%2C%20Europe%29.png", "media: title URL");
+        checkEq(m->snapUrl, "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Snaps/Golden%20Sun%20%28USA%2C%20Europe%29.png", "media: snap URL");
+        checkEq(m->trailer, "https://www.youtube.com/watch?v=AbCdEfGhIjK", "media: YouTube ID made a link");
+        checkEq(m->youtubeId, "AbCdEfGhIjK", "media: YouTube ID");
+    }
+    auto aw = store.Find("GBA", "Advance Wars (USA)", nullptr);
+    check(aw && aw->snapUrl.empty() && !aw->titleUrl.empty(), "media: title only");
+    check(aw && aw->trailer == "https://cdn.example/movie480.mp4" && aw->youtubeId.empty(), "media: video file trailer");
+    auto mm = store.Find("GBA", "Mega Man Zero", nullptr);
+    check(mm && mm->titleUrl.empty() && mm->trailer.empty(), "media: snap only, no trailer");
+    auto td = store.Find("GBA", "Tetris & Dr. Mario", nullptr);
+    check(td && td->snapUrl.find("Tetris%20%26%20Dr.%20Mario") != std::string::npos, "media: & encoded", td ? td->snapUrl : "");
+    check(!store.Find("GBA", "Not A Game", nullptr), "media: unknown title");
+    check(fetched.size() == 1, "media: cached, not fetched again");
+    // A week later it refreshes, but keeps answering from the cached copy.
+    now += 8LL * 24 * 3600;
+    check(store.Find("GBA", "Golden Sun", nullptr).has_value(), "media: stale copy still answers");
+    check(fetched.size() == 2, "media: stale copy refreshed");
+    // Offline: nothing cached -> nothing, no hang; not retried at once.
+    serve = false;
+    pending = false;
+    check(!store.Find("SFC", "Golden Sun", &pending), "media: offline, nothing");
+    check(!pending, "media: a failed fetch isn't pending");
+    const size_t tries = fetched.size();
+    store.Find("SFC", "Golden Sun", nullptr);
+    check(fetched.size() == tries, "media: failed fetch not retried at once");
+    now += 3600;
+    store.Find("SFC", "Golden Sun", nullptr);
+    check(fetched.size() == tries + 1, "media: retried later");
+    check(!store.Find("", "Golden Sun", nullptr) && fetched.size() == tries + 1, "media: no console, no fetch");
+    // A new store (next app start) reads the cache from disk.
+    serve = false;
+    Art::MediaStore again(root + "/cache", fetch, [&] { return now; }, false);
+    check(again.Find("GBA", "Golden Sun", nullptr).has_value(), "media: cache survives restarts");
+}
+
 int main() {
+    testMediaStore();
     testKeys();
     testRetailAndChoice();
     testIndex();

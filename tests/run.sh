@@ -22,8 +22,8 @@ g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/net/Http.cpp src/downloads/
     -o "$out/download_tests" -lcurl -larchive -ljson-c -lpthread
 "$out/download_tests"
 
-g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp src/art/CoverShape.cpp src/art/ArtworkState.cpp src/downloads/Installer.cpp \
-    src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread
+g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp src/art/CoverShape.cpp src/art/ArtworkState.cpp src/art/MediaStore.cpp src/downloads/Installer.cpp \
+    src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread -lz
 "$out/art_tests"
 
 g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/SourcesTests.cpp src/sources/*.cpp src/downloads/SiteStats.cpp src/catalog/Catalog.cpp src/art/ArtMatch.cpp tools/catalog/stubs.cpp \
