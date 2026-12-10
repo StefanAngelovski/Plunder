@@ -320,11 +320,21 @@ public class PlunderActivity extends SDLActivity {
         });
         frame.addView(trailerWeb, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        Button close = new Button(this);
-        close.setText("Close");
-        close.setAlpha(0.85f);
+        // Close: a dark rounded button like Plunder's own, readable over any video.
+        float dp = getResources().getDisplayMetrics().density;
+        TextView close = new TextView(this);
+        close.setText("\u2715  Close");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        close.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        close.setPadding((int) (18 * dp), (int) (10 * dp), (int) (18 * dp), (int) (10 * dp));
+        android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+        pill.setColor(0xB3101C20);
+        pill.setCornerRadius(24 * dp);
+        pill.setStroke((int) Math.max(1, dp), 0x66FFFFFF);
+        close.setBackground(pill);
         close.setOnClickListener(v -> endTrailer());
-        int margin = (int) (12 * getResources().getDisplayMetrics().density);
+        int margin = (int) (16 * dp);
         android.widget.FrameLayout.LayoutParams closeAt = new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.TOP | android.view.Gravity.END);
@@ -355,6 +365,22 @@ public class PlunderActivity extends SDLActivity {
         trailerWeb.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",
                 "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 + style + "</head><body>" + body + "</body></html>", "text/html", "utf-8", null);
+    }
+
+    // Leaving the app (Home, another app, screen off): the trailer stops playing.
+    @Override
+    protected void onPause() {
+        if (trailerWeb != null) {
+            trailerWeb.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause();});", null);
+            trailerWeb.onPause();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (trailerWeb != null) trailerWeb.onResume();   // stays paused: the player's play button resumes it
     }
 
     private void endTrailer() {

@@ -400,14 +400,18 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                              qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : actionFocus_ == 2 ? "Sources" :
                              qs == State::Done ? "Details" : "Download";
         std::vector<Hint> hints{{"DPAD", "Read about"}, {"A", action}};
-        if (!shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
-        if (canPlayTrailer()) hints.push_back({"Y", "Trailer"});
+        if (!TouchMode()) {   // touch: the picture and trailer tiles are tapped directly
+            if (!shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
+            if (canPlayTrailer()) hints.push_back({"Y", "Trailer"});
+        }
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);
     } else {
         std::vector<Hint> hints{{"DPAD", "Scroll, down to Download"}};
-        if (!shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
-        if (canPlayTrailer()) hints.push_back({"Y", "Trailer"});
+        if (!TouchMode()) {   // touch: the picture and trailer tiles are tapped directly
+            if (!shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
+            if (canPlayTrailer()) hints.push_back({"Y", "Trailer"});
+        }
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);
     }
