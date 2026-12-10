@@ -197,14 +197,21 @@ public class PlunderActivity extends SDLActivity {
             // Volume keys work as everywhere else.
             if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN || key == KeyEvent.KEYCODE_VOLUME_MUTE)
                 return super.dispatchKeyEvent(event);
+            // A button only counts once it was pressed here: the press that opened the trailer lets
+            // go here too (with A/B swapped, that release is "B" and would close it at once).
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) keysDownHere.add(key);
+            } else if (event.getAction() == KeyEvent.ACTION_UP && !keysDownHere.remove(key)) {
+                return true;
+            }
             if (stageOpen) {   // the download screen: Y mutes, B / Back closes, the rest does nothing
-                if (key == KeyEvent.KEYCODE_BUTTON_Y && event.getAction() == KeyEvent.ACTION_UP && trailerWeb != null)
+                if (key == KEY_Y && event.getAction() == KeyEvent.ACTION_UP && trailerWeb != null)
                     trailerWeb.evaluateJavascript("toggleMute()", null);
-                if ((key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE)
+                if ((key == KeyEvent.KEYCODE_BACK || key == KEY_B || key == KeyEvent.KEYCODE_ESCAPE)
                         && event.getAction() == KeyEvent.ACTION_UP) endTrailer();
                 return true;
             }
-            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
+            if (key == KeyEvent.KEYCODE_BACK || key == KEY_B || key == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == KeyEvent.ACTION_UP) {
                     if (trailerFull != null && trailerFullDone != null) trailerFullDone.onCustomViewHidden();
                     else endTrailer();
@@ -212,21 +219,17 @@ public class PlunderActivity extends SDLActivity {
                 return true;
             }
             // A / Start / Enter: play or pause (a controller can't tap the player's play button).
-            if (key == KeyEvent.KEYCODE_BUTTON_A || key == KeyEvent.KEYCODE_BUTTON_START || key == KeyEvent.KEYCODE_DPAD_CENTER
+            if (key == KEY_A || key == KeyEvent.KEYCODE_BUTTON_START || key == KeyEvent.KEYCODE_DPAD_CENTER
                     || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_SPACE) {
-                // Only a press made in the player: the A that opened it lets go here too.
-                if (event.getAction() == KeyEvent.ACTION_DOWN) playKeyDown = true;
-                else if (event.getAction() == KeyEvent.ACTION_UP && playKeyDown && trailerWeb != null) {
-                    playKeyDown = false;
+                if (event.getAction() == KeyEvent.ACTION_UP && trailerWeb != null)
                     trailerWeb.evaluateJavascript("window.togglePlay&&togglePlay()", null);
-                }
                 return true;
             }
             return trailerView.dispatchKeyEvent(event);
         }
         if (verifyView != null) {
             int key = event.getKeyCode();
-            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
+            if (key == KeyEvent.KEYCODE_BACK || key == KEY_B || key == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == KeyEvent.ACTION_UP) {
                     if (verifyWeb != null && verifyWeb.canGoBack()) verifyWeb.goBack();
                     else endVerify("");
@@ -407,7 +410,12 @@ public class PlunderActivity extends SDLActivity {
      * progress with updateDownloadStage and asks downloadStageOpen whether it's still up.
      */
     private static volatile boolean stageOpen = false;
-    private boolean playKeyDown = false;   // A / Start went down while the trailer was open
+    // Plunder's buttons are named as on Nintendo-style handhelds (ControllerButtons.h): A is the
+    // right button, which Android calls BUTTON_B; B is the bottom one (BUTTON_A); Y the left (BUTTON_X).
+    private static final int KEY_A = KeyEvent.KEYCODE_BUTTON_B;
+    private static final int KEY_B = KeyEvent.KEYCODE_BUTTON_A;
+    private static final int KEY_Y = KeyEvent.KEYCODE_BUTTON_X;
+    private final java.util.Set<Integer> keysDownHere = new java.util.HashSet<>();   // pressed while a trailer was up
 
     public static boolean showDownloadStage(String config) {
         final PlunderActivity activity = (PlunderActivity) mSingleton;
@@ -502,7 +510,7 @@ public class PlunderActivity extends SDLActivity {
 
     private void endTrailer() {
         stageOpen = false;
-        playKeyDown = false;
+        keysDownHere.clear();
         if (trailerFull != null) {
             ViewGroup p = (ViewGroup) trailerFull.getParent();
             if (p != null) p.removeView(trailerFull);

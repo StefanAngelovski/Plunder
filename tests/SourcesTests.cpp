@@ -52,6 +52,12 @@ void testMergeKey() {
     check(Sources::MergeKey("GBA", "Golden Sun") != Sources::MergeKey("SFC", "Golden Sun"), "other console");
     checkEq(Sources::MergeKey("GBA", "Golden Sun (Beta)"), "", "beta never merges");
     checkEq(Sources::MergeKey("", "Golden Sun"), "", "unknown console never merges");
+    check(!Sources::MergeKey("@windows", "Hollow Knight Silksong GOG. 7z").empty() &&
+          Sources::MergeKey("@windows", "Hollow Knight Silksong GOG. 7z") == Sources::MergeKey("@windows", "Hollow Knight Silksong v1.0.30000 (GOG)"),
+          "windows uploads: file-name clutter doesn't split a game");
+    checkEq(Sources::MergeKey("SWITCH", "Hollow Knight Silksong [0100A1B2C3D4E000][v0] NSP"), Sources::MergeKey("SWITCH", "Hollow Knight Silksong"),
+            "switch: tags and file type don't split a game");
+    check(Sources::MergeKey("@windows", "Hollow Knight Silksong") != Sources::MergeKey("@windows", "Hollow Knight"), "windows: a sequel stays apart");
     check(Sources::MergeKey("GBA", "Mega Man X") != Sources::MergeKey("GBA", "Mega Man 10"), "X is not 10");
     // A disc, disk side or tape of a game isn't the whole game: never merged.
     checkEq(Sources::MergeKey("ZXS", "Very Big Cave Adventure, The (1986)(CRL Group)(Side B)"), "", "disk side");

@@ -26,7 +26,7 @@ g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPack
     src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread -lz
 "$out/art_tests"
 
-g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/SourcesTests.cpp src/sources/*.cpp src/downloads/SiteStats.cpp src/catalog/Catalog.cpp src/art/ArtMatch.cpp tools/catalog/stubs.cpp \
+g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/SourcesTests.cpp src/sources/*.cpp src/downloads/SiteStats.cpp src/catalog/Catalog.cpp src/art/ArtMatch.cpp src/art/SteamMedia.cpp tools/catalog/stubs.cpp \
     src/utils/HttpUtils.cpp src/net/Http.cpp src/scraper/engine/Blacklist.cpp src/scraper/Vimm/VimmAccount.cpp \
     -o "$out/sources_tests" -lcurl -ljson-c -lz -lpthread
 "$out/sources_tests"

@@ -18,6 +18,7 @@
 #include "../../art/SteamMedia.h"
 #include "../../net/Http.h"
 #include <json-c/json.h>
+#include <set>
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
     : details(details), iconTexture(iconTexture), triedSession_(VimmAccount::Generation()) {
@@ -367,6 +368,11 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         } else if ((qs == State::Failed || qs == State::Done || qs == State::NeedsCheck) && !queued->status.empty()) {
             line = queued->status;
             if (qs == State::Failed) color = red;
+        } else if ((!queued || qs == State::Canceled) && details.downloadUrl.empty() && details.verifyUrl.empty() &&
+                   !details.downloadNote.empty()) {
+            // Unavailable: say why ("This item has no game file to download.").
+            line = details.downloadNote;
+            if (ranked_.size() > 1) line += " Another source may have it.";
         } else if (sourcesRow) {
             bool picking;
             {
@@ -395,7 +401,11 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     stat(Icon::SdCard, details.fileSize, "Size");
     stat(Icon::Calendar, details.releaseDate, "Released");
     stat(Icon::Public, details.language, "Region");
-    if (ranked_.size() > 1) stat(Icon::Hub, std::to_string(ranked_.size()) + " sites", "Sources");
+    if (ranked_.size() > 1) {
+        std::set<std::string> sites;
+        for (const auto& r : ranked_) sites.insert(r.source.site);
+        stat(Icon::Hub, std::to_string(ranked_.size()) + (sites.size() > 1 ? " sites" : " uploads"), "Sources");
+    }
     stat(Icon::Download, details.downloads, "Downloads");
     if (!stats.empty()) {
         const int n = (int)stats.size(), sw = (W - 2 * M) / n;

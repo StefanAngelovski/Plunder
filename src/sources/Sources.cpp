@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "../art/SteamMedia.h"
 #include "../art/ArtMatch.h"
 
 namespace Sources {
@@ -111,7 +112,14 @@ std::string RegionOf(const std::string& title) {
 
 std::string MergeKey(const std::string& consoleKey, const std::string& title) {
     if (consoleKey.empty() || homeComputer(consoleKey) || !Art::IsRetail(title) || partOfGame(title) || goodToolsFlag(title)) return "";
-    std::string key = Art::Key(title);
+    // Windows and modern-console uploads are named like files ("... GOG. 7z", "... v1.0.30000",
+    // "[0100...][v0] NSP"): compare the game's name.
+    std::string name = title;
+    if (Art::UsesSteam(consoleKey)) {
+        const std::string clean = Art::SteamSearchTerm(title);
+        if (!clean.empty()) name = clean;
+    }
+    std::string key = Art::Key(name);
     if (key.empty()) return "";
     if (standaloneX(title)) key += "#x";
     return consoleKey + "\t" + key;
