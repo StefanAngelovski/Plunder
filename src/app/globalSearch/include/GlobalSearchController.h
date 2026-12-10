@@ -12,6 +12,9 @@
 #include "../../../utils/include/UiUtils.h"
 #include "../../screenListing/include/OnscreenKeyboard.h"
 
+// A merged catalog result as a list item: the shown listing opens, "N sites" badge.
+ListItem GlobalResultItem(const Catalog::GlobalResult& r);
+
 // Drives the global "Search all sites" screen (a ListScreen in global mode).
 //
 //   Typing   - on-screen keyboard at the bottom; results update on every key

@@ -66,26 +66,26 @@ bool GlobalSearchController::filtersActive() const { return consoleIdx_ > 0 || s
 
 // ---- Searching -----------------------------------------------------------------------
 
+ListItem GlobalResultItem(const Catalog::GlobalResult& r) {
+    const Catalog::Source& s = r.sources.front();
+    ListItem it;
+    it.label = r.title;
+    it.imagePath = s.image;
+    it.downloadUrl = s.url;
+    it.site = s.site;
+    it.console = s.consoleLabel;
+    it.consoleName = r.consoleName.empty() ? Catalog::ConsoleNameFor(s.consoleLabel) : r.consoleName;
+    std::vector<std::string> seen;
+    for (const auto& x : r.sources)
+        if (std::find(seen.begin(), seen.end(), x.site) == seen.end()) seen.push_back(x.site);
+    it.siteCount = (int)seen.size();
+    return it;
+}
+
 void GlobalSearchController::applyResults(const std::vector<Catalog::GlobalResult>& results, bool live) {
     std::vector<ListItem> items;
     items.reserve(results.size());
-    for (const auto& r : results) {
-        const Catalog::Source& s = r.sources.front();
-        ListItem it;
-        it.label = r.title;
-        it.imagePath = s.image;
-        it.downloadUrl = s.url;
-        it.site = s.site;
-        it.console = s.consoleLabel;
-        it.consoleName = r.consoleName.empty() ? Catalog::ConsoleNameFor(s.consoleLabel) : r.consoleName;
-        {
-            std::vector<std::string> seen;
-            for (const auto& x : r.sources)
-                if (std::find(seen.begin(), seen.end(), x.site) == seen.end()) seen.push_back(x.site);
-            it.siteCount = (int)seen.size();
-        }
-        items.push_back(std::move(it));
-    }
+    for (const auto& r : results) items.push_back(GlobalResultItem(r));
     resultCount_ = items.size();
     liveMode_ = live;
     apply_(items);

@@ -576,6 +576,117 @@ std::vector<Source> SourcesFor(const std::string& site, const std::string& gameU
     return out;
 }
 
+// ---- Browsing every game ------------------------------------------------------------
+
+struct BrowseList {
+    std::shared_ptr<const Data> data;
+    std::vector<uint32_t> order;   // representative entries, A-Z
+};
+
+namespace {
+// The listing that stands for a game: alone, or its group's best region (then first).
+bool representative(const Data& d, uint32_t i) {
+    const Entry& e = d.entries[i];
+    if (e.group == kNoGroup) return true;
+    auto rank = [&](uint32_t j) {
+        const std::string r = Sources::RegionOf(d.entries[j].title);
+        return r == "USA" ? 0 : r.empty() ? 1 : r == "World" ? 2 : r == "Europe" ? 3 : r == "Japan" ? 4 : 5;
+    };
+    uint32_t best = d.groupMembers[d.groupStart[e.group]];
+    for (uint32_t k = d.groupStart[e.group] + 1; k < d.groupStart[e.group + 1]; ++k) {
+        const uint32_t j = d.groupMembers[k];
+        if (rank(j) < rank(best)) best = j;
+    }
+    return best == i;
+}
+
+std::string untagged(const std::string& title) {   // "Golden Sun (USA) [!]" -> "golden sun"
+    std::string s;
+    int depth = 0;
+    for (char c : title) {
+        if (c == '(' || c == '[') { ++depth; continue; }
+        if ((c == ')' || c == ']') && depth > 0) { --depth; continue; }
+        if (depth == 0) s += c;
+    }
+    return NormalizeForSearch(s);
+}
+}  // namespace
+
+std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey) {
+    auto data = current();
+    if (!data) return nullptr;
+    struct Item { std::string key; uint32_t sources; uint32_t index; };
+    std::vector<Item> items;
+    for (uint32_t i = 0; i < (uint32_t)data->entries.size(); ++i) {
+        const Entry& e = data->entries[i];
+        if (!consoleKey.empty() && e.consoleKey != consoleKey) continue;
+        if (e.sources.empty() || !representative(*data, i)) continue;
+        uint32_t n = (uint32_t)e.sources.size();
+        if (e.group != kNoGroup) n = data->groupStart[e.group + 1] - data->groupStart[e.group];
+        // Sort by the name without tags; a name only in another script sorts by its tagged
+        // romanization ("バラブル (Bara Buru)"), and one with no letters at all goes last.
+        std::string key = untagged(e.title);
+        if (key.empty()) key = NormalizeForSearch(e.title);
+        if (key.empty()) key = "\x7f";
+        items.push_back({key, n, i});
+    }
+    std::sort(items.begin(), items.end(), [&](const Item& a, const Item& b) {
+        if (a.key != b.key) return a.key < b.key;
+        if (a.sources != b.sources) return a.sources > b.sources;   // the merged game before its betas
+        return data->entries[a.index].norm < data->entries[b.index].norm;
+    });
+    auto list = std::make_shared<BrowseList>();
+    list->data = data;
+    list->order.reserve(items.size());
+    for (const auto& it : items) list->order.push_back(it.index);
+    return list;
+}
+
+size_t BrowseCount(const BrowseList& list) { return list.order.size(); }
+
+std::vector<GlobalResult> BrowsePage(const BrowseList& list, size_t offset, size_t count) {
+    std::vector<GlobalResult> out;
+    const Data& d = *list.data;
+    for (size_t k = offset; k < list.order.size() && k < offset + count; ++k) {
+        const uint32_t i = list.order[k];
+        const Entry& e = d.entries[i];
+        GlobalResult r;
+        r.title = e.title;
+        r.consoleKey = e.consoleKey;
+        r.mergeGroup = e.group;
+        auto name = d.groupNames.find(e.consoleKey);
+        r.consoleName = name != d.groupNames.end() ? name->second : e.consoleKey;
+        r.sources = e.sources;   // the shown listing first, then the rest of its group
+        if (e.group != kNoGroup)
+            for (uint32_t m = d.groupStart[e.group]; m < d.groupStart[e.group + 1]; ++m)
+                if (d.groupMembers[m] != i)
+                    for (const auto& s : d.entries[d.groupMembers[m]].sources) r.sources.push_back(s);
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
+std::vector<ConsoleGroup> BrowseConsoles() {
+    std::vector<ConsoleGroup> out;
+    auto data = current();
+    if (!data) return out;
+    std::map<std::string, size_t> counts;
+    for (uint32_t i = 0; i < (uint32_t)data->entries.size(); ++i) {
+        const Entry& e = data->entries[i];
+        // Each game once: alone, or the first listing of its group.
+        if (!e.sources.empty() && (e.group == kNoGroup || data->groupMembers[data->groupStart[e.group]] == i))
+            ++counts[e.consoleKey];
+    }
+    for (const ConsoleGroup& g : data->groups) {
+        auto it = counts.find(g.key);
+        if (it == counts.end() || it->second == 0) continue;
+        ConsoleGroup c = g;
+        c.games = it->second;
+        out.push_back(c);
+    }
+    return out;
+}
+
 bool LoadForTest(const std::string& path) {
     auto data = loadFile(path);
     if (!data) return false;

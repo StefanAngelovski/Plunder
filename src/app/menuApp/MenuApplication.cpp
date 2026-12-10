@@ -12,6 +12,7 @@
 #include "../../utils/include/Theme.h"
 #include "../../Version.h"
 #include "../../catalog/include/Catalog.h"
+#include "../globalSearch/include/GlobalSearchController.h"
 #include "../artworkScreen/include/ArtworkScreen.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
 #include "../settingsScreen/include/VimmSessionScreen.h"
@@ -357,7 +358,8 @@ void MenuApplication::handleConsolesLoaded(std::vector<ListItem>* consolesPtr) {
     );
     listScreen->setConsoleIcons(true);
     auto scraper = currentScraper();
-    if (scraper && scraper->browseFromCatalog() && !Catalog::Consoles(currentSite).empty()) listScreen->setSourceNote(Catalog::AgeText());
+    if (currentSite == kAllSites || (scraper && scraper->browseFromCatalog() && !Catalog::Consoles(currentSite).empty()))
+        listScreen->setSourceNote(Catalog::AgeText());
     menuSystem->popScreen();
     menuSystem->pushScreen(listScreen);
     delete consolesPtr;
@@ -396,6 +398,27 @@ void MenuApplication::handleGamesLoaded(GameListData* gameData) {
         gameData->pagination
     );
     newListScreen->setArtConsole(Catalog::ConsoleKeyFor(gameData->consoleName));   // installed cover pack, if any
+    if (gameData->baseUrl.rfind("all:", 0) == 0) {
+        // All Sites: a game opens on its own site, like a search result (the page then picks the best one).
+        std::weak_ptr<ListScreen> weak = newListScreen;
+        newListScreen->onItemSelected2 = [this, weak](const ListItem& game, int index) {
+            int siteIdx = findSiteIndexById(game.site);
+            if (siteIdx < 0) return;
+            currentSiteIndex = siteIdx;
+            currentSite = game.site;
+            currentConsoleName = game.console;
+            auto screen = weak.lock();
+            SDL_Texture* cover = screen && index >= 0 ? screen->getTextureAt(index) : nullptr;
+            menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading game details..."));
+            fetchGameDetailsAsync(game, cover, game.console);
+        };
+        newListScreen->setTallGridMode(true);
+        newListScreen->setSourceNote(Catalog::AgeText());
+        menuSystem->popScreen();
+        menuSystem->pushScreen(newListScreen);
+        delete gameData;
+        return;
+    }
     newListScreen->onItemSelected2 = [this, newListScreen](const ListItem& game, int index) {
         auto scraper = currentScraper();
         if (scraper && scraper->opensList(game.downloadUrl)) {   // a ROM pack (or a zip in one): list its files
@@ -451,6 +474,34 @@ void MenuApplication::updateCurrentScreenAnimations(bool& needsRedraw) {
 }
 
 // ===================== Async Fetch Helpers ===================== //
+// "All Sites": "All games", then every console, each game counted once.
+void MenuApplication::openAllSites() {
+    currentSiteIndex = -1;
+    currentSite = kAllSites;
+    menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading every game"));
+    std::thread([this]() {
+        std::vector<ListItem> consoles;
+        size_t total = 0;
+        for (const auto& c : Catalog::BrowseConsoles()) {
+            ListItem it;
+            it.label = c.name + " (" + std::to_string(c.games) + ")";
+            it.downloadUrl = "all:" + c.key;
+            it.consoleKey = c.key;
+            consoles.push_back(it);
+            total += c.games;
+        }
+        if (!consoles.empty()) {
+            ListItem all;
+            all.label = "All games (" + std::to_string(total) + ")";
+            all.downloadUrl = "all:";
+            consoles.insert(consoles.begin(), all);
+        }
+        SDL_Event event; SDL_zero(event);
+        event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles);
+        SDL_PushEvent(&event);
+    }).detach();
+}
+
 void MenuApplication::fetchConsolesAsync() {
     std::thread([this]() {
         int idx = currentSiteIndex;
@@ -472,7 +523,23 @@ void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool
         GameListData* gameData = new GameListData();
         std::vector<ListItem> catalogGames;
         auto site = currentScraper();
-        if (page == 1 && site && site->browseFromCatalog() && Catalog::Games(currentSite, baseUrl, catalogGames)) {
+        if (baseUrl.rfind("all:", 0) == 0) {
+            // All Sites: every game once, A-Z, a page at a time (the whole list would be too big).
+            std::shared_ptr<const Catalog::BrowseList> list;
+            {
+                std::lock_guard<std::mutex> lock(allBrowseMutex_);
+                if (page == 1 || !allBrowse_[baseUrl]) allBrowse_[baseUrl] = Catalog::Browse(baseUrl.substr(4));
+                list = allBrowse_[baseUrl];
+            }
+            const size_t n = list ? Catalog::BrowseCount(*list) : 0;
+            if (list)
+                for (const auto& r : Catalog::BrowsePage(*list, (size_t)(page - 1) * kAllPageSize, kAllPageSize))
+                    gameData->games.push_back(GlobalResultItem(r));
+            gameData->pagination.currentPage = page;
+            gameData->pagination.totalPages = std::max<int>(1, (int)((n + kAllPageSize - 1) / kAllPageSize));
+            gameData->pagination.baseUrl = baseUrl;
+            gameData->fromCatalog = true;
+        } else if (page == 1 && site && site->browseFromCatalog() && Catalog::Games(currentSite, baseUrl, catalogGames)) {
             // Whole console from the catalog: every game at once, no paging.
             gameData->games = std::move(catalogGames);
             gameData->pagination.currentPage = 1;
@@ -629,6 +696,7 @@ void MenuApplication::setupScreens() {
     carousel->addItem("Rom Sites", "", [this, loadRomSite]() {
         auto romSites = std::make_shared<CarouselMenuScreen>("ROM Sites");
         romSites->setSubtitle("Choose a source");
+        romSites->addItem(kAllSites, "images/mainmenu/romsites.png", [this]() { openAllSites(); });
         for (size_t i = 0; i < siteRegistry.size(); ++i) {
             const auto& sd = siteRegistry[i];
             romSites->addItem(sd.id, "", [this, loadRomSite, i]() { loadRomSite(i); });

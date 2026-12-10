@@ -256,16 +256,18 @@ SDL_Texture* ListScreen::logoFor(SDL_Renderer* renderer, const std::string& site
     return tex;
 }
 
-SDL_Texture* ListScreen::consoleIcon(SDL_Renderer* renderer, const std::string& label) {
-    auto it = iconTextures.find(label);
+SDL_Texture* ListScreen::consoleIcon(SDL_Renderer* renderer, const ListItem& item) {
+    const std::string cacheKey = item.consoleKey.empty() ? item.label : "#" + item.consoleKey;
+    auto it = iconTextures.find(cacheKey);
     if (it != iconTextures.end()) return it->second;
     SDL_Texture* tex = nullptr;
-    if (SDL_Surface* surface = ImageLoader::Load(ConsoleIconPath(label))) {
+    const std::string path = item.consoleKey.empty() ? ConsoleIconPath(item.label) : ConsoleIconPathForKey(item.consoleKey);
+    if (SDL_Surface* surface = ImageLoader::Load(path)) {
         tex = SDL_CreateTextureFromSurface(renderer, surface);
         SDL_FreeSurface(surface);
         if (tex) SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
     }
-    iconTextures[label] = tex;   // misses too
+    iconTextures[cacheKey] = tex;   // misses too
     return tex;
 }
 
@@ -498,7 +500,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                 if (sel) FillRoundedRect(renderer, SDL_Rect{card.x + 8, card.y + 14, 4, card.h - 28}, 2, t.accentPrimary);
                 int textX = card.x + pad;
                 if (consoleIcons_) {
-                    if (SDL_Texture* icon = consoleIcon(renderer, items[index].label)) {
+                    if (SDL_Texture* icon = consoleIcon(renderer, items[index])) {
                         const int is = std::min(36, card.h - 20);
                         const SDL_Color c = sel ? t.accentPrimary : Mix(t.textSecondary, t.textPrimary, 0.3f);
                         SDL_SetTextureColorMod(icon, c.r, c.g, c.b);
@@ -563,7 +565,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (!modalVisible && !global) {
         std::vector<Hint> hints = {{"DPAD", "Navigate"}};
         if (pagination.totalPages > 1) hints.push_back({"LR", "Page"});
-        hints.push_back({"Y", "Search"});
+        if (filterForm && title != "Consoles") hints.push_back({"Y", "Search"});   // what Y opens
         hints.push_back({"A", "Open"});
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);

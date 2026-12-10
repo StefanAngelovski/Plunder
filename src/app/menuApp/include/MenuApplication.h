@@ -1,4 +1,7 @@
 ﻿#pragma once
+#include "../../../catalog/include/Catalog.h"
+#include <map>
+#include <mutex>
 
 #include "MenuSystem.h"
 #include "../../Screen.h"
@@ -52,6 +55,12 @@ private:
     bool running = false;
     std::vector<SiteDescriptor> siteRegistry;
     int currentSiteIndex = -1; // index into siteRegistry
+    // "All Sites": every game once, from the catalog (lists are "all:<console key>", "all:" = every console).
+    static constexpr const char* kAllSites = "All Sites";
+    static constexpr int kAllPageSize = 500;
+    std::mutex allBrowseMutex_;
+    std::map<std::string, std::shared_ptr<const Catalog::BrowseList>> allBrowse_;   // per list, built on its first page
+    void openAllSites();
     std::string currentSite;   // cached convenience (display or id)
     std::string currentConsoleName; // track current console for persistence
     std::unique_ptr<Downloads::Queue> downloads_;   // the app-wide download queue

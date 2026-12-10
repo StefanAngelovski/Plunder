@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -84,6 +85,17 @@ namespace Catalog {
     // never merges (betas, hacks, ...).
     std::vector<Source> SourcesFor(const std::string& site, const std::string& gameUrl, const std::string& title);
 
+    // ---- Browsing every game (the "All Sites" lists) --------------------------------
+    // One entry per game (same game on several sites: once, its best-region listing
+    // shown), A-Z by title ignoring (...) tags. Small: an index into the catalog.
+    struct BrowseList;
+    // A console's games ("" = every console); null without a catalog.
+    std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey);
+    size_t BrowseCount(const BrowseList& list);
+    // Games [offset, offset + count) as merged results (like GlobalSearch's).
+    std::vector<GlobalResult> BrowsePage(const BrowseList& list, size_t offset, size_t count);
+    // Consoles with their game counts (each game once), by name.
+    std::vector<ConsoleGroup> BrowseConsoles();
     // Tests: load a catalog file directly (no download, no background thread).
     bool LoadForTest(const std::string& path);
 

@@ -261,7 +261,34 @@ void testSwitchAllowed() {
           !Sources::QueueStateCounts(State::Canceled), "another site's failed entry doesn't stand for this game");
 }
 
+void testBrowse() {
+    std::printf("sources: browsing every game (All Sites)\n");
+    check(Catalog::LoadForTest("tests/fixtures/sources/catalog.tsv.gz"), "fixture catalog loads");
+    auto gba = Catalog::Browse("GBA");
+    check(gba != nullptr, "GBA list");
+    if (!gba) return;
+    check(Catalog::BrowseCount(*gba) == 6, "6 GBA games (Golden Sun once)", std::to_string(Catalog::BrowseCount(*gba)));
+    std::string titles;
+    for (const auto& r : Catalog::BrowsePage(*gba, 0, 100)) titles += r.title + "[" + std::to_string(r.sources.size()) + "] ";
+    checkEq(titles, "Golden Sun (USA)[3] Golden Sun (Beta)[1] Golden Sun 2[1] Golden Sun - The Lost Age[1] Mega Man 10[1] Mega Man X[1] ",
+            "A-Z (tags ignored), one per game, best region shown");
+    auto page = Catalog::BrowsePage(*gba, 4, 10);
+    check(page.size() == 2 && page[0].title == "Mega Man 10", "a later page", page.empty() ? "" : page[0].title);
+    check(Catalog::BrowsePage(*gba, 6, 10).empty(), "past the end: nothing");
+    auto first = Catalog::BrowsePage(*gba, 0, 1);
+    check(first.size() == 1 && first[0].sources.front().site == "Hexrom" && first[0].consoleKey == "GBA",
+          "opens the shown listing first");
+    auto all = Catalog::Browse("");
+    check(all && Catalog::BrowseCount(*all) == 7, "every console: 7 games");
+    std::string consoles;
+    for (const auto& c : Catalog::BrowseConsoles()) consoles += c.key + "=" + std::to_string(c.games) + " ";
+    check(consoles.find("GBA=6") != std::string::npos && consoles.find("SFC=1") != std::string::npos,
+          "console list counts each game once", consoles);
+    check(Catalog::Browse("NOPE") && Catalog::BrowseCount(*Catalog::Browse("NOPE")) == 0, "unknown console: empty");
+}
+
 int main() {
+    testBrowse();
     testSwitchAllowed();
     testSearchMerge();
     testPickUsable();
