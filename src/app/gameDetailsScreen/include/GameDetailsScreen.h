@@ -137,6 +137,8 @@ class GameDetailsScreen : public Screen {
         bool viewerDragging_ = false;
         void renderViewer(SDL_Renderer* renderer);
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
+        int stripFocus_ = -1;            // controller focus in the screenshot / trailer strip (-1: none)
+        std::vector<int> stripTiles_;    // the strip's tiles as drawn: a shot index, or -1 for the trailer
         int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game, 2: Sources
         bool confirmRemove_ = false;     // "Remove <game>?" is open
         void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);

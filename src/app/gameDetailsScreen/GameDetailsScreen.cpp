@@ -306,6 +306,12 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     {
         const std::vector<int> shots = shotIndexes();
         const bool trailer = canPlayTrailer();
+        stripTiles_.clear();
+        // The controller's focus ring on a strip tile.
+        auto focusRing = [&](const SDL_Rect& tile) {
+            if (stripFocus_ != (int)stripTiles_.size() - 1 || TouchMode()) return;
+            StrokeRoundedRect(renderer, SDL_Rect{tile.x - 4, tile.y - 4, tile.w + 8, tile.h + 8}, 15, 3, t.accentPrimary);
+        };
         if (!shots.empty() || trailer) {
             const int tileH = std::max(72, std::min(120, (bottom - y) / 3)), tileW = tileH * 4 / 3, gap = 12;
             // As many screenshots as fit beside the trailer tile.
@@ -325,6 +331,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     SDL_RenderCopy(renderer, shots_[i], nullptr, &dst);
                 }
                 StrokeRoundedRect(renderer, tile, 12, 1, WithAlpha(t.textPrimary, 40));
+                stripTiles_.push_back(i);
+                focusRing(tile);
                 Touch::AddItem(tile, 20 + i);
                 tx += tileW + gap;
             }
@@ -341,10 +349,13 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     SDL_RenderDrawLine(renderer, cx + dx, cy - half, cx + dx, cy + half);
                 }
                 RenderTextCenteredInBox(renderer, GetFont(14, true), "Trailer", SDL_Rect{tile.x, tile.y + tile.h - 34, tile.w, 26}, Color(t.textPrimary));
+                stripTiles_.push_back(-1);
+                focusRing(tile);
                 Touch::AddItem(tile, 29);
             }
             y += tileH + 18;
         }
+        if (stripFocus_ >= (int)stripTiles_.size()) stripFocus_ = stripTiles_.empty() ? -1 : (int)stripTiles_.size() - 1;
     }
 
     bool aboutHasText = std::any_of(details.about.begin(), details.about.end(), [](unsigned char c) { return !std::isspace(c); });
@@ -395,6 +406,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // ---- Footer (the popup draws its own hints) ---------------------------------------
     if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_) {
         // the popup / confirmation / Sources list / screenshot viewer draws its own hints
+    } else if (stripFocus_ >= 0 && stripFocus_ < (int)stripTiles_.size()) {
+        DrawHints(renderer, {{"DPAD", "Move"}, {"A", stripTiles_[stripFocus_] < 0 ? "Play trailer" : "View"}, {"B", "Back"}});
     } else if (buttonFocused) {
         const char* action = downloading || qs == State::Queued ? "View downloads" : qs == State::Paused ? "Resume" :
                              qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : actionFocus_ == 2 ? "Sources" :
@@ -542,6 +555,28 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         // Back/close (now B is back)
         if (e.cbutton.button == BUTTON_B) { // B = back
             menuSystem.popScreen();
+            return;
+        }
+        // The screenshot / trailer strip: Right goes in, Left / Right move along it,
+        // Left past the first tile goes back to the Download button, Up / Down leave it.
+        const int tiles = (int)stripTiles_.size();
+        if (stripFocus_ >= 0 && tiles > 0) {
+            const auto b = e.cbutton.button;
+            if (b == BUTTON_DPAD_RIGHT) { stripFocus_ = std::min(tiles - 1, stripFocus_ + 1); return; }
+            if (b == BUTTON_DPAD_LEFT) {
+                if (stripFocus_ > 0) --stripFocus_;
+                else { stripFocus_ = -1; buttonFocused = true; actionFocus_ = 0; buttonFocusStart = SDL_GetTicks(); }
+                return;
+            }
+            if (b == BUTTON_DPAD_UP || b == BUTTON_DPAD_DOWN) { stripFocus_ = -1; return; }
+            if (b == BUTTON_A) {
+                const int tile = stripTiles_[std::min(stripFocus_, tiles - 1)];
+                if (tile < 0) playTrailer(); else openViewer(tile);
+                return;
+            }
+        } else if (e.cbutton.button == BUTTON_DPAD_RIGHT && tiles > 0) {
+            stripFocus_ = 0;
+            buttonFocused = false;
             return;
         }
         if (e.cbutton.button == BUTTON_X) { const auto s = shotIndexes(); if (!s.empty()) openViewer(s.front()); return; }

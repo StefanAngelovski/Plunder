@@ -40,6 +40,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Card Size.** New in Settings: Big, Medium or Small game cards (4, 5 or 6 per row on a 16:9 screen), for any cover shape. Until you pick one, your cards stay the size they were.
 - **Search on touch screens.** Filters is now a button inside the search field (with a count of the filters that are on); the big Type / Filters / Search buttons at the bottom are gone, since tapping the field types.
 - **Up to the search field.** With a controller, Up from the top row moves onto the search field: A types, Down goes back to the list. On Search, Right then picks the Filters button.
+- **Screenshots with a controller.** On a game page, Right moves into the screenshot / trailer strip; Left / Right move along it and A opens the picture or plays the trailer.
 - **Trailers** pause when you leave the app (Home, another app, screen off), and their Close button matches the app. On touch screens the game page drops its Screenshots / Trailer buttons: tap the pictures and the trailer tile.
 - **Console icons.** Every console in a site's list has its icon.
 - **Flick to scroll.** A fast drag keeps lists sliding after your finger lifts.
