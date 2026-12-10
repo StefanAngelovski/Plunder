@@ -133,7 +133,9 @@ class GameDetailsScreen : public Screen {
         std::string shotCaptions_[kMaxShots];
         bool viewerOpen_ = false;
         int viewerIndex_ = 0;
-        void startMedia();
+        bool startMedia();
+        std::string mediaKey() const;       // the console's art / media key ("" not known yet)
+        std::string displayTitle() const;   // the name at the top (file-name clutter removed)   // false: not yet (the console isn't known)
         void pollMedia(SDL_Renderer* renderer);
         std::vector<int> shotIndexes() const;   // which of shots_ exist
         bool canPlayTrailer() const;

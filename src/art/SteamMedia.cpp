@@ -97,12 +97,15 @@ std::string decodeEntities(std::string s) {
 
 const char* kSteamAssets = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/";
 // Version of the cache file format: files without it are fetched again.
-constexpr int kCacheFormat = 4;   // 4: editions and dotted names match, so misses are retried
+constexpr int kCacheFormat = 5;   // 4: editions and dotted names match (misses retried); 5: no edition logos
 }  // namespace
 
 bool UsesSteam(const std::string& folderKey) {
     static const std::set<std::string> keys = {"PC", "SWITCH", "PS3", "PS4", "WIIU", "XBOX360"};
-    return keys.count(folderKey) != 0;
+    if (keys.count(folderKey)) return true;
+    // Sites' own console names, filed as "@name" (a catalog's "Windows" games).
+    static const std::set<std::string> windows = {"@windows", "@pc", "@win", "@microsoftwindows", "@pcgames"};
+    return windows.count(lower(folderKey)) != 0;
 }
 
 std::string SteamSearchTerm(const std::string& siteTitle) {
@@ -157,13 +160,14 @@ std::string SteamSearchTerm(const std::string& siteTitle) {
     return trim(out, " .,-_:");
 }
 
-long long SteamPickApp(const std::string& searchJson, const std::string& term) {
+long long SteamPickApp(const std::string& searchJson, const std::string& term, bool* edition) {
+    if (edition) *edition = false;
     const std::string want = Key(term);
     if (want.empty()) return 0;
     json_object* root = json_tokener_parse(searchJson.c_str());
     if (!root) return 0;
     // The exact name; else the name + an edition ("... Enhanced", "... The Definitive Edition").
-    long long id = 0, edition = 0;
+    long long id = 0, editionId = 0;
     json_object* items = get(root, "items");
     if (items && json_object_is_type(items, json_type_array)) {
         for (size_t i = 0; i < json_object_array_length(items) && id == 0; ++i) {
@@ -173,12 +177,15 @@ long long SteamPickApp(const std::string& searchJson, const std::string& term) {
             json_object* v = get(it, "id");
             if (!v) continue;
             if (k == want) id = json_object_get_int64(v);
-            else if (!edition && k.size() > want.size() && k.compare(0, want.size(), want) == 0 &&
+            else if (!editionId && k.size() > want.size() && k.compare(0, want.size(), want) == 0 &&
                      editionKey(k.substr(want.size())))
-                edition = json_object_get_int64(v);
+                editionId = json_object_get_int64(v);
         }
     }
-    if (!id) id = edition;
+    if (!id && editionId) {
+        id = editionId;
+        if (edition) *edition = true;
+    }
     json_object_put(root);
     return id;
 }
@@ -276,13 +283,15 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
     }
     auto found = fetch_("https://store.steampowered.com/api/storesearch/?term=" + urlEncode(term) + "&l=english&cc=US");
     if (!found) return std::nullopt;
-    const long long id = SteamPickApp(*found, term);
+    bool edition = false;
+    const long long id = SteamPickApp(*found, term, &edition);
     std::optional<Media> m;
     if (id != 0) {
         auto details = fetch_("https://store.steampowered.com/api/appdetails?appids=" + std::to_string(id) +
                               "&filters=basic,screenshots,movies,genres,developers&l=english&cc=US");
         if (!details) return std::nullopt;
         m = SteamParseDetails(*details, id);
+        if (m && edition) m->logoUrl.clear();   // it names the other edition: the page shows the game's own title
     }
     const std::string tmp = path + ".tmp";
     {

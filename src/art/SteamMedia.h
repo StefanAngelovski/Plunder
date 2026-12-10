@@ -17,8 +17,9 @@ bool UsesSteam(const std::string& folderKey);
 // "... GOG. 7z", "... [0100...][v0] NSP", "Name (PC ISO)", "Name | 中文" -> the name.
 std::string SteamSearchTerm(const std::string& siteTitle);
 
-// The app id of the storesearch result that is the same game (same Key), 0 if none.
-long long SteamPickApp(const std::string& searchJson, const std::string& term);
+// The app id of the storesearch result that is the same game (same Key), else of the
+// game re-released ("... Enhanced", "... The Definitive Edition"; *edition = true), 0 if none.
+long long SteamPickApp(const std::string& searchJson, const std::string& term, bool* edition = nullptr);
 
 // Media from an appdetails reply: up to 4 screenshots (full size, 1920x1080, else the
 // 600x338 thumbnail), the highlighted trailer's HLS stream, and the page details

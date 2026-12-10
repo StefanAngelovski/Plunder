@@ -20,6 +20,8 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Watch the trailer while it downloads (Android).** Press Download and the game's trailer plays full screen, with the progress in a slim frosted bar along the bottom: percentage, size and speed, then a check when it's ready. B (or "Keep browsing") goes back; Y mutes. The game's art shows until the trailer starts.
 - **Sharper pictures.** Steam screenshots are full size (1920x1080) and trailers start at the best quality (1080p). Retro screenshots are enlarged in whole pixels in the viewer, so pixel art stays crisp.
 - **Steam finds more games.** Names written with dots ("Grand. Theft. Auto. V.v 1.0.3179") are read properly, and a re-release still counts ("Grand Theft Auto V" finds "Grand Theft Auto V Enhanced"). Games that found nothing before look again.
+- **Steam art for more PC games**: games filed under a site's own "Windows" console now get Steam's art too. When Steam only has a re-release (Vice City → "The Definitive Edition"), the page shows your game's own name instead of the re-release's logo, and PC titles drop file-name clutter ("Grand Theft Auto Vice City. 7z" → "Grand Theft Auto Vice City").
+- **Trailers with a controller**: A (or Start) plays and pauses the trailer, and the volume buttons work while a trailer or the download screen is up.
 - Stats a site leaves as "unknown" aren't shown.
 - **Sharper everything.** Text, icons and rounded corners are drawn at your screen's real resolution (crisp on 1080p screens like the Retroid Pocket 5), with real bold weights of the Inter font and smooth icons.
 

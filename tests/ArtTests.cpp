@@ -433,6 +433,8 @@ void testSteamMedia() {
     std::printf("art: steam media\n");
     check(Art::UsesSteam("PC") && Art::UsesSteam("SWITCH") && Art::UsesSteam("PS4"), "steam: PC and modern consoles");
     check(!Art::UsesSteam("GBA") && !Art::UsesSteam("DOS") && !Art::UsesSteam(""), "steam: not retro consoles");
+    check(Art::UsesSteam("@windows") && Art::UsesSteam("@Windows") && Art::UsesSteam("@pc"), "steam: Windows filed under its own name");
+    check(!Art::UsesSteam("@amiga"), "steam: other unknown consoles");
 
     checkEq(Art::SteamSearchTerm("Hollow Knight Silksong v1.0.30"), "Hollow Knight Silksong", "steam term: version");
     checkEq(Art::SteamSearchTerm("Hollow Knight Silksong GOG. 7z"), "Hollow Knight Silksong", "steam term: GOG archive");
@@ -462,7 +464,17 @@ void testSteamMedia() {
         {"type":"app","name":"Grand Theft Auto V Enhanced","id":3240220},
         {"type":"app","name":"Grand Theft Auto: Vice City \u2013 The Definitive Edition","id":1546990}]})";
     check(Art::SteamPickApp(gta, "Grand Theft Auto V") == 3240220, "steam: the name + an edition (Enhanced)");
+    {
+        bool edition = false;
+        Art::SteamPickApp(gta, "Grand Theft Auto V", &edition);
+        check(edition, "steam: tells it's an edition");
+        Art::SteamPickApp(search, "Hollow Knight", &edition);
+        check(!edition, "steam: tells it's the game itself");
+    }
     check(Art::SteamPickApp(gta, "Grand Theft Auto Vice City") == 1546990, "steam: the name + The Definitive Edition");
+    checkEq(Art::SteamSearchTerm("Grand Theft Auto Vice City. 7z"), "Grand Theft Auto Vice City", "steam term: 'Name. 7z'");
+    check(Art::SteamPickApp(R"STEAM({"total":1,"items":[{"type":"app","name":"Grand Theft Auto: Vice City – The Definitive Edition","id":1546990,"price":{"currency":"USD","initial":5999,"final":5999},"tiny_image":"https:\/\/shared.akamai.steamstatic.com\/store_item_assets\/steam\/apps\/1546990\/capsule_231x87.jpg?t=1781138647","metascore":"","platforms":{"windows":true,"mac":false,"linux":false},"streamingvideo":false,"controller_support":"full"}]})STEAM", Art::SteamSearchTerm("Grand Theft Auto Vice City. 7z")) == 1546990,
+          "steam: Vice City from Steam's real reply");
     check(Art::SteamPickApp(R"({"total":2,"items":[{"type":"app","name":"Doom Remastered","id":2},{"type":"app","name":"DOOM","id":1}]})", "Doom") == 1,
           "steam: an exact name beats an edition");
     check(Art::SteamPickApp(R"({"total":1,"items":[{"type":"app","name":"Hollow Knight Silksong","id":3}]})", "Hollow Knight") == 0,
@@ -509,7 +521,9 @@ void testSteamMedia() {
         urls.push_back(url);
         if (!online) return std::nullopt;
         if (url.find("storesearch") != std::string::npos)
-            return url.find("Nothing") != std::string::npos ? std::string(R"({"total":0,"items":[]})") : search;
+            return url.find("Nothing") != std::string::npos ? std::string(R"({"total":0,"items":[]})")
+                 : url.find("Old%20Game") != std::string::npos ? std::string(R"({"total":1,"items":[{"type":"app","name":"Old Game Remastered","id":42}]})")
+                 : search;
         // The details reply is keyed by the app asked for.
         const size_t at = url.find("appids=");
         std::string reply = details;
@@ -547,6 +561,11 @@ void testSteamMedia() {
     }
     auto refreshed = restarted.Find("Hollow Knight");
     check(refreshed && urls.size() == 9 && !refreshed->summary.empty(), "steam: old cache format refetched");
+    // Only a re-release on Steam: its art and text, but not its logo (it names the other edition).
+    auto remaster = restarted.Find("Old Game");
+    check(remaster && !remaster->heroUrls.empty() && remaster->logoUrl.empty(), "steam: an edition's logo isn't used");
+    auto remaster2 = restarted.Find("Old Game");
+    check(remaster2 && remaster2->logoUrl.empty() && urls.size() == 11, "steam: ... nor from the cache");
 }
 
 int main() {

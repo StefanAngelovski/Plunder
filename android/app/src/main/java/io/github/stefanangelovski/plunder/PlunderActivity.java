@@ -194,6 +194,9 @@ public class PlunderActivity extends SDLActivity {
         }
         if (trailerView != null) {
             int key = event.getKeyCode();
+            // Volume keys work as everywhere else.
+            if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN || key == KeyEvent.KEYCODE_VOLUME_MUTE)
+                return super.dispatchKeyEvent(event);
             if (stageOpen) {   // the download screen: Y mutes, B / Back closes, the rest does nothing
                 if (key == KeyEvent.KEYCODE_BUTTON_Y && event.getAction() == KeyEvent.ACTION_UP && trailerWeb != null)
                     trailerWeb.evaluateJavascript("toggleMute()", null);
@@ -205,6 +208,17 @@ public class PlunderActivity extends SDLActivity {
                 if (event.getAction() == KeyEvent.ACTION_UP) {
                     if (trailerFull != null && trailerFullDone != null) trailerFullDone.onCustomViewHidden();
                     else endTrailer();
+                }
+                return true;
+            }
+            // A / Start / Enter: play or pause (a controller can't tap the player's play button).
+            if (key == KeyEvent.KEYCODE_BUTTON_A || key == KeyEvent.KEYCODE_BUTTON_START || key == KeyEvent.KEYCODE_DPAD_CENTER
+                    || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_SPACE) {
+                // Only a press made in the player: the A that opened it lets go here too.
+                if (event.getAction() == KeyEvent.ACTION_DOWN) playKeyDown = true;
+                else if (event.getAction() == KeyEvent.ACTION_UP && playKeyDown && trailerWeb != null) {
+                    playKeyDown = false;
+                    trailerWeb.evaluateJavascript("window.togglePlay&&togglePlay()", null);
                 }
                 return true;
             }
@@ -356,8 +370,14 @@ public class PlunderActivity extends SDLActivity {
                      + "object-fit:contain;background:#000}</style>";
         String body;
         if (youtubeId != null && !youtubeId.isEmpty()) {
-            body = "<iframe src=\"https://www.youtube.com/embed/" + android.net.Uri.encode(youtubeId)
-                 + "?autoplay=1&playsinline=1&rel=0\" allow=\"autoplay; encrypted-media; fullscreen\" allowfullscreen></iframe>";
+            // The IFrame API: it starts the video, and lets a controller play / pause it.
+            body = "<iframe id=\"yt\" src=\"https://www.youtube.com/embed/" + android.net.Uri.encode(youtubeId)
+                 + "?autoplay=1&playsinline=1&rel=0&enablejsapi=1\" allow=\"autoplay; encrypted-media; fullscreen\" allowfullscreen></iframe>"
+                 + "<script>var p=null;window.onYouTubeIframeAPIReady=function(){p=new YT.Player('yt',{events:{"
+                 + "onReady:function(e){e.target.playVideo();}}});};"
+                 + "window.togglePlay=function(){if(!p||!p.getPlayerState)return;"
+                 + "if(p.getPlayerState()===1)p.pauseVideo();else p.playVideo();};</script>"
+                 + "<script src=\"https://www.youtube.com/iframe_api\"></script>";
         } else if (url.contains(".m3u8")) {
             // HLS (Steam trailers): hls.js where the WebView has Media Source, else native playback.
             String js = org.json.JSONObject.quote(url);
@@ -372,6 +392,9 @@ public class PlunderActivity extends SDLActivity {
         } else {
             body = "<video src=\"" + android.text.TextUtils.htmlEncode(url) + "\" controls controlslist=\"nofullscreen\" autoplay playsinline></video>";
         }
+        if (!body.contains("togglePlay"))
+            body += "<script>window.togglePlay=function(){var v=document.querySelector('video');"
+                  + "if(v){if(v.paused)v.play();else v.pause();}};</script>";
         trailerWeb.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",
                 "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 + style + "</head><body>" + body + "</body></html>", "text/html", "utf-8", null);
@@ -384,6 +407,7 @@ public class PlunderActivity extends SDLActivity {
      * progress with updateDownloadStage and asks downloadStageOpen whether it's still up.
      */
     private static volatile boolean stageOpen = false;
+    private boolean playKeyDown = false;   // A / Start went down while the trailer was open
 
     public static boolean showDownloadStage(String config) {
         final PlunderActivity activity = (PlunderActivity) mSingleton;
@@ -478,6 +502,7 @@ public class PlunderActivity extends SDLActivity {
 
     private void endTrailer() {
         stageOpen = false;
+        playKeyDown = false;
         if (trailerFull != null) {
             ViewGroup p = (ViewGroup) trailerFull.getParent();
             if (p != null) p.removeView(trailerFull);

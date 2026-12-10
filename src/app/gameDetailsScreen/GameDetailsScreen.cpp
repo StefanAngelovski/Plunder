@@ -264,7 +264,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             y -= 18;
         } else {
             TTF_Font* tf = GetFont(W >= 1100 ? 44 : 36, Weight::Bold);
-            const std::string title = details.title.empty() ? "Game" : details.title;
+            const std::string title = displayTitle();
             std::vector<std::string> lines = WrapText(tf, ClampTextToLines(title, tf, textW, 2), textW);
             if (lines.size() > 2) lines.resize(2);
             const int tlh = TextHeight(tf) - 4;
@@ -518,7 +518,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // Where it all comes from.
     {
         std::string credit = "Game info from " + (ranked_.empty() || activeSource_ < 0 ? site_ : ranked_[activeSource_].source.site);
-        if (mediaInfo_) credit += heroTex_ || Art::UsesSteam(Art::PackKeyFor(details.mappedFolder)) ? " \xC2\xB7 Pictures from Steam" : " \xC2\xB7 Pictures from libretro-thumbnails";
+        if (mediaInfo_) credit += heroTex_ || Art::UsesSteam(mediaKey()) ? " \xC2\xB7 Pictures from Steam" : " \xC2\xB7 Pictures from libretro-thumbnails";
         TTF_Font* cf = GetFont(13);
         DrawText(renderer, cf, credit, (W - TextWidth(cf, credit)) / 2, py + off, WithAlpha(lo, 150));
         py += 40;
@@ -890,7 +890,7 @@ void GameDetailsScreen::openStage() {
     std::snprintf(ink, sizeof ink, "%s", isLight(t.accentPrimary) ? "#0e1216" : "#ffffff");
     json_object* c = json_object_new_object();
     auto put = [c](const char* k, const std::string& v) { json_object_object_add(c, k, json_object_new_string(v.c_str())); };
-    put("title", details.title.empty() ? listTitle_ : details.title);
+    put("title", displayTitle());
     put("logo", logoTex_ && mediaInfo_ ? mediaInfo_->logoUrl : "");
     const bool trailer = canPlayTrailer();
     put("youtubeId", trailer ? mediaInfo_->youtubeId : "");
@@ -943,7 +943,8 @@ void GameDetailsScreen::tick() {
         else stageOpen_ = false;
     }
     if (!bestStarted_) { bestStarted_ = true; startBest(); }
-    if (!mediaStarted_) { mediaStarted_ = true; startMedia(); }
+    // Once the console is known: the page's details can still be filling in from the sources.
+    if (!mediaStarted_) mediaStarted_ = startMedia();
     pollBest();
     Uint32 now = SDL_GetTicks();
     float dt = stickTick_ ? std::min(0.1f, (now - stickTick_) / 1000.0f) : 0.0f;
@@ -1119,10 +1120,28 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
 
 // ---- Screenshots and trailer ---------------------------------------------------------------------
 
-void GameDetailsScreen::startMedia() {
-    const std::string key = Art::PackKeyFor(details.mappedFolder);
+std::string GameDetailsScreen::mediaKey() const {
+    std::string folder = details.mappedFolder;
+    if (folder.empty() && !details.consoleName.empty()) folder = getFolderForScrapedConsole(details.consoleName);
+    return Art::PackKeyFor(folder);
+}
+
+// The name at the top of the page. PC and modern-console uploads are often file names
+// ("Grand Theft Auto Vice City. 7z", "... v1.0.30"): the name Steam was searched with.
+std::string GameDetailsScreen::displayTitle() const {
+    const std::string title = details.title.empty() ? (listTitle_.empty() ? "Game" : listTitle_) : details.title;
+    if (Art::UsesSteam(mediaKey())) {
+        const std::string clean = Art::SteamSearchTerm(title);
+        if (!clean.empty()) return clean;
+    }
+    return title;
+}
+
+bool GameDetailsScreen::startMedia() {
+    const std::string key = mediaKey();
     const std::string title = listTitle_.empty() ? tapped_.title : listTitle_;
-    if (key.empty() || title.empty()) return;
+    if (key.empty() || title.empty()) return false;
+    SDL_Log("media: looking up \"%s\" for %s", title.c_str(), key.c_str());
     std::shared_ptr<MediaJob> job = media_;
     std::thread([job, key, title] {
         std::optional<Art::Media> m;
@@ -1204,6 +1223,7 @@ void GameDetailsScreen::startMedia() {
         }
         job->done = true;
     }).detach();
+    return true;
 }
 
 void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
