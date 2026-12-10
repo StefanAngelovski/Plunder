@@ -13,7 +13,7 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v3.0.0
 
 ### Improvements in this update
 - New **download manager**. Press Download and keep browsing: games download in the background while you look around, and a small pill at the top shows how far along they are. A short message pops up when a game is saved.
