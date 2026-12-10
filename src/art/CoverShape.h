@@ -12,10 +12,22 @@ bool SaveCoverShape(const std::string& path, CoverShape shape);
 const char* CoverShapeName(CoverShape shape);         // "Wide", "Square", "Portrait"
 CoverShape NextCoverShape(CoverShape shape);          // Wide -> Square -> Portrait -> Wide
 
+// How big game cards are (Settings -> Card Size). On a 16:9 screen: Big = 4
+// cards per row, Medium = 5, Small = 6, whatever the shape.
+enum class CardSize { Small = 0, Medium = 1, Big = 2 };
+
+// Missing file: the size today's layout had for that shape (Wide 4 columns =
+// Big, Square 5 = Medium, Portrait 6 = Small), so nothing changes until chosen.
+CardSize DefaultCardSize(CoverShape shape);
+CardSize LoadCardSize(const std::string& path, CoverShape shape);
+bool SaveCardSize(const std::string& path, CardSize size);
+const char* CardSizeName(CardSize size);              // "Small", "Medium", "Big"
+CardSize NextCardSize(CardSize size);                 // Big -> Medium -> Small -> Big
+
 struct GridLayout { int columns, cardW, cardH, artH; };
 // Card grid for a content area `contentWidth` wide. Each card is the cover
-// (artH tall, cardW - 16 wide) plus a 74 px title strip and padding.
-GridLayout LayoutFor(CoverShape shape, int contentWidth, int gapX);
+// (artH tall, cardW - 16 wide) plus a 58 px title strip and padding.
+GridLayout LayoutFor(CoverShape shape, CardSize size, int contentWidth, int gapX);
 
 // The largest cover box of this shape inside maxW x maxH (game page):
 // Wide 3:2, Square 1:1, Portrait 2:3 (width:height).
@@ -24,5 +36,7 @@ void FitCover(CoverShape shape, int maxW, int maxH, int& w, int& h);
 // The app's setting (ArtPacksApp.cpp): loaded at startup, saved when changed.
 CoverShape CurrentCoverShape();
 void SetCurrentCoverShape(CoverShape shape);
+CardSize CurrentCardSize();
+void SetCurrentCardSize(CardSize size);
 
 }  // namespace Art

@@ -433,7 +433,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (focus_ == -1) hints.push_back({"A", "Download"});
     else if (focus_ >= 0 && focus_ < (int)list.size() && focusAction_ < (int)list[focus_].actions.size())
         hints.push_back({"A", label(list[focus_].actions[focusAction_])});
-    hints.push_back({"Y", "Search"});
+    if (!TouchMode()) hints.push_back({"Y", "Search"});   // touch: tap the field
     hints.push_back({"B", "Back"});
     DrawHints(r, hints);
 }

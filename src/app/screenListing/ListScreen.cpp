@@ -384,8 +384,8 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     int gridColumns, cardW, cardH, gapX, gapY, visibleRows;
     if (imageMode) {
         gapX = 24; gapY = 24;
-        // Settings -> Cover Shape: wide (4 columns on 16:9), square or portrait cards.
-        const Art::GridLayout grid = Art::LayoutFor(Art::CurrentCoverShape(), SCREEN_W - 2 * MARGIN_X, gapX);
+        // Settings -> Cover Shape (wide, square, portrait) and Card Size (4 / 5 / 6 columns on 16:9).
+        const Art::GridLayout grid = Art::LayoutFor(Art::CurrentCoverShape(), Art::CurrentCardSize(), SCREEN_W - 2 * MARGIN_X, gapX);
         gridColumns = grid.columns;
         cardW = grid.cardW;
         cardH = grid.cardH;
@@ -631,7 +631,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (!modalVisible && !global && !searchTyping) {
         std::vector<Hint> hints = {{"DPAD", "Navigate"}};
         if (pagination.totalPages > 1) hints.push_back({"LR", "Page"});
-        if (searchBar_ || (filterForm && title != "Consoles")) hints.push_back({"Y", "Search"});   // what Y opens
+        if (searchBar_ ? !TouchMode() : (filterForm && title != "Consoles")) hints.push_back({"Y", "Search"});   // touch: tap the field
         hints.push_back({"A", "Open"});
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);

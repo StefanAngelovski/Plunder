@@ -309,23 +309,37 @@ void testCoverShape() {
     Art::FitCover(CoverShape::Wide, 312, 436, w, h);
     check(w == 312 && h == 208, "wide", std::to_string(w) + "x" + std::to_string(h));
 
-    auto wide = Art::LayoutFor(CoverShape::Wide, 1184, 24);
+    using Art::CardSize;
+    // Each shape's default size keeps the layout it had before Card Size existed.
+    auto wide = Art::LayoutFor(CoverShape::Wide, Art::DefaultCardSize(CoverShape::Wide), 1184, 24);
     check(wide.columns == 4 && wide.cardH == 254, "wide at 1184: today's layout",
           std::to_string(wide.columns) + " cols, h " + std::to_string(wide.cardH));
     check(wide.artH == wide.cardH - 16 - 58, "wide: art height");
-    auto sq = Art::LayoutFor(CoverShape::Square, 1184, 24);
+    auto sq = Art::LayoutFor(CoverShape::Square, Art::DefaultCardSize(CoverShape::Square), 1184, 24);
     check(std::abs((sq.cardW - 16) - sq.artH) <= 1, "square art is square", std::to_string(sq.cardW) + "x" + std::to_string(sq.artH));
-    check(sq.columns > wide.columns, "square: more columns");
-    auto pt = Art::LayoutFor(CoverShape::Portrait, 1184, 24);
+    check(sq.columns == 5, "square: 5 columns by default", std::to_string(sq.columns));
+    auto pt = Art::LayoutFor(CoverShape::Portrait, Art::DefaultCardSize(CoverShape::Portrait), 1184, 24);
     const float ratio = (float)pt.artH / (pt.cardW - 16);
     check(ratio > 1.45f && ratio < 1.55f, "portrait art is 2:3", std::to_string(ratio));
-    check(pt.columns > sq.columns, "portrait: more columns");
+    check(pt.columns == 6, "portrait: 6 columns by default", std::to_string(pt.columns));
     for (auto shape : {CoverShape::Wide, CoverShape::Square, CoverShape::Portrait}) {
-        auto small = Art::LayoutFor(shape, 600, 24);
-        check(small.columns >= 2 && small.columns <= 8, "columns 2-8 at 600 px");
-        check(small.columns * small.cardW + (small.columns - 1) * 24 <= 600, "fits 600 px");
-        check(small.cardH == small.artH + 16 + 58, "card = art + strip");
+        // Card Size: 4 / 5 / 6 per row on 16:9, whatever the shape.
+        check(Art::LayoutFor(shape, CardSize::Big, 1184, 24).columns == 4, "big: 4 per row");
+        check(Art::LayoutFor(shape, CardSize::Medium, 1184, 24).columns == 5, "medium: 5 per row");
+        check(Art::LayoutFor(shape, CardSize::Small, 1184, 24).columns == 6, "small: 6 per row");
+        for (auto size : {CardSize::Small, CardSize::Medium, CardSize::Big}) {
+            auto small = Art::LayoutFor(shape, size, 600, 24);
+            check(small.columns >= 2 && small.columns <= 8, "columns 2-8 at 600 px");
+            check(small.columns * small.cardW + (small.columns - 1) * 24 <= 600, "fits 600 px");
+            check(small.cardH == small.artH + 16 + 58, "card = art + strip");
+        }
     }
+    const std::string sizePath = dir + "/card_size";
+    check(Art::LoadCardSize(sizePath, CoverShape::Portrait) == CardSize::Small, "no size saved: the shape's old size");
+    check(Art::SaveCardSize(sizePath, CardSize::Medium), "save size");
+    check(Art::LoadCardSize(sizePath, CoverShape::Wide) == CardSize::Medium, "round trip medium");
+    check(Art::NextCardSize(CardSize::Big) == CardSize::Medium && Art::NextCardSize(CardSize::Small) == CardSize::Big, "next size");
+    checkEq(Art::CardSizeName(CardSize::Big), "Big", "size name");
 }
 
 void testArtworkState() {

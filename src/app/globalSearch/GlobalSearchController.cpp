@@ -22,6 +22,16 @@ void drawMagnifier(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
     StrokeRoundedRect(r, SDL_Rect{cx - 9, cy - 9, 15, 15}, 7, 2, c);
     for (int i = 0; i < 6; ++i) FillRoundedRect(r, SDL_Rect{cx + 3 + i, cy + 3 + i, 3, 3}, 1, c);
 }
+
+// "Filters" icon: three slider lines with knobs.
+void drawSliders(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    const int knob[3] = {-4, 4, -1};
+    for (int i = 0; i < 3; ++i) {
+        const int y = cy - 7 + i * 7;
+        FillRoundedRect(r, SDL_Rect{cx - 9, y - 1, 18, 2}, 1, c);
+        FillRoundedRect(r, SDL_Rect{cx + knob[i] - 3, y - 3, 6, 6}, 3, c);
+    }
+}
 }  // namespace
 
 GlobalSearchController::GlobalSearchController(ApplyFn apply) : apply_(std::move(apply)) {}
@@ -292,6 +302,8 @@ std::string GlobalSearchController::footerStatus() const {
 }
 
 std::vector<Hint> GlobalSearchController::hints() const {
+    // Touch: the field types and its Filters button opens filters, so no footer buttons for them.
+    if (TouchMode()) return {{"B", "Back"}};
     return {{"DPAD", "Navigate"}, {"Y", "Type"}, {"X", "Filters"}, {"A", "Open"}, {"B", "Back"}};
 }
 
@@ -307,13 +319,30 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
     Touch::AddButton(bar, typing ? BUTTON_A : BUTTON_Y);
     drawMagnifier(r, bar.x + 26, bar.y + bar.h / 2, typing ? t.accentPrimary : t.textSecondary);
 
-    // Active filter pills on the right
+    // Filters button at the right end of the field (tap, or X): a count badge when any are on.
     TTF_Font* pf = GetFont(14, true);
     std::vector<std::string> pills;
     if (consoleIdx_ > 0) pills.push_back(groups_[consoleIdx_ - 1].name);
     if (siteIdx_ > 0) pills.push_back(sites_[siteIdx_ - 1]);
     if (sortIdx_ > 0) pills.push_back(sortOptions()[sortIdx_]);
-    int px = bar.x + bar.w - 12;
+    TTF_Font* ff = GetFont(16, true);
+    const std::string fLabel = "Filters";
+    const int badgeW = pills.empty() ? 0 : 30;
+    SDL_Rect fbtn{0, bar.y + 6, 36 + TextWidth(ff, fLabel) + 16 + badgeW, bar.h - 12};
+    fbtn.x = bar.x + bar.w - 6 - fbtn.w;
+    const bool on = mode_ == Mode::Filters || !pills.empty();
+    FillRoundedRect(r, fbtn, fbtn.h / 2, on ? WithAlpha(t.accentPrimary, 70) : WithAlpha(t.textPrimary, 14));
+    drawSliders(r, fbtn.x + 22, fbtn.y + fbtn.h / 2, on ? t.textHighlight : t.textSecondary);
+    DrawText(r, ff, fLabel, fbtn.x + 38, fbtn.y + (fbtn.h - TextHeight(ff)) / 2, on ? t.textHighlight : t.textPrimary);
+    if (!pills.empty()) {
+        SDL_Rect badge{fbtn.x + fbtn.w - 12 - 22, fbtn.y + (fbtn.h - 22) / 2, 22, 22};
+        FillRoundedRect(r, badge, 11, t.accentPrimary);
+        RenderTextCenteredInBox(r, GetFont(13, true), std::to_string(pills.size()), badge, Color(t.backgroundDark));
+    }
+    Touch::AddButton(SDL_Rect{fbtn.x - 6, bar.y, fbtn.w + 12, bar.h}, BUTTON_X);   // over the field's own target
+
+    // Active filter pills, left of the button
+    int px = fbtn.x - 10;
     for (auto it = pills.rbegin(); it != pills.rend(); ++it) {
         int w = PillWidth(pf, *it, 10);
         px -= w;

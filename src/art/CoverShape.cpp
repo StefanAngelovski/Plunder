@@ -28,15 +28,43 @@ CoverShape NextCoverShape(CoverShape shape) {
     return shape == CoverShape::Wide ? CoverShape::Square : shape == CoverShape::Square ? CoverShape::Portrait : CoverShape::Wide;
 }
 
-GridLayout LayoutFor(CoverShape shape, int contentWidth, int gapX) {
+CardSize DefaultCardSize(CoverShape shape) {
+    return shape == CoverShape::Wide ? CardSize::Big : shape == CoverShape::Square ? CardSize::Medium : CardSize::Small;
+}
+
+CardSize LoadCardSize(const std::string& path, CoverShape shape) {
+    std::ifstream in(path);
+    std::string word;
+    in >> word;
+    if (word == "small") return CardSize::Small;
+    if (word == "medium") return CardSize::Medium;
+    if (word == "big") return CardSize::Big;
+    return DefaultCardSize(shape);
+}
+
+bool SaveCardSize(const std::string& path, CardSize size) {
+    std::ofstream out(path);
+    out << (size == CardSize::Small ? "small" : size == CardSize::Medium ? "medium" : "big") << "\n";
+    return (bool)out;
+}
+
+const char* CardSizeName(CardSize size) {
+    return size == CardSize::Small ? "Small" : size == CardSize::Medium ? "Medium" : "Big";
+}
+
+CardSize NextCardSize(CardSize size) {
+    return size == CardSize::Big ? CardSize::Medium : size == CardSize::Medium ? CardSize::Small : CardSize::Big;
+}
+
+GridLayout LayoutFor(CoverShape shape, CardSize size, int contentWidth, int gapX) {
     const int padding = 16, strip = 58;   // 8 px inset around the cover; title strip under it
-    const int minCard = shape == CoverShape::Wide ? 260 : shape == CoverShape::Square ? 200 : 150;
-    const int maxColumns = shape == CoverShape::Wide ? 6 : 8;
+    // Narrowest card per size: 4 / 5 / 6 columns at 1184 px (16:9), fewer on narrower screens.
+    const int minCard = size == CardSize::Big ? 270 : size == CardSize::Medium ? 215 : 175;
     GridLayout g{};
-    g.columns = std::max(2, std::min(maxColumns, (contentWidth + gapX) / (minCard + gapX)));
+    g.columns = std::max(2, std::min(8, (contentWidth + gapX) / (minCard + gapX)));
     g.cardW = (contentWidth - (g.columns - 1) * gapX) / g.columns;
     const int artW = g.cardW - padding;
-    if (shape == CoverShape::Wide) g.artH = 254 - padding - strip;              // today's cards
+    if (shape == CoverShape::Wide) g.artH = (artW * 11 + 8) / 16;               // ~3:2 (180 px at 4 columns, as before)
     else if (shape == CoverShape::Square) g.artH = artW;
     else g.artH = (artW * 3 + 1) / 2;                                           // 2:3
     g.cardH = g.artH + padding + strip;

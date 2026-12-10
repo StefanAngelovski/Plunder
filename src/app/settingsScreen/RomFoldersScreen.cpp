@@ -259,7 +259,8 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
     } else {
         if (Platform::CanPickFolder())
-            DrawHints(r, {{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Search"}, {"B", "Back"}});
+            DrawHints(r, TouchMode() ? std::vector<Hint>{{"X", "Type path"}, {"B", "Back"}}
+                                     : std::vector<Hint>{{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Search"}, {"B", "Back"}});
         else
             DrawHints(r, {{"DPAD", "Move"}, {"A", "Change"}, {"X", "Use usual"}, {"Y", "Search"}, {"B", "Back"}});
     }

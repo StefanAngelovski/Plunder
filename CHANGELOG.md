@@ -37,6 +37,8 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **All Sites.** A new card in ROM Sites lists every game from every site, each game once, A to Z: all games together, or one console at a time.
 - **Search consoles.** Console lists (ROM sites, All Sites, Settings > ROM Folders, Settings > Artwork) have a search field on top: Y or tap it and type a name, short forms like "snes", "n64" or "gba" work too. In ROM Folders, "Use usual folder" moved from Y to X.
 - **Search in All Sites game lists.** Search the games of the console you opened (or every game), across all sites.
+- **Card Size.** New in Settings: Big, Medium or Small game cards (4, 5 or 6 per row on a 16:9 screen), for any cover shape. Until you pick one, your cards stay the size they were.
+- **Search on touch screens.** Filters is now a button inside the search field (with a count of the filters that are on); the big Type / Filters / Search buttons at the bottom are gone, since tapping the field types.
 - **Console icons.** Every console in a site's list has its icon.
 - **Flick to scroll.** A fast drag keeps lists sliding after your finger lifts.
 - **Screenshots fill the screen**, with arrows at the sides; swipe to see the next one. The Sources list scrolls with your finger.

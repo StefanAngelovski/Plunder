@@ -57,6 +57,10 @@ void SettingsScreen::updateCheckboxLabel() {
     addItem("Cover Shape", "images/settingsmenu/covershape.png", [this]() {
         Art::SetCurrentCoverShape(Art::NextCoverShape(Art::CurrentCoverShape()));
     });
+    // How many game cards fit in a row
+    addItem("Card Size", "images/settingsmenu/cardsize.png", [this]() {
+        Art::SetCurrentCardSize(Art::NextCardSize(Art::CurrentCardSize()));
+    });
     // Add Clear Cache button
     addItem("Clear Cache", "images/settingsmenu/clearcache.png", [this]() {
         std::cerr << "[DEBUG] Clear Cache pressed!" << std::endl;
@@ -231,6 +235,12 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
         d.badge = Art::CoverShapeName(shape);
         d.badgeOn = shape != Art::CoverShape::Wide;
         d.sublabel = shape == Art::CoverShape::Wide ? "Wide game cards" : shape == Art::CoverShape::Square ? "Square game cards" : "Tall game cards, like boxes";
+    } else if (label == "Card Size") {
+        const Art::CardSize size = Art::CurrentCardSize();
+        d.badge = Art::CardSizeName(size);
+        d.badgeOn = true;
+        const int columns = Art::LayoutFor(Art::CurrentCoverShape(), size, UiUtils::SCREEN_W - 2 * UiUtils::MARGIN_X, 24).columns;
+        d.sublabel = std::to_string(columns) + " game cards per row";
     } else if (label == "Clear Cache") {
         d.sublabel = "Remove cached cover images";
         if (cacheClearedFlash) {

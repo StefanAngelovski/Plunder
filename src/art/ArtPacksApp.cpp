@@ -24,4 +24,18 @@ void SetCurrentCoverShape(CoverShape shape) {
     SaveCoverShape(Platform::AppPath("cover_shape.txt"), shape);
 }
 
+namespace {
+CardSize& sizeSetting() {
+    static CardSize size = LoadCardSize(Platform::AppPath("card_size.txt"), CurrentCoverShape());
+    return size;
+}
+}  // namespace
+
+CardSize CurrentCardSize() { return sizeSetting(); }
+
+void SetCurrentCardSize(CardSize size) {
+    sizeSetting() = size;
+    SaveCardSize(Platform::AppPath("card_size.txt"), size);
+}
+
 }  // namespace Art
