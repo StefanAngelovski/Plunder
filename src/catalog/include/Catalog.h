@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,7 +52,8 @@ namespace Catalog {
         std::string title;
         std::string consoleKey;    // unified console (device ROM folder, e.g. "GBA")
         std::string consoleName;   // display name, e.g. "GBA"
-        std::vector<Source> sources;   // the game's listings on every site (same retail game merged), best-placed first
+        std::vector<Source> sources;   // the game's listings on every site (same retail game merged), best region first
+        uint32_t mergeGroup = 0xFFFFFFFFu;   // internal: the catalog's same-game group
     };
 
     // Unified consoles across sites (same device ROM folder = same console).

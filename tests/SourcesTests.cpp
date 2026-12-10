@@ -234,6 +234,12 @@ void testSearchMerge() {
     }
     check(gsGba == 1, "Golden Sun (GBA) listed once", all);
     check(sites == 3, "with its 3 sites", all);
+    // The merged result opens the best-region listing (USA), not whichever title is shortest.
+    for (const auto& r : results)
+        if (r.consoleKey == "GBA" && r.sources.size() == 3) {
+            checkEq(r.title, "Golden Sun (USA)", "merged result shows the USA listing");
+            checkEq(r.sources.front().site, "Hexrom", "and opens it");
+        }
     check(all.find("Golden Sun (Beta)") != std::string::npos, "the beta stays its own result", all);
     check(all.find("[SFC,1]") != std::string::npos, "the SNES listing stays apart", all);
     q.site = "Romspedia";
@@ -241,7 +247,22 @@ void testSearchMerge() {
         for (const auto& s : r.sources) check(s.site == "Romspedia", "site filter still applies", s.site);
 }
 
+void testSwitchAllowed() {
+    std::printf("sources: when the page may change source\n");
+    using Downloads::State;
+    check(Sources::SwitchAllowed(std::nullopt, false, false), "nothing queued: yes");
+    check(Sources::SwitchAllowed(State::Failed, false, false), "a failed download: yes (another site may work)");
+    check(Sources::SwitchAllowed(State::Canceled, false, false), "a canceled one: yes");
+    for (State st : {State::Queued, State::Downloading, State::Finishing, State::Paused, State::NeedsCheck, State::Done})
+        check(!Sources::SwitchAllowed(st, false, false), "active or installed: no", std::to_string((int)st));
+    check(!Sources::SwitchAllowed(std::nullopt, true, false), "user pressed Download or picked: no");
+    check(!Sources::SwitchAllowed(std::nullopt, false, true), "human check / page reload running: no");
+    check(Sources::QueueStateCounts(State::Downloading) && !Sources::QueueStateCounts(State::Failed) &&
+          !Sources::QueueStateCounts(State::Canceled), "another site's failed entry doesn't stand for this game");
+}
+
 int main() {
+    testSwitchAllowed();
     testSearchMerge();
     testPickUsable();
     testMergeDetails();

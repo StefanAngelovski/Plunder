@@ -198,4 +198,13 @@ GameDetails MergeDetails(const GameDetails& tapped, const GameDetails& best) {
     return m;
 }
 
+bool QueueStateCounts(Downloads::State state) {
+    return state != Downloads::State::Failed && state != Downloads::State::Canceled;
+}
+
+bool SwitchAllowed(const std::optional<Downloads::State>& queued, bool userActed, bool checkRunning) {
+    if (userActed || checkRunning) return false;
+    return !queued || !QueueStateCounts(*queued);
+}
+
 }  // namespace Sources

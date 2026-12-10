@@ -94,6 +94,8 @@ class GameDetailsScreen : public Screen {
         bool userChose_ = false;              // picked in Sources, or pressed Download: no more switching
         bool pickerOpen_ = false;
         int pickerFocus_ = 0;
+        std::optional<Downloads::State> queuedState() const;
+        bool checkRunning() const;   // the human check or the page reload after it
         void startBest();
         void pollBest();
         void useSource(int index, const GameDetails& page, const std::string& reason);

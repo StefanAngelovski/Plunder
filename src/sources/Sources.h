@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../catalog/include/Catalog.h"
+#include "../downloads/DownloadQueue.h"
 #include "../downloads/SiteStats.h"
 #include "../model/GameDetails.h"
 
@@ -53,5 +54,15 @@ std::optional<Picked> PickUsable(const std::vector<Ranked>& ranked, const std::s
 // About text, cover, console and ROM folder from `tapped`; other facts from `best`,
 // or from `tapped` where `best` has none.
 GameDetails MergeDetails(const GameDetails& tapped, const GameDetails& best);
+
+// Whether a queue entry of another source stands for this game on the page: an
+// active or installed one does; a failed or canceled one doesn't (another site may work).
+bool QueueStateCounts(Downloads::State state);
+
+// Whether the page may still change the source its Download uses: not after the user
+// pressed Download or picked a source, not while a human check or page reload runs,
+// and not while the game is queued, downloading or installed (a failed or canceled
+// entry doesn't stop it).
+bool SwitchAllowed(const std::optional<Downloads::State>& queued, bool userActed, bool checkRunning);
 
 }  // namespace Sources

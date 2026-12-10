@@ -38,9 +38,11 @@ struct SiteData {
 };
 // One merged game for global search. `norm` is " " + normalized title, so
 // " word" finds matches at the start of any word.
+constexpr uint32_t kNoGroup = 0xFFFFFFFFu;
 struct Entry {
     std::string title, norm, squashed, consoleKey;   // squashed = norm without spaces
     std::vector<Source> sources;
+    uint32_t group = kNoGroup;   // same-game group (Sources::MergeKey), kNoGroup = never merged
 };
 struct Data {
     std::map<std::string, SiteData> sites;
@@ -49,9 +51,18 @@ struct Data {
     std::vector<Entry> entries;
     std::vector<ConsoleGroup> groups;
     std::unordered_map<std::string, std::string> groupNames;
-    std::unordered_map<std::string, std::vector<size_t>> byMergeKey;   // Sources::MergeKey -> entries
-    std::unordered_map<std::string, size_t> byPage;                    // site + '\t' + game page -> entry
+    // Compact indexes (a few MB for ~400k listings, small enough for the handhelds):
+    // pages: hash(site + '\t' + game page) -> entry, sorted (checked against the entry);
+    // groups: entries of group g are groupMembers[groupStart[g] .. groupStart[g + 1]).
+    std::vector<std::pair<uint64_t, uint32_t>> pages;
+    std::vector<uint32_t> groupStart, groupMembers;
 };
+
+uint64_t hash64(const std::string& s) {   // FNV-1a
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+    return h;
+}
 
 std::mutex g_mutex;
 std::shared_ptr<const Data> g_data;   // swapped atomically under g_mutex
@@ -141,13 +152,30 @@ int scoreFor(const std::string& norm, const std::string& squashed, const std::st
 }
 
 void buildMergeIndex(Data& data) {
+    std::vector<std::pair<uint64_t, uint32_t>> keys;   // hash(MergeKey) -> entry
     for (size_t i = 0; i < data.entries.size(); ++i) {
         const Entry& e = data.entries[i];
         if (e.sources.empty()) continue;
-        for (const auto& s : e.sources) data.byPage.emplace(s.site + "\t" + s.url, i);
+        for (const auto& s : e.sources) data.pages.emplace_back(hash64(s.site + "\t" + s.url), (uint32_t)i);
         const std::string k = Sources::MergeKey(e.consoleKey, e.sources.front().title);
-        if (!k.empty()) data.byMergeKey[k].push_back(i);
+        if (!k.empty()) keys.emplace_back(hash64(k), (uint32_t)i);
     }
+    std::sort(data.pages.begin(), data.pages.end());
+    data.pages.shrink_to_fit();
+    std::sort(keys.begin(), keys.end());
+    data.groupMembers.reserve(keys.size());
+    for (size_t a = 0; a < keys.size();) {
+        size_t b = a;
+        while (b < keys.size() && keys[b].first == keys[a].first) ++b;
+        const uint32_t g = (uint32_t)data.groupStart.size();
+        data.groupStart.push_back((uint32_t)data.groupMembers.size());
+        for (size_t j = a; j < b; ++j) {
+            data.entries[keys[j].second].group = g;
+            data.groupMembers.push_back(keys[j].second);
+        }
+        a = b;
+    }
+    data.groupStart.push_back((uint32_t)data.groupMembers.size());
 }
 
 void buildGlobal(Data& data) {
@@ -477,6 +505,7 @@ std::vector<GlobalResult> GlobalSearch(const GlobalQuery& query) {
         GlobalResult r;
         r.title = e.title;
         r.consoleKey = e.consoleKey;
+        r.mergeGroup = e.group;
         auto name = data->groupNames.find(e.consoleKey);
         r.consoleName = name != data->groupNames.end() ? name->second : e.consoleKey;
         for (const Source& s : e.sources)
@@ -485,22 +514,33 @@ std::vector<GlobalResult> GlobalSearch(const GlobalQuery& query) {
         scored.emplace_back(score, std::move(r));
     }
     sortResults(scored, query.sort, !q.empty());
-    // One result per game: listings of the same retail game (Sources::MergeKey) join
-    // the best-placed one, which keeps its title; its sources gain the others'.
+    // One result per game: listings of the same retail game (same merge group) join
+    // the best-placed one. The listing that represents it (title, first source: what
+    // opens) is the best region: USA, untagged, World, Europe, Japan, then the rest.
+    auto regionRank = [](const std::string& title) {
+        const std::string r = Sources::RegionOf(title);
+        return r == "USA" ? 0 : r.empty() ? 1 : r == "World" ? 2 : r == "Europe" ? 3 : r == "Japan" ? 4 : 5;
+    };
     out.reserve(scored.size());
-    std::unordered_map<std::string, size_t> games;   // merge key -> index in out
+    std::unordered_map<uint32_t, size_t> games;   // merge group -> index in out
     for (auto& p : scored) {
-        const std::string k = Sources::MergeKey(p.second.consoleKey, p.second.title);
-        if (!k.empty()) {
-            auto it = games.find(k);
+        GlobalResult& r = p.second;
+        if (r.mergeGroup != kNoGroup) {
+            auto it = games.find(r.mergeGroup);
             if (it != games.end()) {
-                auto& into = out[it->second].sources;
-                into.insert(into.end(), p.second.sources.begin(), p.second.sources.end());
+                GlobalResult& into = out[it->second];
+                if (regionRank(r.title) < regionRank(into.title)) {
+                    r.sources.insert(r.sources.end(), into.sources.begin(), into.sources.end());
+                    into.sources = std::move(r.sources);
+                    into.title = r.title;
+                } else {
+                    into.sources.insert(into.sources.end(), r.sources.begin(), r.sources.end());
+                }
                 continue;
             }
-            games.emplace(k, out.size());
+            games.emplace(r.mergeGroup, out.size());
         }
-        out.push_back(std::move(p.second));
+        out.push_back(std::move(r));
     }
     return out;
 }
@@ -523,17 +563,15 @@ std::vector<Source> SourcesFor(const std::string& site, const std::string& gameU
     out.push_back({title, site, "", gameUrl, ""});
     auto data = current();
     if (!data) return out;
-    auto page = data->byPage.find(site + "\t" + gameUrl);
-    if (page == data->byPage.end()) return out;
-    const Entry& mine = data->entries[page->second];
-    for (const auto& s : mine.sources)
-        if (s.site == site && s.url == gameUrl) out.front() = s;   // the listing's own title, label, image
-    const std::string k = Sources::MergeKey(mine.consoleKey, out.front().title);
-    if (k.empty()) return out;
-    auto it = data->byMergeKey.find(k);
-    if (it == data->byMergeKey.end()) return out;
-    for (size_t i : it->second)
-        for (const auto& s : data->entries[i].sources)
+    const uint64_t h = hash64(site + "\t" + gameUrl);
+    const Entry* mine = nullptr;
+    for (auto it = std::lower_bound(data->pages.begin(), data->pages.end(), std::make_pair(h, (uint32_t)0));
+         it != data->pages.end() && it->first == h && !mine; ++it)
+        for (const auto& s : data->entries[it->second].sources)
+            if (s.site == site && s.url == gameUrl) { mine = &data->entries[it->second]; out.front() = s; break; }
+    if (!mine || mine->group == kNoGroup) return out;
+    for (uint32_t j = data->groupStart[mine->group]; j < data->groupStart[mine->group + 1]; ++j)
+        for (const auto& s : data->entries[data->groupMembers[j]].sources)
             if (!(s.site == site && s.url == gameUrl)) out.push_back(s);
     return out;
 }

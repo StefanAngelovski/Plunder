@@ -130,7 +130,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const State qs = queued ? queued->state : State::Canceled;
     const bool downloading = qs == State::Downloading || qs == State::Finishing;
     const bool installed = qs == State::Done && queued && !queued->installedFiles.empty();
-    const bool sourcesRow = showSourcesRow() && !downloading && !installed;
+    const bool sourcesRow = showSourcesRow() && Sources::SwitchAllowed(queued ? std::optional<State>(qs) : std::nullopt, false, false);
     if (!installed && actionFocus_ == 1) actionFocus_ = 0;
     if (!sourcesRow && actionFocus_ == 2) actionFocus_ = 0;
     const int actionH = (downloading ? 112 : installed ? 56 + 10 + 48 : 56) + (sourcesRow ? 46 : 0);
@@ -555,7 +555,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             return;
         }
         // Download / Sources row.
-        if (buttonFocused && showSourcesRow() && !queueEntry()) {
+        if (buttonFocused && showSourcesRow() && Sources::SwitchAllowed(queuedState(), false, false)) {
             if (e.cbutton.button == BUTTON_DPAD_DOWN && actionFocus_ == 0) { actionFocus_ = 2; return; }
             if (e.cbutton.button == BUTTON_DPAD_UP && actionFocus_ == 2) { actionFocus_ = 0; return; }
         }
@@ -597,15 +597,26 @@ std::optional<Downloads::Entry> GameDetailsScreen::queueEntry() const {
     Downloads::Queue* q = Downloads::App();
     if (!q || gameUrl_.empty()) return std::nullopt;
     if (auto e = q->forGame(gameUrl_)) return e;
-    for (const auto& r : ranked_)   // the same game queued or installed from another site
+    for (const auto& r : ranked_)   // the same game queued or installed from another site (not a failed try)
         if (r.source.url != gameUrl_)
-            if (auto e = q->forGame(r.source.url)) return e;
+            if (auto e = q->forGame(r.source.url); e && Sources::QueueStateCounts(e->state)) return e;
     return std::nullopt;
+}
+
+std::optional<Downloads::State> GameDetailsScreen::queuedState() const {
+    auto e = queueEntry();
+    return e ? std::optional<Downloads::State>(e->state) : std::nullopt;
+}
+
+bool GameDetailsScreen::checkRunning() const {
+    std::lock_guard<std::mutex> lock(refetch_->mutex);
+    return refetch_->busy || browserOpen_;
 }
 
 // The Download button: what it does depends on where the game is in the queue.
 void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
     using Downloads::State;
+    userChose_ = true;   // from here on the page keeps this source
     std::optional<Downloads::Entry> queued = queueEntry();
     Downloads::Queue* q = Downloads::App();
     if (queued && q) {
@@ -800,11 +811,12 @@ void GameDetailsScreen::pollBest() {
         if (best_->done) { done = true; best_->done = false; picked = best_->picked; }
         if (best_->pickDone) { pickDone = true; best_->pickDone = false; pickIndex = best_->pickIndex; pickDetails = best_->pickDetails; }
     }
-    // Switch only while the user hasn't acted and nothing of this game is in the queue.
-    if (done && picked && !userChose_ && !queueEntry() && !browserOpen_)
+    // Switch only while the user hasn't acted, no check runs, and the game isn't queued.
+    if (done && picked && Sources::SwitchAllowed(queuedState(), userChose_, checkRunning()))
         useSource((int)picked->index, picked->details,
                   picked->index == 0 && !ranked_[0].reason.empty() ? ranked_[0].reason : "best that works");
-    if (pickDone && pickIndex >= 0 && pickIndex < (int)ranked_.size()) {
+    // A pick that lands after a download or check started is dropped.
+    if (pickDone && pickIndex >= 0 && pickIndex < (int)ranked_.size() && Sources::SwitchAllowed(queuedState(), false, checkRunning())) {
         const bool canVerify = Platform::CanVerifyInBrowser();
         if (!pickDetails.downloadUrl.empty() || (canVerify && !pickDetails.verifyUrl.empty())) {
             useSource(pickIndex, pickDetails, "your pick");
