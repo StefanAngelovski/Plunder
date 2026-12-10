@@ -11,6 +11,7 @@ namespace Http {
 struct Request {
     std::string url;
     std::string postData;              // non-empty: POST it (application/x-www-form-urlencoded)
+    bool forcePost = false;            // POST even with an empty postData
     std::string cookieFile;            // Netscape cookie file sent with the request and its redirects
     std::string referer;
     std::string userAgent;             // default: "curl/<version>", what the sites got from the curl tool before
@@ -18,6 +19,7 @@ struct Request {
     long timeoutSeconds = 0;           // whole transfer; 0 = no limit (a stalled transfer still stops after 60 s)
     bool failOnHttpError = true;       // status >= 400 is a failure (and its body isn't kept)
     bool compressed = true;            // ask for gzip; off for file downloads
+    bool keepHeaders = false;          // Fetch: put the last response's header lines in Response::headers
     bool resume = false;               // Download: continue an existing file (HTTP Range)
 };
 
@@ -25,6 +27,7 @@ struct Response {
     bool ok = false;
     long status = 0;                   // last HTTP status (after redirects), 0 if none
     std::string body;
+    std::string headers;               // raw header lines of the last response (only with keepHeaders)
     std::string error;                 // why it failed, for logs
 };
 

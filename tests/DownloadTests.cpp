@@ -16,6 +16,7 @@
 #include "downloads/Installer.h"
 #include "downloads/DownloadQueue.h"
 #include "downloads/GameParts.h"
+#include "net/FuckingFast.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -1118,7 +1119,30 @@ void testSiteOutcome() {
     check(speeds.size() == 2 && speeds[0] > 0, "outcome: a finished download has a speed");
 }
 
+void testFuckingFast() {
+    std::printf("fuckingfast: links and session\n");
+    const std::string page = "https://fuckingfast.co/n9ppgxae4ldr#Kingdom_Two_Crowns_--_fitgirl-repacks.site_--_.rar";
+    check(FuckingFast::IsPageUrl(page), "ff: part page is a page url");
+    check(!FuckingFast::IsPageUrl("https://dl.fuckingfast.co/dl/abc"), "ff: dl host is not a page");
+    check(!FuckingFast::IsPageUrl("https://datanodes.to/x/y.rar"), "ff: other host is not a page");
+    check(FuckingFast::GoUrl("https://fuckingfast.co/n9ppgxae4ldr#x.rar") == "https://fuckingfast.co/f/n9ppgxae4ldr/go", "ff: go url");
+    check(FuckingFast::RedirectFrom("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nHx-Redirect: https://dl.fuckingfast.co/dl/q0o_Ik\r\nServer: cloudflare\r\n\r\n") == "https://dl.fuckingfast.co/dl/q0o_Ik", "ff: redirect header");
+    check(FuckingFast::RedirectFrom("HTTP/2 200\r\nhx-redirect:  https://dl.fuckingfast.co/dl/z \r\n\r\n") == "https://dl.fuckingfast.co/dl/z", "ff: lower-case redirect header");
+    check(FuckingFast::RedirectFrom("HTTP/1.1 200 OK\r\nServer: x\r\n\r\n").empty(), "ff: no redirect header");
+    check(FuckingFast::IsChallenge(403, "<title>Just a moment...</title>"), "ff: challenge page");
+    check(!FuckingFast::IsChallenge(200, "OK"), "ff: OK is no challenge");
+    FuckingFast::ClearSession();
+    check(!FuckingFast::HasSession(), "ff: no session at first");
+    std::string url;
+    check(FuckingFast::Resolve(page, url) == FuckingFast::Resolved::NeedsCheck, "ff: no session needs the check");
+    FuckingFast::SetSession("cf_clearance=x", "UA");
+    check(FuckingFast::HasSession(), "ff: session set");
+    FuckingFast::ClearSession();
+    check(!FuckingFast::HasSession(), "ff: session cleared");
+}
+
 int main() {
+    testFuckingFast();
     testSiteOutcome();
     testResume();
     testInstall();

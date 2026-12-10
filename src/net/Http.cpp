@@ -3,6 +3,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <thread>
 
@@ -59,7 +60,7 @@ void setup(Handle& h, const Request& r) {
     if (r.failOnHttpError) curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
     for (const auto& line : r.headers) h.headers = curl_slist_append(h.headers, line.c_str());
     if (h.headers) curl_easy_setopt(c, CURLOPT_HTTPHEADER, h.headers);
-    if (!r.postData.empty()) {
+    if (!r.postData.empty() || r.forcePost) {
         curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)r.postData.size());
         curl_easy_setopt(c, CURLOPT_POSTFIELDS, r.postData.c_str());
     }
@@ -71,6 +72,14 @@ std::string describe(CURLcode code, const Handle& h) {
 
 size_t toString(char* data, size_t size, size_t n, void* user) {
     static_cast<std::string*>(user)->append(data, size * n);
+    return size * n;
+}
+
+// Collects the header lines of the last response: a new status line (a redirect hop) starts over.
+size_t toHeaders(char* data, size_t size, size_t n, void* user) {
+    auto* out = static_cast<std::string*>(user);
+    if (size * n >= 5 && std::strncmp(data, "HTTP/", 5) == 0) out->clear();
+    out->append(data, size * n);
     return size * n;
 }
 
@@ -114,6 +123,10 @@ Response Fetch(const Request& request) {
     setup(h, request);
     curl_easy_setopt(h.curl, CURLOPT_WRITEFUNCTION, toString);
     curl_easy_setopt(h.curl, CURLOPT_WRITEDATA, &out.body);
+    if (request.keepHeaders) {
+        curl_easy_setopt(h.curl, CURLOPT_HEADERFUNCTION, toHeaders);
+        curl_easy_setopt(h.curl, CURLOPT_HEADERDATA, &out.headers);
+    }
     CURLcode code = curl_easy_perform(h.curl);
     curl_easy_getinfo(h.curl, CURLINFO_RESPONSE_CODE, &out.status);
     out.ok = code == CURLE_OK;
