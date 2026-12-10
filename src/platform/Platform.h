@@ -46,6 +46,13 @@ bool CanVerifyInBrowser();
 void VerifyInBrowser(const std::string& url);
 bool TakeVerifyResult(std::string& session);
 
+// A file host's Cloudflare check (FuckingFast), passed by the user in the same kind
+// of web view. PassHostCheck opens the url; TakeHostCheckResult then returns true
+// once: passed = the check was passed, with the web view's cookies and exact User-Agent
+// (empty and passed=false if it was closed first). Not Android: no-op / false.
+void PassHostCheck(const std::string& url);
+bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed);
+
 // Game trailers (PlatformTrailer.cpp). Android plays them over the app (YouTube's
 // embed player, or a video file); other systems can't play video.
 bool CanPlayTrailers();

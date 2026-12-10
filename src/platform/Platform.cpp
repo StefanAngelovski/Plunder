@@ -467,6 +467,34 @@ bool TakeVerifyResult(std::string& session) {
     return true;
 }
 
+std::mutex g_hostCheckMutex;
+bool g_hostCheckReady = false;
+bool g_hostCheckPassed = false;
+std::string g_hostCheckCookies;
+std::string g_hostCheckAgent;
+
+void PassHostCheck(const std::string& url) {
+    if (!callActivity("passHostCheck", "(Ljava/lang/String;)Z", url)) {
+        std::lock_guard<std::mutex> lock(g_hostCheckMutex);
+        g_hostCheckReady = true;
+        g_hostCheckPassed = false;
+        g_hostCheckCookies.clear();
+        g_hostCheckAgent.clear();
+    }
+}
+
+bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    std::lock_guard<std::mutex> lock(g_hostCheckMutex);
+    if (!g_hostCheckReady) return false;
+    g_hostCheckReady = false;
+    cookies = g_hostCheckCookies;
+    userAgent = g_hostCheckAgent;
+    passed = g_hostCheckPassed;
+    g_hostCheckCookies.clear();
+    g_hostCheckAgent.clear();
+    return true;
+}
+
 std::atomic<bool> g_openDownloads{false};
 
 void DownloadsChanged(int active, int percent, const std::string& text) {
@@ -517,6 +545,9 @@ bool CanVerifyInBrowser() { return false; }
 void VerifyInBrowser(const std::string&) {}
 bool TakeVerifyResult(std::string&) { return false; }
 
+void PassHostCheck(const std::string&) {}
+bool TakeHostCheckResult(std::string&, std::string&, bool&) { return false; }
+
 void DownloadsChanged(int, int, const std::string&) {}
 bool TakeOpenDownloadsRequest() { return false; }
 
@@ -551,5 +582,16 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_Plunde
     std::lock_guard<std::mutex> lock(Platform::g_verifyMutex);
     Platform::g_verifySession = Platform::fromJava(env, session);
     Platform::g_verifyReady = true;
+}
+
+// PlunderActivity.nativeHostChecked (Java, UI thread): the web view's cookies and User-Agent
+// once a file host's check is passed, or "" and "" if it was closed first.
+extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeHostChecked(
+        JNIEnv* env, jclass, jstring cookies, jstring userAgent) {
+    std::lock_guard<std::mutex> lock(Platform::g_hostCheckMutex);
+    Platform::g_hostCheckCookies = Platform::fromJava(env, cookies);
+    Platform::g_hostCheckAgent = Platform::fromJava(env, userAgent);
+    Platform::g_hostCheckPassed = !Platform::g_hostCheckAgent.empty();
+    Platform::g_hostCheckReady = true;
 }
 #endif

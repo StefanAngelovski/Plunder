@@ -61,6 +61,9 @@ public class PlunderActivity extends SDLActivity {
     /** Result of verifyInBrowser: the site's cookies ("PHPSESSID=…; …"), or "" if closed before the check passed. */
     private static native void nativeVerified(String cookies);
 
+    /** Result of passHostCheck: the web view's cookies and exact User-Agent, or "" and "" if closed before the check passed. */
+    private static native void nativeHostChecked(String cookies, String userAgent);
+
     private FrameLayout introView;
     private LinearLayout verifyView;
     private WebView verifyWeb;
@@ -69,6 +72,8 @@ public class PlunderActivity extends SDLActivity {
     private android.view.View trailerFull;                 // the player in fullscreen
     private WebChromeClient.CustomViewCallback trailerFullDone;
     private boolean verifyDone;
+    /** true = a file host's Cloudflare check (passHostCheck) rather than Vimm's. */
+    private boolean verifyHost;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -250,12 +255,26 @@ public class PlunderActivity extends SDLActivity {
     public static boolean verifyInBrowser(String url) {
         final PlunderActivity activity = (PlunderActivity) mSingleton;
         if (activity == null) return false;
-        activity.runOnUiThread(() -> activity.showVerify(url));
+        activity.runOnUiThread(() -> activity.showVerify(url, false));
         return true;
     }
 
-    private void showVerify(String url) {
-        if (verifyView != null) endVerify("");
+    /**
+     * A file host's Cloudflare check (FuckingFast), passed by the user in a web view over
+     * the app. Passed once the page has a title that isn't "Just a moment"; then the web
+     * view's cookies and exact User-Agent go to native code (nativeHostChecked) and the
+     * view closes. Closed before that: nativeHostChecked("", "").
+     */
+    public static boolean passHostCheck(String url) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return false;
+        activity.runOnUiThread(() -> activity.showVerify(url, true));
+        return true;
+    }
+
+    private void showVerify(String url, boolean host) {
+        if (verifyView != null) endVerify("");   // reports the old check closed, in its own mode
+        verifyHost = host;
         verifyDone = false;
         verifyView = new LinearLayout(this);
         verifyView.setOrientation(LinearLayout.VERTICAL);
@@ -267,7 +286,8 @@ public class PlunderActivity extends SDLActivity {
         int pad = (int) (8 * getResources().getDisplayMetrics().density);
         bar.setPadding(pad * 2, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText("Pass the check, then Plunder continues on its own");
+        title.setText(verifyHost ? "Checking FuckingFast \u2014 this usually passes by itself"
+                : "Pass the check, then Plunder continues on its own");
         title.setTextColor(Color.WHITE);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button close = new Button(this);
@@ -284,6 +304,15 @@ public class PlunderActivity extends SDLActivity {
         verifyWeb.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String pageUrl) {
+                if (verifyHost) {
+                    // Past the check: the page has a title that isn't Cloudflare's.
+                    view.evaluateJavascript("document.title.length > 0 && document.title.indexOf('Just a moment') < 0", result -> {
+                        if (!"true".equals(result) || verifyView == null) return;
+                        String cookies = CookieManager.getInstance().getCookie(pageUrl);
+                        endVerify(cookies == null ? "" : cookies, view.getSettings().getUserAgentString());
+                    });
+                    return;
+                }
                 // Past the check: the game page with its download form.
                 view.evaluateJavascript("document.getElementById('dl-form') !== null", result -> {
                     if (!"true".equals(result) || verifyView == null) return;
@@ -292,6 +321,16 @@ public class PlunderActivity extends SDLActivity {
                 });
             }
         });
+        if (verifyHost) {
+            // Ad pop-ups ("first click opens ads") are refused.
+            settings.setSupportMultipleWindows(true);
+            verifyWeb.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onCreateWindow(WebView v, boolean dialog, boolean user, android.os.Message msg) {
+                    return false;
+                }
+            });
+        }
         verifyView.addView(verifyWeb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         addContentView(verifyView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         verifyWeb.requestFocus();
@@ -526,6 +565,10 @@ public class PlunderActivity extends SDLActivity {
     }
 
     private void endVerify(String cookies) {
+        endVerify(cookies, "");
+    }
+
+    private void endVerify(String cookies, String userAgent) {
         if (verifyView == null) return;
         ViewGroup parent = (ViewGroup) verifyView.getParent();
         if (parent != null) parent.removeView(verifyView);
@@ -534,7 +577,8 @@ public class PlunderActivity extends SDLActivity {
         verifyWeb = null;
         if (!verifyDone) {
             verifyDone = true;
-            nativeVerified(cookies);
+            if (verifyHost) nativeHostChecked(cookies, userAgent);
+            else nativeVerified(cookies);
         }
     }
 

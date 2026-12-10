@@ -5,10 +5,17 @@
 #include "Archive/include/ArchiveScraper.h"
 #include "Vimm/include/VimmScraper.h"
 #include "ConsoleRoms/include/ConsoleRomsScraper.h"
+#include "FitGirl/include/FitGirlScraper.h"
 
 namespace Sites {
 
-std::vector<std::string> Ids() { return {"Hexrom", "Romspedia", ArchiveScraper::kId, VimmScraper::kId, ConsoleRomsScraper::kId}; }
+std::vector<std::string> Ids() {
+    std::vector<std::string> ids = {"Hexrom", "Romspedia", ArchiveScraper::kId, VimmScraper::kId, ConsoleRomsScraper::kId};
+#if defined(PLUNDER_PLATFORM_ANDROID)
+    ids.push_back(FitGirlScraper::kId);   // its file host's check is passed in Android's web view
+#endif
+    return ids;
+}
 
 std::shared_ptr<SiteScraper> Create(const std::string& id) {
     if (id == "Hexrom") return std::make_shared<HexromScraper>();
@@ -16,6 +23,7 @@ std::shared_ptr<SiteScraper> Create(const std::string& id) {
     if (id == ArchiveScraper::kId) return std::make_shared<ArchiveScraper>();
     if (id == VimmScraper::kId) return std::make_shared<VimmScraper>();
     if (id == ConsoleRomsScraper::kId) return std::make_shared<ConsoleRomsScraper>();
+    if (id == FitGirlScraper::kId) return std::make_shared<FitGirlScraper>();
     return nullptr;
 }
 
@@ -25,6 +33,7 @@ std::string LogoPath(const std::string& id) {
     if (id == ArchiveScraper::kId) return "images/consoles/archive.png";
     if (id == VimmScraper::kId) return "images/consoles/vimm.png";
     if (id == ConsoleRomsScraper::kId) return "images/consoles/consoleroms.png";
+    if (id == FitGirlScraper::kId) return "images/consoles/fitgirl.png";
     return "";
 }
 
