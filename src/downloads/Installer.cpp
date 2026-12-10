@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <dirent.h>
@@ -43,32 +44,46 @@ void RemoveTree(const std::string& path) {
     rmdir(path.c_str());
 }
 
-bool MoveFile(const std::string& from, const std::string& to) {
-    if (rename(from.c_str(), to.c_str()) == 0) return true;
-    if (errno != EXDEV) return false;
+namespace {
+// Copies a file or folder; on failure removes what it copied of `to` and returns false.
+bool copyTree(const std::string& from, const std::string& to) {
     struct stat st{};
-    if (stat(from.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {   // a folder across filesystems: file by file
+    if (stat(from.c_str(), &st) != 0) return false;
+    if (S_ISDIR(st.st_mode)) {
         if (mkdir(to.c_str(), 0755) != 0) return false;
-        bool ok = true;
-        if (DIR* d = opendir(from.c_str())) {
-            while (dirent* de = readdir(d)) {
-                std::string name = de->d_name;
-                if (name == "." || name == "..") continue;
-                if (!MoveFile(from + "/" + name, to + "/" + name)) ok = false;
-            }
-            closedir(d);
+        DIR* d = opendir(from.c_str());
+        bool ok = d != nullptr;
+        while (ok && d) {
+            dirent* de = readdir(d);
+            if (!de) break;
+            std::string name = de->d_name;
+            if (name == "." || name == "..") continue;
+            ok = copyTree(from + "/" + name, to + "/" + name);
         }
-        if (!ok) { RemoveTree(to); return false; }
-        rmdir(from.c_str());
-        return true;
+        if (d) closedir(d);
+        if (!ok) RemoveTree(to);
+        return ok;
     }
     std::ifstream in(from, std::ios::binary);
     std::ofstream out(to, std::ios::binary | std::ios::trunc);
     if (!in || !out) return false;
-    out << in.rdbuf();
+    if (in.peek() != std::ifstream::traits_type::eof()) out << in.rdbuf();   // an empty file has nothing to copy
     out.close();
     if (!out || in.bad()) { std::remove(to.c_str()); return false; }
-    std::remove(from.c_str());
+    return true;
+}
+}  // namespace
+
+bool MoveFile(const std::string& from, const std::string& to, bool forceCopy) {
+    if (!forceCopy) {
+        if (rename(from.c_str(), to.c_str()) == 0) return true;
+        if (errno != EXDEV) return false;
+    }
+    // Different filesystems: copy everything, and only then delete the source.
+    if (!copyTree(from, to)) return false;
+    struct stat st{};
+    if (stat(from.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) RemoveTree(from);
+    else std::remove(from.c_str());
     return true;
 }
 
@@ -76,6 +91,8 @@ bool IsArchiveName(const std::string& fileName) {
     std::string n = lower(fileName);
     return endsWith(n, ".zip") || endsWith(n, ".rar") || endsWith(n, ".7z");
 }
+
+std::function<bool(const std::string&, const std::string&)> g_moveHook;
 
 std::vector<std::vector<std::string>> ArchiveSets(const std::vector<std::string>& files) {
     std::map<std::string, std::vector<std::pair<long, std::string>>> volumes;   // prefix -> (N, file)
@@ -143,15 +160,20 @@ InstallResult InstallSet(const std::vector<std::string>& files, const std::strin
     for (const std::string& f : files) {
         if (IsArchiveName(baseName(f))) continue;
         // Copy, not move: the originals must survive until everything has worked.
-        std::ifstream in(f, std::ios::binary);
-        std::ofstream o(work + "/" + baseName(f), std::ios::binary | std::ios::trunc);
-        o << in.rdbuf();
-        o.close();
-        if (!in || !o) return fail("Couldn't copy " + baseName(f));
+        if (!copyTree(f, work + "/" + baseName(f))) return fail("Couldn't copy " + baseName(f));
     }
     mkdir(romDir.c_str(), 0755);
-    RemoveTree(target);
-    if (!MoveFile(work, target)) return fail("Couldn't move the files to " + target);
+    // An existing folder is only set aside, and put back if the new one can't be moved in.
+    const std::string aside = target + ".old";
+    RemoveTree(aside);
+    const bool hadOld = rename(target.c_str(), aside.c_str()) == 0;
+    const bool moved = g_moveHook ? g_moveHook(work, target) : MoveFile(work, target);
+    if (!moved) {
+        RemoveTree(target);
+        if (hadOld) rename(aside.c_str(), target.c_str());
+        return fail("Couldn't move the files to " + target);
+    }
+    if (hadOld) RemoveTree(aside);
     for (const std::string& f : files) std::remove(f.c_str());
     RemoveTree(tempDir);
     out.ok = true;

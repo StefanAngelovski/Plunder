@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ std::vector<std::vector<std::string>> ArchiveSets(const std::vector<std::string>
 std::string FolderNameFor(const std::string& title);
 
 // Unpacks every archive set among `files` into tempDir/<folderName> (other files
-// are moved in as they are), then moves that to romDir/<folderName>, replacing
+// are copied in as they are), then moves that to romDir/<folderName>, replacing
 // a folder of that name, and deletes `files`. On failure: ok=false with the
 // reason, `files` untouched, nothing in romDir, tempDir removed.
 InstallResult InstallSet(const std::vector<std::string>& files, const std::string& romDir,
@@ -43,7 +44,12 @@ InstallResult InstallSet(const std::vector<std::string>& files, const std::strin
 // Deletes a folder and everything in it.
 void RemoveTree(const std::string& path);
 
-// rename(), or copy + delete when the two paths are on different filesystems.
-bool MoveFile(const std::string& from, const std::string& to);
+// Moves a file or a whole folder: rename(), or copy + delete when the two paths
+// are on different filesystems (or `forceCopy`, for tests). The source is only
+// deleted once everything was copied; on failure nothing is left at `to`.
+bool MoveFile(const std::string& from, const std::string& to, bool forceCopy = false);
+
+// Tests only: replaces the final move of InstallSet.
+extern std::function<bool(const std::string&, const std::string&)> g_moveHook;
 
 }  // namespace Downloads

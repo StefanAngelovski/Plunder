@@ -257,6 +257,43 @@ void testInstallSet() {
         auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp");
         check(r.ok && !exists(dir + "/rom/Game/old.txt") && exists(dir + "/rom/Game/setup.exe"), "set: replaces existing folder", r.text);
     }
+    {   // a failing move leaves the old folder alone
+        std::string dir = tempDir("set-keep");
+        std::vector<std::string> files;
+        setup(dir, files);
+        mkdir((dir + "/rom/Game").c_str(), 0755);
+        writeFile(dir + "/rom/Game/old.txt", "old");
+        Downloads::g_moveHook = [](const std::string&, const std::string&) { return false; };
+        auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp");
+        Downloads::g_moveHook = nullptr;
+        check(!r.ok, "set keep: fails");
+        checkEq(readFile(dir + "/rom/Game/old.txt"), "old", "set keep: old folder survives");
+        check(!exists(dir + "/rom/Game.old") && !exists(dir + "/rom/Game/setup.exe"), "set keep: no leftovers");
+        for (auto& f : files) check(exists(f), "set keep: source kept", f);
+    }
+    {   // the folder move across filesystems (forced copy)
+        std::string dir = tempDir("move-copy");
+        mkdir((dir + "/src").c_str(), 0755);
+        mkdir((dir + "/src/sub").c_str(), 0755);
+        writeFile(dir + "/src/a.txt", "aaa");
+        writeFile(dir + "/src/empty", "");
+        writeFile(dir + "/src/sub/b.txt", "bbb");
+        check(Downloads::MoveFile(dir + "/src", dir + "/dst", true), "move copy: ok");
+        checkEq(readFile(dir + "/dst/a.txt"), "aaa", "move copy: file");
+        checkEq(readFile(dir + "/dst/sub/b.txt"), "bbb", "move copy: nested file");
+        check(exists(dir + "/dst/empty") && fileSize(dir + "/dst/empty") == 0, "move copy: empty file");
+        check(!exists(dir + "/src"), "move copy: source gone");
+        check(!Downloads::MoveFile(dir + "/nothere", dir + "/dst2", true) && !exists(dir + "/dst2"), "move copy: missing source fails cleanly");
+    }
+    {   // an empty non-archive file doesn't fail the install
+        std::string dir = tempDir("set-empty");
+        std::vector<std::string> files;
+        setup(dir, files);
+        writeFile(dir + "/empty.txt", "");
+        files.push_back(dir + "/empty.txt");
+        auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp");
+        check(r.ok && exists(dir + "/rom/Game/empty.txt"), "set empty: ok", r.text);
+    }
     {
         std::string dir = tempDir("set-bad");
         std::vector<std::string> files;
