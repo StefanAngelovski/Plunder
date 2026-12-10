@@ -393,8 +393,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
 
     // ---- Footer (the popup draws its own hints) ---------------------------------------
-    if (showDownloadPopup || (confirmRemove_ && installed)) {
-        // the popup / confirmation draws its own hints
+    if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_) {
+        // the popup / confirmation / Sources list / screenshot viewer draws its own hints
     } else if (buttonFocused) {
         const char* action = downloading || qs == State::Queued ? "View downloads" : qs == State::Paused ? "Resume" :
                              qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : actionFocus_ == 2 ? "Sources" :
@@ -481,21 +481,12 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 3) { buttonFocused = true; actionFocus_ = 1; confirmRemove_ = true; return; }
     if (id == 4) { removeInstalledGame(); return; }
     if (id == 5) { confirmRemove_ = false; return; }
-    if (id == 6) { buttonFocused = true; actionFocus_ = 2; pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); return; }
+    if (id == 6) { buttonFocused = true; actionFocus_ = 2; pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; return; }
     if (id == 7) { pickerOpen_ = false; return; }
     if (id == 8) return;   // the picker panel (not a row)
     if (id >= 20 && id < 20 + kMaxShots) { openViewer(id - 20); return; }
     if (id == 29) { playTrailer(); return; }
-    if (id == 30 || id == 31) {   // viewer: left / right half
-        const auto shots = shotIndexes();
-        if (!shots.empty()) {
-            auto it = std::find(shots.begin(), shots.end(), viewerIndex_);
-            int pos = it == shots.end() ? 0 : (int)(it - shots.begin());
-            pos = (pos + (id == 31 ? 1 : (int)shots.size() - 1)) % (int)shots.size();
-            viewerIndex_ = shots[pos];
-        }
-        return;
-    }
+    if (id == 30 || id == 31) { stepViewer(id == 31 ? 1 : -1); return; }   // viewer arrows
     if (id == 32) { viewerOpen_ = false; return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
     buttonFocused = true;
@@ -529,8 +520,8 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
             const int n = (int)ranked_.size();
             if (e.cbutton.button == BUTTON_B) pickerOpen_ = false;
-            else if (e.cbutton.button == BUTTON_DPAD_DOWN && n > 0) pickerFocus_ = (pickerFocus_ + 1) % n;
-            else if (e.cbutton.button == BUTTON_DPAD_UP && n > 0) pickerFocus_ = (pickerFocus_ + n - 1) % n;
+            else if (e.cbutton.button == BUTTON_DPAD_DOWN && n > 0) { pickerFocus_ = (pickerFocus_ + 1) % n; pickerFollowFocus_ = true; }
+            else if (e.cbutton.button == BUTTON_DPAD_UP && n > 0) { pickerFocus_ = (pickerFocus_ + n - 1) % n; pickerFollowFocus_ = true; }
             else if (e.cbutton.button == BUTTON_A) { pickerOpen_ = false; pickSource(pickerFocus_); }
         }
         return;
@@ -554,7 +545,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         // Activate download button (A = select)
         if (buttonFocused && e.cbutton.button == BUTTON_A) {
             if (actionFocus_ == 1) confirmRemove_ = true;
-            else if (actionFocus_ == 2) { pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); }
+            else if (actionFocus_ == 2) { pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; }
             else pressAction(menuSystem);
             return;
         }
@@ -591,6 +582,11 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
 
 // Finger drag over the page scrolls the About text with the finger.
 bool GameDetailsScreen::scrollBy(int dyPixels) {
+    if (viewerOpen_) return true;   // nothing scrolls up / down under the viewer
+    if (pickerOpen_) {   // the Sources list (renderPicker clamps it)
+        pickerScrollPx_ = std::max(0.0f, pickerScrollPx_ - (float)dyPixels);
+        return true;
+    }
     if (aboutMaxScrollPx <= 0.0f) return true;   // nothing to scroll (and no D-pad fallback)
     aboutScrollPx = std::max(0.0f, std::min(aboutScrollPx - (float)dyPixels, aboutMaxScrollPx));
     aboutScrollTargetPx = aboutScrollPx;
@@ -881,11 +877,23 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
     Touch::AddItem(SDL_Rect{x, y, w, h}, 8);   // the panel itself: nothing
     DrawText(renderer, GetFont(23, true), "Sources", x + 32, y + 26, t.textPrimary);
     DrawText(renderer, GetFont(15), "Best first: your region, sites that work, then your download speed", x + 32, y + 60, t.textSecondary);
-    const int first = std::max(0, std::min(pickerFocus_ - shown + 1, n - shown));
+    // The list scrolls by pixels: a finger drags it (scrollBy), the D-pad keeps its row in view.
+    const int maxScroll = std::max(0, (n - shown) * rowH);
+    if (pickerFollowFocus_) {
+        pickerFollowFocus_ = false;
+        const float top = (float)pickerFocus_ * rowH, bottom = top + rowH;
+        if (top < pickerScrollPx_) pickerScrollPx_ = top;
+        if (bottom > pickerScrollPx_ + shown * rowH) pickerScrollPx_ = bottom - shown * rowH;
+    }
+    pickerScrollPx_ = std::max(0.0f, std::min(pickerScrollPx_, (float)maxScroll));
+    const SDL_Rect listArea{x, y + 96, w, shown * rowH - 8};
+    const SDL_Rect clip{listArea.x, listArea.y - 4, listArea.w, listArea.h + 8};   // room for the focus ring
+    SDL_RenderSetClipRect(renderer, &clip);
+    const int first = (int)pickerScrollPx_ / rowH;
     const Downloads::SiteStats& stats = Downloads::AppSiteStats();
-    for (int i = first; i < first + shown; ++i) {
+    for (int i = first; i < n && i <= first + shown; ++i) {
         const Sources::Ranked& r = ranked_[i];
-        SDL_Rect row{x + 20, y + 96 + (i - first) * rowH, w - 40, rowH - 8};
+        SDL_Rect row{x + 20, y + 96 + i * rowH - (int)pickerScrollPx_, w - 40, rowH - 8};
         const bool focus = i == pickerFocus_ && !TouchMode();
         FillRoundedRect(renderer, row, 12, focus ? WithAlpha(t.accentPrimary, 70) : WithAlpha(t.textPrimary, 8));
         if (focus) DrawFocusRing(renderer, row, 12, t.accentPrimary, 2, 2);
@@ -907,9 +915,11 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
         if (stats.Failures(r.source.site) > 0) sub += " \xC2\xB7 " + std::to_string(stats.Failures(r.source.site)) + " failed";
         TTF_Font* sf = GetFont(14);
         DrawText(renderer, sf, Ellipsize(sf, sub, row.w - 32), row.x + 16, row.y + 33, t.textSecondary);
-        Touch::AddItem(row, 100 + i);
+        SDL_Rect hit;
+        if (SDL_IntersectRect(&row, &listArea, &hit)) Touch::AddItem(hit, 100 + i);   // only the visible part
     }
-    if (n > shown) DrawScrollbar(renderer, x + w - 14, y + 96, shown * rowH - 8, (float)shown / n, (float)first / std::max(1, n - shown));
+    SDL_RenderSetClipRect(renderer, nullptr);
+    if (n > shown) DrawScrollbar(renderer, x + w - 14, y + 96, shown * rowH - 8, (float)shown / n, pickerScrollPx_ / std::max(1, maxScroll));
     DrawHints(renderer, {{"DPAD", "Choose"}, {"A", "Use this source"}, {"B", "Close"}});
 }
 
@@ -1011,31 +1021,98 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 235);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_Rect all{0, 0, SCREEN_W, SCREEN_H};
     SDL_RenderFillRect(renderer, &all);
     Touch::Block();
-    SDL_Texture* tex = shots_[viewerIndex_];
     const auto shots = shotIndexes();
-    if (!tex || shots.empty()) { viewerOpen_ = false; return; }
-    int tw = 0, th = 0;
-    SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th);
-    const int maxW = SCREEN_W * 9 / 10, maxH = SCREEN_H - 150;
-    float s = std::min((float)maxW / std::max(1, tw), (float)maxH / std::max(1, th));
-    SDL_Rect dst{0, 0, (int)(tw * s), (int)(th * s)};
-    dst.x = (SCREEN_W - dst.w) / 2;
-    dst.y = 50 + (maxH - dst.h) / 2;
-    SDL_RenderCopy(renderer, tex, nullptr, &dst);
+    if (!shots_[viewerIndex_] || shots.empty()) { viewerOpen_ = false; return; }
+    const bool several = shots.size() > 1;
+    // Settle after a drag / an arrow: the picture eases back to the middle.
+    if (!viewerDragging_) {
+        viewerSlidePx_ *= 0.78f;
+        if (std::fabs(viewerSlidePx_) < 1.0f) viewerSlidePx_ = 0.0f;
+    }
+    // The whole screen, keeping the picture's shape; its neighbor slides in beside it.
+    auto draw = [&](int shot, int offset) {
+        SDL_Texture* tex = shots_[shot];
+        int tw = 0, th = 0;
+        SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th);
+        const float s = std::min((float)SCREEN_W / std::max(1, tw), (float)SCREEN_H / std::max(1, th));
+        SDL_Rect dst{0, 0, (int)(tw * s), (int)(th * s)};
+        dst.x = (SCREEN_W - dst.w) / 2 + offset;
+        dst.y = (SCREEN_H - dst.h) / 2;
+        SDL_RenderCopy(renderer, tex, nullptr, &dst);
+    };
+    const int slide = (int)viewerSlidePx_;
+    draw(viewerIndex_, slide);
+    if (several && slide < 0) draw(neighborShot(1), slide + SCREEN_W);
+    if (several && slide > 0) draw(neighborShot(-1), slide - SCREEN_W);
+
+    // Caption on a dark band at the top.
+    for (int i = 0; i < 70; ++i) {
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, (Uint8)(150 - i * 2));
+        SDL_RenderDrawLine(renderer, 0, i, SCREEN_W, i);
+    }
     const int pos = (int)(std::find(shots.begin(), shots.end(), viewerIndex_) - shots.begin()) + 1;
     const std::string caption = shotCaptions_[viewerIndex_] +
-                                (shots.size() > 1 ? "   " + std::to_string(pos) + " / " + std::to_string(shots.size()) : "");
-    RenderTextCentered(renderer, GetFont(18, true), caption, SCREEN_W / 2, 26, Color(t.textPrimary));
-    Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 32);   // tap closes
-    if (shots.size() > 1) {
-        Touch::AddItem(SDL_Rect{0, 0, SCREEN_W / 4, SCREEN_H}, 30);
-        Touch::AddItem(SDL_Rect{SCREEN_W * 3 / 4, 0, SCREEN_W / 4, SCREEN_H}, 31);
+                                (several ? "   " + std::to_string(pos) + " / " + std::to_string(shots.size()) : "");
+    RenderTextCentered(renderer, GetFont(18, true), caption, SCREEN_W / 2, 26, Color(SDL_Color{255, 255, 255, 255}));
+
+    Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 32);   // tap the picture: close
+    // Closing: B, a tap on the picture, or the touch back button (DrawHints' B).
+    const SDL_Color disc{0, 0, 0, 150}, white{255, 255, 255, 235};
+    if (several) {
+        // Arrows at the sides (the whole side strip is the tap target).
+        const int r = 30, cy = SCREEN_H / 2;
+        for (int dir : {-1, 1}) {
+            const int cx = dir < 0 ? 24 + r : SCREEN_W - 24 - r;
+            FillCircle(renderer, cx, cy, r, disc);
+            SDL_SetRenderDrawColor(renderer, white.r, white.g, white.b, white.a);
+            for (int w = -2; w <= 2; ++w) {   // a thick chevron: < or >
+                const int tipX = cx + dir * 8 + w, backX = cx - dir * 6 + w;
+                SDL_RenderDrawLine(renderer, backX, cy - 13, tipX, cy);
+                SDL_RenderDrawLine(renderer, tipX, cy, backX, cy + 13);
+            }
+            Touch::AddItem(dir < 0 ? SDL_Rect{0, 80, SCREEN_W / 5, SCREEN_H - 160}
+                                   : SDL_Rect{SCREEN_W - SCREEN_W / 5, 80, SCREEN_W / 5, SCREEN_H - 160}, dir < 0 ? 30 : 31);
+        }
         DrawHints(renderer, {{"DPAD", "Previous / next"}, {"B", "Close"}});
     } else {
         DrawHints(renderer, {{"B", "Close"}});
     }
+    (void)t;
+}
+
+int GameDetailsScreen::neighborShot(int dir) const {
+    const auto shots = shotIndexes();
+    if (shots.empty()) return viewerIndex_;
+    auto it = std::find(shots.begin(), shots.end(), viewerIndex_);
+    int pos = it == shots.end() ? 0 : (int)(it - shots.begin());
+    pos = (pos + (dir > 0 ? 1 : (int)shots.size() - 1)) % (int)shots.size();
+    return shots[pos];
+}
+
+void GameDetailsScreen::stepViewer(int dir) {
+    if (shotIndexes().size() < 2) return;
+    viewerIndex_ = neighborShot(dir);
+    viewerSlidePx_ += dir > 0 ? UiUtils::SCREEN_W : -UiUtils::SCREEN_W;   // was beside the old one: slides in from there
+    viewerSlidePx_ = std::max(-(float)UiUtils::SCREEN_W, std::min(viewerSlidePx_, (float)UiUtils::SCREEN_W));
+}
+
+bool GameDetailsScreen::dragX(int dxPixels) {
+    if (!viewerOpen_) return false;
+    viewerDragging_ = true;
+    // One picture: it moves a little and springs back.
+    viewerSlidePx_ += shotIndexes().size() > 1 ? dxPixels : dxPixels / 3.0f;
+    return true;
+}
+
+void GameDetailsScreen::dragXEnd(float vx) {
+    if (!viewerDragging_) return;
+    viewerDragging_ = false;
+    if (shotIndexes().size() < 2) return;
+    // Far enough, or a flick: the next / previous picture.
+    if (viewerSlidePx_ < -UiUtils::SCREEN_W / 6.0f || vx < -700.0f) stepViewer(1);
+    else if (viewerSlidePx_ > UiUtils::SCREEN_W / 6.0f || vx > 700.0f) stepViewer(-1);
 }

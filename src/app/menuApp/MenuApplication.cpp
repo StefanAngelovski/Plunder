@@ -108,6 +108,7 @@ void MenuApplication::run() {
         while (SDL_PollEvent(&e)) processEvent(e);
         if (Platform::TakeOpenDownloadsRequest()) { menuSystem->openDownloads(); needsRedraw = true; }   // notification tapped
         updateCurrentScreenAnimations(needsRedraw);
+        stepFling(needsRedraw);
     Uint32 now = SDL_GetTicks();
     const Uint32 frameDelay = 16; // fixed ~60 FPS
     if (needsRedraw || now - lastFrame >= frameDelay) {
@@ -117,6 +118,24 @@ void MenuApplication::run() {
         }
         SDL_Delay(1);
     }
+}
+
+// One frame of a flick's slide: scroll by the speed, then slow down (friction).
+void MenuApplication::stepFling(bool& needsRedraw) {
+    if (flingV_ == 0.0f) return;
+    const Uint32 now = SDL_GetTicks();
+    const float dt = std::min(0.05f, (now - flingLast_) / 1000.0f);
+    if (dt <= 0.0f) return;
+    flingLast_ = now;
+    auto screen = menuSystem->getCurrentScreen();
+    if (!screen || screen.get() != flingScreen_) { flingV_ = 0.0f; return; }
+    flingCarry_ += flingV_ * dt;
+    const int dy = (int)flingCarry_;
+    flingCarry_ -= (float)dy;
+    if (dy != 0 && !screen->scrollBy(dy)) { flingV_ = 0.0f; return; }
+    flingV_ *= std::exp(-3.5f * dt);   // about 0.3 s to lose most of the speed
+    if (std::fabs(flingV_) < 30.0f) flingV_ = 0.0f;
+    needsRedraw = true;
 }
 
 void MenuApplication::notifyDownloads() {
@@ -214,6 +233,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
     switch (e.type) {
         case SDL_MOUSEBUTTONDOWN: {
             if (e.button.button != SDL_BUTTON_LEFT) return true;
+            flingV_ = 0.0f;   // a finger on the screen stops a sliding list
             // A finger on the scrollbar drags the list to that spot.
             SDL_Rect bar;
             auto screen = menuSystem->getCurrentScreen();
@@ -227,7 +247,9 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             touchDown_ = true;
             touchDragged_ = false;
             touchStartX_ = touchLastX_ = e.button.x;
-            touchStartY_ = touchStepY_ = e.button.y;
+            touchStartY_ = touchStepY_ = touchLastY_ = e.button.y;
+            touchVy_ = 0.0f;
+            touchScrolledPx_ = false;
             touchStartTime_ = touchLastTime_ = SDL_GetTicks();
             touchHorizontal_ = false;
             touchVx_ = 0.0f;
@@ -245,6 +267,8 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 Uint32 now = SDL_GetTicks();
                 float dt = std::max(1u, now - touchLastTime_) / 1000.0f;
                 touchVx_ = 0.6f * touchVx_ + 0.4f * ((e.motion.x - touchLastX_) / dt);
+                touchVy_ = 0.6f * touchVy_ + 0.4f * ((e.motion.y - touchLastY_) / dt);
+                touchLastY_ = e.motion.y;
                 touchLastTime_ = now;
             }
             // Sideways drags move screens that follow the finger (carousels).
@@ -260,6 +284,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 auto screen = menuSystem->getCurrentScreen();
                 if (screen && screen->scrollBy(e.motion.y - touchStepY_)) {
                     touchStepY_ = e.motion.y;
+                    touchScrolledPx_ = true;
                 } else {
                     while (e.motion.y - touchStepY_ <= -kStepY) { pressButton(BUTTON_DPAD_DOWN); touchStepY_ -= kStepY; }
                     while (e.motion.y - touchStepY_ >= kStepY) { pressButton(BUTTON_DPAD_UP); touchStepY_ += kStepY; }
@@ -276,6 +301,17 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 if (SDL_GetTicks() - touchLastTime_ > 80) touchVx_ = 0.0f;
                 if (auto screen = menuSystem->getCurrentScreen()) screen->dragXEnd(touchVx_);
                 touchHorizontal_ = false;
+                return true;
+            }
+            if (touchScrolledPx_) {
+                // Let go while moving: the list keeps sliding (stepFling). Lifted after stopping: no slide.
+                if (SDL_GetTicks() - touchLastTime_ <= 80 && std::fabs(touchVy_) > 250.0f) {
+                    flingV_ = std::max(-7000.0f, std::min(touchVy_, 7000.0f));
+                    flingCarry_ = 0.0f;
+                    flingLast_ = SDL_GetTicks();
+                    auto screen = menuSystem->getCurrentScreen();
+                    flingScreen_ = screen.get();
+                }
                 return true;
             }
             if (!touchDragged_ && SDL_GetTicks() - touchStartTime_ < 800) {

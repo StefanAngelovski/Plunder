@@ -85,6 +85,14 @@ private:
     int touchStartX_ = 0, touchStartY_ = 0, touchStepY_ = 0, touchLastX_ = 0;
     bool touchHorizontal_ = false;   // the current drag moves a screen sideways (dragX)
     float touchVx_ = 0.0f;           // finger speed, UI px/s
+    float touchVy_ = 0.0f;           // finger speed up / down, UI px/s
+    int touchLastY_ = 0;
+    bool touchScrolledPx_ = false;   // this drag scrolled a screen by pixels (Screen::scrollBy)
+    // A flick keeps a pixel-scrolled screen sliding after the finger lifts, slowing down.
+    float flingV_ = 0.0f, flingCarry_ = 0.0f;   // px/s; the fraction of a pixel not yet scrolled
+    Uint32 flingLast_ = 0;
+    const Screen* flingScreen_ = nullptr;       // stops when another screen shows
+    void stepFling(bool& needsRedraw);
     Uint32 touchLastTime_ = 0;
     Uint32 touchStartTime_ = 0;
     void handleConsolesLoaded(std::vector<ListItem>* consolesPtr);

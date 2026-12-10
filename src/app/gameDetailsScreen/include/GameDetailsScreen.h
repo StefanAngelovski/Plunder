@@ -57,6 +57,8 @@ class GameDetailsScreen : public Screen {
         void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
         void handleTap(int id, MenuSystem& menuSystem) override;
         bool scrollBy(int dyPixels) override;
+        bool dragX(int dxPixels) override;          // the screenshot viewer follows the finger
+        void dragXEnd(float vx) override;
         void tick() override;
         // Drawn in place of the cover when the game has none (the site's logo).
         void setPlaceholderLogo(const std::string& path) { placeholderPath_ = path; }
@@ -94,6 +96,8 @@ class GameDetailsScreen : public Screen {
         bool userChose_ = false;              // picked in Sources, or pressed Download: no more switching
         bool pickerOpen_ = false;
         int pickerFocus_ = 0;
+        float pickerScrollPx_ = 0.0f;     // Sources list scroll (finger drag / D-pad)
+        bool pickerFollowFocus_ = false;  // scroll the focused row into view on the next frame
         std::optional<Downloads::State> queuedState() const;
         bool checkRunning() const;   // the human check or the page reload after it
         void startBest();
@@ -127,6 +131,10 @@ class GameDetailsScreen : public Screen {
         bool canPlayTrailer() const;
         void playTrailer();
         void openViewer(int shot);
+        int neighborShot(int dir) const;        // the screenshot before (-1) / after (+1) viewerIndex_, wrapping
+        void stepViewer(int dir);               // show the neighbor, sliding in from that side
+        float viewerSlidePx_ = 0.0f;            // where the shown picture sits (drag / slide-in), eases to 0
+        bool viewerDragging_ = false;
         void renderViewer(SDL_Renderer* renderer);
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
         int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game, 2: Sources
