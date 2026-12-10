@@ -209,6 +209,7 @@ void MenuApplication::updateLayoutSize() {
     int layoutW = (int)std::lround(UiUtils::SCREEN_H * (double)w / (double)h);
     layoutW = std::max(720, std::min(layoutW, 2000));   // portrait / ultra-wide: clamp
     UiUtils::SetScreenWidth(layoutW);
+    UiUtils::SetUiScale((float)h / UiUtils::SCREEN_H);   // text and shapes at the screen's real resolution
     SDL_RenderSetLogicalSize(renderer, layoutW, UiUtils::SCREEN_H);
 }
 

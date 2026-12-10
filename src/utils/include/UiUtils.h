@@ -41,8 +41,17 @@ namespace UiUtils {
     constexpr int HEADER_H = 104;     // content starts below this
     constexpr int FOOTER_H = 60;      // content ends above SCREEN_H - FOOTER_H
 
+    // Pixels per layout unit (screen height / 720): 1.5 on a 1080p screen. Text
+    // and shapes are rasterized at this scale so they stay sharp when SDL scales
+    // the 720-unit layout up to the real screen. Set before the first GetFont().
+    void SetUiScale(float scale);
+    float UiScale();
+
     // --- Fonts ---------------------------------------------------------------
-    TTF_Font* GetFont(int size, bool bold = false);
+    // Inter, real weights (not synthesized bold). Large sizes use Inter Display.
+    enum class Weight { Regular, Medium, SemiBold, Bold };
+    TTF_Font* GetFont(int size, Weight weight);
+    TTF_Font* GetFont(int size, bool bold = false);   // bold = SemiBold
     void ShutdownFonts();
     int TextWidth(TTF_Font* font, const std::string& text);
     int TextHeight(TTF_Font* font);

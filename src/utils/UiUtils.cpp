@@ -44,28 +44,50 @@ static const ThemeColors& T() { return Theme::getInstance().colors(); }
 // Fonts
 // ============================================================================
 namespace {
-struct FontEntry { int size; bool bold; TTF_Font* font; };
+// A font: its layout size and weight, and the pixel scale it was opened at.
+struct FontEntry { int size; Weight weight; float scale; TTF_Font* font; };
 std::vector<FontEntry> g_fonts;
-const char* kFontPath = "res/InterVariable.ttf";
+float g_uiScale = 1.0f;
 const char* kFallbackFontPath = "res/arial.ttf";
+
+const char* fontFile(Weight w, bool display) {
+    if (display) return w == Weight::Bold ? "res/InterDisplay-Bold.ttf" : "res/InterDisplay-SemiBold.ttf";
+    switch (w) {
+        case Weight::Medium: return "res/Inter-Medium.ttf";
+        case Weight::SemiBold: return "res/Inter-SemiBold.ttf";
+        case Weight::Bold: return "res/Inter-Bold.ttf";
+        default: return "res/Inter-Regular.ttf";
+    }
+}
 
 const FontEntry* fontInfo(TTF_Font* f) {
     for (auto& e : g_fonts) if (e.font == f) return &e;
     return nullptr;
 }
+float fontScale(TTF_Font* f) {
+    const FontEntry* e = fontInfo(f);
+    return e ? e->scale : 1.0f;
+}
 }  // namespace
 
-TTF_Font* GetFont(int size, bool bold) {
+void SetUiScale(float scale) { g_uiScale = std::max(1.0f, std::min(scale, 4.0f)); }
+float UiScale() { return g_uiScale; }
+
+TTF_Font* GetFont(int size, Weight weight) {
     if (size < 6) size = 6;
-    for (auto& e : g_fonts) if (e.size == size && e.bold == bold) return e.font;
-    TTF_Font* f = TTF_OpenFont(kFontPath, size);
-    if (!f) f = TTF_OpenFont(kFallbackFontPath, size);
+    for (auto& e : g_fonts) if (e.size == size && e.weight == weight && e.scale == g_uiScale) return e.font;
+    const int px = (int)std::lround(size * g_uiScale);
+    // Inter Display is drawn for big headings: tighter and crisper at large sizes.
+    const bool display = size >= 28 && weight >= Weight::SemiBold;
+    TTF_Font* f = TTF_OpenFont(fontFile(weight, display), px);
+    if (!f) f = TTF_OpenFont(kFallbackFontPath, px);
     if (!f) return nullptr;
-    if (bold) TTF_SetFontStyle(f, TTF_STYLE_BOLD);
     TTF_SetFontHinting(f, TTF_HINTING_LIGHT);
-    g_fonts.push_back({size, bold, f});
+    g_fonts.push_back({size, weight, g_uiScale, f});
     return f;
 }
+
+TTF_Font* GetFont(int size, bool bold) { return GetFont(size, bold ? Weight::SemiBold : Weight::Regular); }
 
 void ShutdownFonts() {
     for (auto& e : g_fonts) TTF_CloseFont(e.font);
@@ -76,16 +98,17 @@ int TextWidth(TTF_Font* font, const std::string& text) {
     if (!font || text.empty()) return 0;
     int w = 0, h = 0;
     TTF_SizeUTF8(font, text.c_str(), &w, &h);
-    return w;
+    return (int)std::ceil(w / fontScale(font));
 }
 
-int TextHeight(TTF_Font* font) { return font ? TTF_FontHeight(font) : 0; }
+int TextHeight(TTF_Font* font) { return font ? (int)std::lround(TTF_FontHeight(font) / fontScale(font)) : 0; }
 
 // ============================================================================
 // Text texture cache
 // ============================================================================
 namespace {
-struct TextTex { SDL_Texture* tex; int w; int h; Uint32 lastUsed; };
+// w / h: size in layout units; pw / ph: real pixels (w * the font's scale).
+struct TextTex { SDL_Texture* tex; int w; int h; int pw; int ph; Uint32 lastUsed; };
 std::unordered_map<std::string, TextTex> g_text;
 constexpr size_t kTextCacheSoftLimit = 700;
 
@@ -115,11 +138,12 @@ const TextTex* getText(SDL_Renderer* r, TTF_Font* f, const std::string& s, SDL_C
     if (g_text.size() >= kTextCacheSoftLimit) evictText(now);
 
     SDL_Color opaque{c.r, c.g, c.b, 255};
-    SDL_Surface* surf = wrap > 0 ? TTF_RenderUTF8_Blended_Wrapped(f, s.c_str(), opaque, wrap)
+    const float fs = fontScale(f);
+    SDL_Surface* surf = wrap > 0 ? TTF_RenderUTF8_Blended_Wrapped(f, s.c_str(), opaque, (int)std::lround(wrap * fs))
                                  : TTF_RenderUTF8_Blended(f, s.c_str(), opaque);
     if (!surf) return nullptr;
     SDL_Texture* tex = SDL_CreateTextureFromSurface(r, surf);
-    TextTex entry{tex, surf->w, surf->h, now};
+    TextTex entry{tex, (int)std::lround(surf->w / fs), (int)std::lround(surf->h / fs), surf->w, surf->h, now};
     SDL_FreeSurface(surf);
     if (!tex) return nullptr;
     SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
@@ -127,11 +151,17 @@ const TextTex* getText(SDL_Renderer* r, TTF_Font* f, const std::string& s, SDL_C
     return &res.first->second;
 }
 
+// Text lands on whole screen pixels at its real pixel size, so it isn't
+// resampled (which blurs it) when the layout is scaled to the screen.
 void blitText(SDL_Renderer* r, const TextTex* t, int x, int y, Uint8 alpha, int w = -1, int h = -1) {
     if (!t) return;
     SDL_SetTextureAlphaMod(t->tex, alpha);
-    SDL_Rect dst{x, y, w < 0 ? t->w : w, h < 0 ? t->h : h};
-    SDL_RenderCopy(r, t->tex, nullptr, &dst);
+    float sx = 1.0f, sy = 1.0f;
+    SDL_RenderGetScale(r, &sx, &sy);
+    if (sx <= 0.0f || sy <= 0.0f) sx = sy = 1.0f;
+    SDL_FRect dst{std::round(x * sx) / sx, std::round(y * sy) / sy,
+                  w < 0 ? t->pw / sx : (float)w, h < 0 ? t->ph / sy : (float)h};
+    SDL_RenderCopyF(r, t->tex, nullptr, &dst);
 }
 }  // namespace
 
@@ -208,7 +238,7 @@ void RenderText(SDL_Renderer* renderer, TTF_Font* font, const std::string& text,
     if (std::fabs(scale - 1.0f) > 0.01f) {
         // Render at a real larger size instead of stretching a small texture.
         if (const FontEntry* info = fontInfo(font)) {
-            TTF_Font* scaled = GetFont((int)std::lround(info->size * scale), info->bold);
+            TTF_Font* scaled = GetFont((int)std::lround(info->size * scale), info->weight);
             if (scaled) font = scaled, scale = 1.0f;
         }
     }
@@ -268,13 +298,17 @@ std::string ClampTextToLines(const std::string& text, TTF_Font* font, int maxWid
 // ============================================================================
 namespace {
 enum ShapeKind { SK_FILL = 0, SK_RING = 1, SK_SHADOW = 2, SK_INVERSE = 3 };
-struct ShapeTex { SDL_Texture* tex; int corner; };
+struct ShapeTex { SDL_Texture* tex; int corner; float scale; };   // corner: in texture pixels
 std::map<std::tuple<int, int, int>, ShapeTex> g_shapes;
 
 const ShapeTex* getShape(SDL_Renderer* ren, int kind, int r, int p) {
     auto key = std::make_tuple(kind, r, p);
     auto it = g_shapes.find(key);
     if (it != g_shapes.end()) return &it->second;
+    // Rasterized at the screen's pixel scale (the corner is K pixels, drawn K / scale units).
+    const float us = g_uiScale;
+    r = (int)std::lround(r * us);
+    p = (int)std::lround(p * us);
 
     const int pad = (kind == SK_SHADOW) ? p : 0;
     const int K = r + pad;          // corner size in texture pixels
@@ -308,8 +342,8 @@ const ShapeTex* getShape(SDL_Renderer* ren, int kind, int r, int p) {
     SDL_FreeSurface(s);
     if (!tex) return nullptr;
     SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(tex, kind == SK_SHADOW ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
-    auto res = g_shapes.emplace(key, ShapeTex{tex, K});
+    SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
+    auto res = g_shapes.emplace(key, ShapeTex{tex, K, us});
     return &res.first->second;
 }
 
@@ -318,7 +352,8 @@ enum NineParts { NP_CORNERS = 1, NP_EDGES = 2, NP_CENTER = 4, NP_ALL = 7 };
 void drawNine(SDL_Renderer* ren, const ShapeTex* st, const SDL_Rect& d, SDL_Color c, int parts = NP_ALL) {
     if (!st || d.w <= 0 || d.h <= 0) return;
     const int K = st->corner;
-    const int k = std::max(0, std::min(K, std::min(d.w / 2, d.h / 2)));
+    const int kUnits = (int)std::lround(K / st->scale);
+    const int k = std::max(0, std::min(kUnits, std::min(d.w / 2, d.h / 2)));
     SDL_SetTextureColorMod(st->tex, c.r, c.g, c.b);
     SDL_SetTextureAlphaMod(st->tex, c.a);
     const int sx[3] = {0, K, K + 2}, sw[3] = {K, 2, K};
