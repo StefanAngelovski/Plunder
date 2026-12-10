@@ -31,6 +31,9 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - Android: tapping a game while the keyboard is up closes the keyboard and opens the game.
 - The game page's cover follows your **Cover Shape** setting.
 - Scrollbars are thicker and run the full height of the list. On touch screens you can drag them to jump through long lists. Settings → Artwork scrolls smoothly with your finger.
+- **One game, every site.** When a game is on several sites, search shows it once with how many sites have it ("4 sites").
+- **Best source, picked for you.** Open a game and Plunder looks for the same game on the other sites. It picks the best one: your region first, then sites that work, then the site that downloads fastest for you. It learns those speeds from your own downloads. A line under Download says where it comes from ("From Hexrom · fastest for you"). Tap it, or press Down then A, to see every source and choose another.
+- **Screenshots and trailers.** Game pages show the title screen and a gameplay screenshot. Tap one, or press X, to see it big. On Android a **Trailer** tile (or Y) plays the game's trailer inside Plunder.
 
 ## v2.10.1
 
