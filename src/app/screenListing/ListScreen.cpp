@@ -16,6 +16,7 @@
 #include "../../utils/include/ImageLoader.h"
 #include "../../catalog/include/Catalog.h"
 #include "../../scraper/Sites.h"
+#include "../consolePolicies/ConsoleIcons.h"
 #include <algorithm>
 
 
@@ -64,6 +65,7 @@ ListScreen::~ListScreen() {
     for (auto texture : textures) if (texture) owned.insert(texture);
     for (auto& kv : textureByUrl) if (kv.second) owned.insert(kv.second);
     for (auto& kv : logoTextures) if (kv.second) owned.insert(kv.second);
+    for (auto& kv : iconTextures) if (kv.second) owned.insert(kv.second);
     for (auto texture : owned) SDL_DestroyTexture(texture);
     // unique_ptr modals auto-clean
 }
@@ -251,6 +253,19 @@ SDL_Texture* ListScreen::logoFor(SDL_Renderer* renderer, const std::string& site
             if (tex) SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
         }
     logoTextures[site] = tex;   // misses too: a missing file isn't retried every frame
+    return tex;
+}
+
+SDL_Texture* ListScreen::consoleIcon(SDL_Renderer* renderer, const std::string& label) {
+    auto it = iconTextures.find(label);
+    if (it != iconTextures.end()) return it->second;
+    SDL_Texture* tex = nullptr;
+    if (SDL_Surface* surface = ImageLoader::Load(ConsoleIconPath(label))) {
+        tex = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_FreeSurface(surface);
+        if (tex) SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    }
+    iconTextures[label] = tex;   // misses too
     return tex;
 }
 
@@ -481,8 +496,19 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                 int countW = count.empty() ? 0 : PillWidth(cf, count, 10) + 12;
                 // accent bar on the selected row
                 if (sel) FillRoundedRect(renderer, SDL_Rect{card.x + 8, card.y + 14, 4, card.h - 28}, 2, t.accentPrimary);
-                std::string shown = Ellipsize(nf, name, card.w - 2 * pad - countW);
-                DrawText(renderer, nf, shown, card.x + pad, card.y + (card.h - TextHeight(nf)) / 2, sel ? t.textPrimary : Mix(t.textSecondary, t.textPrimary, 0.45f));
+                int textX = card.x + pad;
+                if (consoleIcons_) {
+                    if (SDL_Texture* icon = consoleIcon(renderer, items[index].label)) {
+                        const int is = std::min(36, card.h - 20);
+                        const SDL_Color c = sel ? t.accentPrimary : Mix(t.textSecondary, t.textPrimary, 0.3f);
+                        SDL_SetTextureColorMod(icon, c.r, c.g, c.b);
+                        SDL_Rect dst{card.x + pad + 2, card.y + (card.h - is) / 2, is, is};
+                        SDL_RenderCopy(renderer, icon, nullptr, &dst);
+                    }
+                    textX += std::min(36, card.h - 20) + 14;
+                }
+                std::string shown = Ellipsize(nf, name, card.x + card.w - pad - countW - textX);
+                DrawText(renderer, nf, shown, textX, card.y + (card.h - TextHeight(nf)) / 2, sel ? t.textPrimary : Mix(t.textSecondary, t.textPrimary, 0.45f));
                 if (!count.empty()) {
                     int pw = PillWidth(cf, count, 10);
                     DrawPill(renderer, cf, count, card.x + card.w - pad - pw, card.y + (card.h - 24) / 2,

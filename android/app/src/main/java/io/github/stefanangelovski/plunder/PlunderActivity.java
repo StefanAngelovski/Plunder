@@ -64,7 +64,7 @@ public class PlunderActivity extends SDLActivity {
     private FrameLayout introView;
     private LinearLayout verifyView;
     private WebView verifyWeb;
-    private LinearLayout trailerView;
+    private ViewGroup trailerView;
     private WebView trailerWeb;
     private android.view.View trailerFull;                 // the player in fullscreen
     private WebChromeClient.CustomViewCallback trailerFullDone;
@@ -288,24 +288,10 @@ public class PlunderActivity extends SDLActivity {
 
     private void showTrailer(String url, String youtubeId) {
         endTrailer();
-        trailerView = new LinearLayout(this);
-        trailerView.setOrientation(LinearLayout.VERTICAL);
-        trailerView.setBackgroundColor(Color.BLACK);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        int pad = (int) (8 * getResources().getDisplayMetrics().density);
-        bar.setPadding(pad * 2, pad, pad, pad);
-        TextView title = new TextView(this);
-        title.setText("Trailer");
-        title.setTextColor(Color.WHITE);
-        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button close = new Button(this);
-        close.setText("Close");
-        close.setOnClickListener(v -> endTrailer());
-        bar.addView(close);
-        trailerView.addView(bar);
-
+        // The whole screen: the player fills it, a small Close button floats on top.
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        trailerView = frame;
         trailerWeb = new WebView(this);
         trailerWeb.setBackgroundColor(Color.BLACK);
         WebSettings settings = trailerWeb.getSettings();
@@ -332,11 +318,25 @@ public class PlunderActivity extends SDLActivity {
                 trailerFullDone = null;
             }
         });
-        trailerView.addView(trailerWeb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        frame.addView(trailerWeb, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Button close = new Button(this);
+        close.setText("Close");
+        close.setAlpha(0.85f);
+        close.setOnClickListener(v -> endTrailer());
+        int margin = (int) (12 * getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout.LayoutParams closeAt = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP | android.view.Gravity.END);
+        closeAt.setMargins(margin, margin, margin, margin);
+        frame.addView(close, closeAt);
         addContentView(trailerView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         trailerWeb.requestFocus();
 
-        String style = "<style>html,body{margin:0;height:100%;background:#000}iframe,video{border:0;width:100%;height:100%}</style>";
+        // The player covers the page's whole viewport whatever the page's own layout does.
+        String style = "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}"
+                     + "iframe,video{position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;display:block;"
+                     + "object-fit:contain;background:#000}</style>";
         String body;
         if (youtubeId != null && !youtubeId.isEmpty()) {
             body = "<iframe src=\"https://www.youtube.com/embed/" + android.net.Uri.encode(youtubeId)
@@ -344,13 +344,13 @@ public class PlunderActivity extends SDLActivity {
         } else if (url.contains(".m3u8")) {
             // HLS (Steam trailers): hls.js where the WebView has Media Source, else native playback.
             String js = org.json.JSONObject.quote(url);
-            body = "<video id=\"v\" controls autoplay playsinline></video>"
+            body = "<video id=\"v\" controls controlslist=\"nofullscreen\" autoplay playsinline></video>"
                  + "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>"
                  + "<script>var v=document.getElementById('v'),u=" + js + ";"
                  + "if(window.Hls&&Hls.isSupported()){var h=new Hls();h.loadSource(u);h.attachMedia(v);"
                  + "h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}else{v.src=u;}</script>";
         } else {
-            body = "<video src=\"" + android.text.TextUtils.htmlEncode(url) + "\" controls autoplay playsinline></video>";
+            body = "<video src=\"" + android.text.TextUtils.htmlEncode(url) + "\" controls controlslist=\"nofullscreen\" autoplay playsinline></video>";
         }
         trailerWeb.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",
                 "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"

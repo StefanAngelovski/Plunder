@@ -82,3 +82,4 @@ The workflow builds `Plunder.zip` with the Trimui toolchain and creates the `vX.
 
 - **Main Developer:** [@StefanAngelovski](https://github.com/StefanAngelovski)  
 - **Build System:** [@Maxwell-SS](https://github.com/Maxwell-SS)  
+- **Console icons:** RetroArch's monochrome theme from [libretro/retroarch-assets](https://github.com/libretro/retroarch-assets), [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)  

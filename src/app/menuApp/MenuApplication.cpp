@@ -319,6 +319,7 @@ void MenuApplication::handleConsolesLoaded(std::vector<ListItem>* consolesPtr) {
         nullptr,
         PaginationInfo()
     );
+    listScreen->setConsoleIcons(true);
     auto scraper = currentScraper();
     if (scraper && scraper->browseFromCatalog() && !Catalog::Consoles(currentSite).empty()) listScreen->setSourceNote(Catalog::AgeText());
     menuSystem->popScreen();

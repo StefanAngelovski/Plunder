@@ -122,6 +122,9 @@ private:
     std::set<std::string> coversInFlight;   // being downloaded by a loader thread
     void queueCover(int index);
     std::map<std::string, SDL_Texture*> logoTextures;
+    bool consoleIcons_ = false;                          // console list: an icon on each card
+    std::map<std::string, SDL_Texture*> iconTextures;    // console label -> its icon (nullptr: none)
+    SDL_Texture* consoleIcon(SDL_Renderer* renderer, const std::string& label);
     SDL_Texture* logoFor(SDL_Renderer* renderer, const std::string& site);
 
     // --- On-screen keyboard integration ---
@@ -154,6 +157,7 @@ public:
     // Tall grid mode for games listing
     bool tallGridMode = false;
     void setTallGridMode(bool tall) { tallGridMode = tall; }
+    void setConsoleIcons(bool on) { consoleIcons_ = on; }
     // Game lists of one console: installed cover packs for it replace site covers.
     void setArtConsole(const std::string& folderKey);
 
