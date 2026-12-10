@@ -244,7 +244,10 @@ void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     switch (e.cbutton.button) {
         case BUTTON_B: menuSystem.popScreen(); return;
         case BUTTON_DPAD_DOWN: if (focus_ + 1 < (int)list.size()) { ++focus_; focusAction_ = 0; } break;
-        case BUTTON_DPAD_UP: if (focus_ > first) { --focus_; focusAction_ = 0; } break;
+        case BUTTON_DPAD_UP:
+            if (focus_ > first) { --focus_; focusAction_ = 0; }
+            else { search_.focus(); return; }   // top: onto the search field
+            break;
         case BUTTON_DPAD_LEFT: focusAction_ = std::max(0, focusAction_ - 1); break;
         case BUTTON_DPAD_RIGHT:
             if (focus_ == -1) focusAction_ = std::min((int)top.size() - 1, focusAction_ + 1);
@@ -305,7 +308,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
             const std::string count = std::to_string(packs.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes);
             const std::string text = (mineBtn ? "Download for my consoles (" : "Download all (") + count + ")";
             SDL_Rect btn{MARGIN_X + i * (bw + gap), y, bw, kAllH};
-            const bool on = focus_ == -1 && focusAction_ == i && !TouchMode();
+            const bool on = focus_ == -1 && focusAction_ == i && !TouchMode() && !search_.focused();
             FillRoundedRect(r, btn, 14, on ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
             if (on) DrawFocusRing(r, btn, 14, t.accentPrimary, 2, 2);
             TTF_Font* bf = GetFont(n > 1 ? 16 : 17, true);
@@ -348,7 +351,7 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         const int rowY = listTop + idx * step - (int)scrollPx_;
         if (rowY >= listBottom) break;
         const Row& row = list[idx];
-        const bool focused = idx == focus_;
+        const bool focused = idx == focus_ && !search_.focused();
         SDL_Rect box{MARGIN_X, rowY, w, kRowH};
         FillRoundedRect(r, box, 16, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
         if (focused && !TouchMode()) DrawFocusRing(r, box, 16, t.accentPrimary, 2, 2);

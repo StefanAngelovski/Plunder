@@ -21,11 +21,18 @@ bool SearchBar::handleInput(const SDL_Event& e) {
         startTyping();
         return true;
     }
+    if (focused_ && e.type == SDL_CONTROLLERBUTTONDOWN) {
+        const Uint8 b = e.cbutton.button;
+        if (b == BUTTON_A) { startTyping(); return true; }
+        if (b == BUTTON_DPAD_DOWN) { focused_ = false; return true; }
+        if (b == BUTTON_DPAD_UP || b == BUTTON_DPAD_LEFT || b == BUTTON_DPAD_RIGHT) return true;
+    }
     return false;
 }
 
 void SearchBar::startTyping() {
     typing_ = true;
+    focused_ = false;
     keyboard_.resetPosition();
 }
 
@@ -38,8 +45,9 @@ void SearchBar::finishTyping() {
 void SearchBar::renderBar(SDL_Renderer* r, int y, const std::string& rightNote) {
     const ThemeColors& t = Theme::getInstance().colors();
     SDL_Rect bar{MARGIN_X, y, SCREEN_W - 2 * MARGIN_X, kHeight - 8};
-    FillRoundedRect(r, bar, 14, typing_ ? Lighten(t.backgroundDark, 0.07f) : WithAlpha(t.cardBackground, 220));
-    if (typing_) DrawFocusRing(r, bar, 14, t.accentPrimary, 2, 2);
+    const bool ring = typing_ || (focused_ && !TouchMode());
+    FillRoundedRect(r, bar, 14, ring ? Lighten(t.backgroundDark, 0.07f) : WithAlpha(t.cardBackground, 220));
+    if (ring) DrawFocusRing(r, bar, 14, t.accentPrimary, 2, typing_ ? 2 : 3);
     // Tapping the field types: starts typing (Y), or brings the system keyboard back (A).
     Touch::AddButton(bar, typing_ ? BUTTON_A : BUTTON_Y);
 

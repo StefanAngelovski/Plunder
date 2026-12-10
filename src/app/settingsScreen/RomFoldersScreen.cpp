@@ -153,11 +153,17 @@ void RomFoldersScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
     const int count = (int)shown_.size();
     if (e.cbutton.button == BUTTON_B) { menuSystem.popScreen(); return; }
-    if (count == 0) return;
+    if (count == 0) {   // nothing matches: Up goes back to the search field
+        if (e.cbutton.button == BUTTON_DPAD_UP) search_.focus();
+        return;
+    }
     const int rows = visibleRows();
     switch (e.cbutton.button) {
         case BUTTON_DPAD_DOWN: focus_ = (focus_ + 1) % count; break;
-        case BUTTON_DPAD_UP: focus_ = (focus_ + count - 1) % count; break;
+        case BUTTON_DPAD_UP:
+            if (focus_ == 0) { search_.focus(); return; }   // top: onto the search field
+            --focus_;
+            break;
         case BUTTON_RIGHTSHOULDER: focus_ = std::min(count - 1, focus_ + rows); break;
         case BUTTON_LEFTSHOULDER: focus_ = std::max(0, focus_ - rows); break;
         case BUTTON_A:
@@ -195,7 +201,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         const int idx = shown_[pos];
         const ConsoleInfo& c = consoles[idx];
         SDL_Rect row{x, kListTop + i * (kRowH + kRowGap), w, kRowH};
-        const bool focused = pos == focus_ && !search_.typing();
+        const bool focused = pos == focus_ && !search_.typing() && !search_.focused();
         FillRoundedRect(r, row, 12, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
         if (focused) DrawFocusRing(r, row, 12, t.accentPrimary, 2, 2);
         if (!editing_) Touch::AddItem(row, pos);

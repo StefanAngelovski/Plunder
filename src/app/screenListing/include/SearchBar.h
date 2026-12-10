@@ -24,6 +24,9 @@ public:
     bool changed() { bool c = changed_; changed_ = false; return c; }
     void startTyping();
     void finishTyping();     // a list item was tapped while typing
+    // Controller: Up from the top of the list moves onto the field (A types, Down leaves).
+    void focus() { focused_ = true; }
+    bool focused() const { return focused_ && !typing_; }
 
     void renderBar(SDL_Renderer* r, int y, const std::string& rightNote = "");
     void renderKeyboard(SDL_Renderer* r);   // call last (on top); only draws while typing
@@ -32,6 +35,7 @@ private:
     std::string placeholder_;
     std::string text_;
     bool typing_ = false;
+    bool focused_ = false;
     bool changed_ = false;
     OnscreenKeyboard keyboard_;
 };

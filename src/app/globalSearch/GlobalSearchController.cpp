@@ -216,8 +216,20 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
     }
 
     // Browsing: only Y (type) and X (filters) are ours; the grid handles the rest.
-    if (b == BUTTON_Y) { mode_ = Mode::Typing; keyboardOpen_ = true; return true; }
-    if (b == BUTTON_X) { mode_ = Mode::Filters; focus_ = 0; pulldown_ = false; return true; }
+    if (b == BUTTON_Y) { barFocus_ = 0; mode_ = Mode::Typing; keyboardOpen_ = true; return true; }
+    if (b == BUTTON_X) { barFocus_ = 0; mode_ = Mode::Filters; focus_ = 0; pulldown_ = false; return true; }
+    // On the search field (Up from the top row): A types / opens filters, Down goes back to the results.
+    if (barFocus_ != 0) {
+        if (b == BUTTON_DPAD_DOWN) barFocus_ = 0;
+        else if (b == BUTTON_DPAD_RIGHT) barFocus_ = 2;
+        else if (b == BUTTON_DPAD_LEFT) barFocus_ = 1;
+        else if (b == BUTTON_A) {
+            if (barFocus_ == 1) { mode_ = Mode::Typing; keyboardOpen_ = true; }
+            else { mode_ = Mode::Filters; focus_ = 0; pulldown_ = false; }
+            barFocus_ = 0;
+        } else if (b != BUTTON_DPAD_UP) return false;   // B and the rest: as usual
+        return true;
+    }
     return false;
 }
 
@@ -313,8 +325,9 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
     const ThemeColors& t = Theme::getInstance().colors();
     SDL_Rect bar{MARGIN_X, y, SCREEN_W - 2 * MARGIN_X, kBarHeight - 8};
     bool typing = mode_ == Mode::Typing;
-    FillRoundedRect(r, bar, 14, typing ? Lighten(t.backgroundDark, 0.07f) : WithAlpha(t.cardBackground, 220));
-    if (typing) DrawFocusRing(r, bar, 14, t.accentPrimary, 2, 2);
+    const bool fieldFocus = barFocused() && barFocus_ == 1 && !TouchMode();
+    FillRoundedRect(r, bar, 14, typing || fieldFocus ? Lighten(t.backgroundDark, 0.07f) : WithAlpha(t.cardBackground, 220));
+    if (typing || fieldFocus) DrawFocusRing(r, bar, 14, t.accentPrimary, 2, fieldFocus ? 3 : 2);
     // Tapping the bar types: brings the keyboard back (A while typing), or starts typing (Y).
     Touch::AddButton(bar, typing ? BUTTON_A : BUTTON_Y);
     drawMagnifier(r, bar.x + 26, bar.y + bar.h / 2, typing ? t.accentPrimary : t.textSecondary);
@@ -332,6 +345,7 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
     fbtn.x = bar.x + bar.w - 6 - fbtn.w;
     const bool on = mode_ == Mode::Filters || !pills.empty();
     FillRoundedRect(r, fbtn, fbtn.h / 2, on ? WithAlpha(t.accentPrimary, 70) : WithAlpha(t.textPrimary, 14));
+    if (barFocused() && barFocus_ == 2 && !TouchMode()) DrawFocusRing(r, fbtn, fbtn.h / 2, t.accentPrimary, 2, 3);
     drawSliders(r, fbtn.x + 22, fbtn.y + fbtn.h / 2, on ? t.textHighlight : t.textSecondary);
     DrawText(r, ff, fLabel, fbtn.x + 38, fbtn.y + (fbtn.h - TextHeight(ff)) / 2, on ? t.textHighlight : t.textPrimary);
     if (!pills.empty()) {

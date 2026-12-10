@@ -42,6 +42,9 @@ public:
     bool compact() const { return mode_ == Mode::Typing; }
     // A game tapped while typing: put the keyboard away (system keyboard too).
     void finishTyping();
+    // Controller: Up from the top row of results moves onto the search field.
+    void focusBar() { barFocus_ = 1; }
+    bool barFocused() const { return mode_ == Mode::Browsing && barFocus_ != 0; }
 
     // Layout
     static constexpr int kBarHeight = 56;
@@ -85,6 +88,7 @@ private:
     std::string text_;
     bool keyboardOpen_ = true;
     OnscreenKeyboard keyboard_;
+    int barFocus_ = 0;            // Browsing with a controller: 0 results, 1 the field, 2 its Filters button
 
     std::vector<Catalog::ConsoleGroup> groups_;
     std::vector<std::string> sites_;
