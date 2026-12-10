@@ -9,6 +9,7 @@
 
 #include "art/ArtMatch.h"
 #include "art/MediaStore.h"
+#include "art/SteamMedia.h"
 #include "art/ArtPacks.h"
 #include "art/CoverShape.h"
 #include "art/ArtworkState.h"
@@ -414,8 +415,90 @@ void testMediaStore() {
     check(again.Find("GBA", "Golden Sun", nullptr).has_value(), "media: cache survives restarts");
 }
 
+void testSteamMedia() {
+    std::printf("art: steam media\n");
+    check(Art::UsesSteam("PC") && Art::UsesSteam("SWITCH") && Art::UsesSteam("PS4"), "steam: PC and modern consoles");
+    check(!Art::UsesSteam("GBA") && !Art::UsesSteam("DOS") && !Art::UsesSteam(""), "steam: not retro consoles");
+
+    checkEq(Art::SteamSearchTerm("Hollow Knight Silksong v1.0.30"), "Hollow Knight Silksong", "steam term: version");
+    checkEq(Art::SteamSearchTerm("Hollow Knight Silksong GOG. 7z"), "Hollow Knight Silksong", "steam term: GOG archive");
+    checkEq(Art::SteamSearchTerm("Hollow Knight Silksong [0100A1B2C3D4E000][v0] NSP"), "Hollow Knight Silksong", "steam term: Switch tags");
+    checkEq(Art::SteamSearchTerm("Hollow Knight Silksong.nsp"), "Hollow Knight Silksong", "steam term: file extension");
+    checkEq(Art::SteamSearchTerm("The Walking Dead: Michonne - A Telltale Miniseries (GOG)"),
+            "The Walking Dead: Michonne - A Telltale Miniseries", "steam term: subtitle kept");
+    checkEq(Art::SteamSearchTerm("UK Truck Simulator (PC ISO)"), "UK Truck Simulator", "steam term: (PC ISO)");
+    checkEq(Art::SteamSearchTerm("Hydro Thunder [PC]"), "Hydro Thunder", "steam term: [PC]");
+    checkEq(Art::SteamSearchTerm("Tzar: The Burden of the Crown | \xE6\xB2\x99\xE7\x9A\x87"), "Tzar: The Burden of the Crown", "steam term: other script");
+    checkEq(Art::SteamSearchTerm("Some Game Build 12345 Repack"), "Some Game", "steam term: build and repack");
+    checkEq(Art::SteamSearchTerm("FIFA 13"), "FIFA 13", "steam term: a number in the name stays");
+
+    const std::string search = R"({"total":3,"items":[
+        {"type":"app","name":"Hollow Knight: Silksong - Official Soundtrack","id":3928720},
+        {"type":"app","name":"Hollow Knight: Silksong™","id":1030300},
+        {"type":"app","name":"Hollow Knight","id":367520}]})";
+    check(Art::SteamPickApp(search, "Hollow Knight Silksong") == 1030300, "steam: exact name, not the soundtrack");
+    check(Art::SteamPickApp(search, "Hollow Knight") == 367520, "steam: the first game");
+    check(Art::SteamPickApp(R"({"total":1,"items":[{"type":"app","name":"DOOM Eternal","id":782330}]})", "Doom") == 0,
+          "steam: a near match doesn't count");
+    check(Art::SteamPickApp("not json", "Doom") == 0, "steam: bad reply");
+
+    const std::string details = R"({"1030300":{"success":true,"data":{
+        "screenshots":[
+          {"id":0,"path_thumbnail":"https://cdn/ss_a.600x338.jpg","path_full":"https://cdn/ss_a.1920x1080.jpg"},
+          {"id":1,"path_thumbnail":"https://cdn/ss_b.600x338.jpg","path_full":"https://cdn/ss_b.1920x1080.jpg"},
+          {"id":2,"path_thumbnail":"https://cdn/ss_c.600x338.jpg"},
+          {"id":3,"path_thumbnail":"https://cdn/ss_d.600x338.jpg"},
+          {"id":4,"path_thumbnail":"https://cdn/ss_e.600x338.jpg"}],
+        "movies":[
+          {"id":1,"name":"Teaser","hls_h264":"https://video/1/hls.m3u8","highlight":false},
+          {"id":2,"name":"Release Trailer","hls_h264":"https://video/2/hls.m3u8","highlight":true}]}}})";
+    auto d = Art::SteamParseDetails(details, 1030300);
+    check(d.has_value(), "steam: details parsed");
+    if (d) {
+        check(d->shots.size() == 4 && d->shots[0] == "https://cdn/ss_a.600x338.jpg", "steam: 4 small screenshots");
+        checkEq(d->trailer, "https://video/2/hls.m3u8", "steam: highlighted trailer");
+        check(d->youtubeId.empty() && d->titleUrl.empty() && d->snapUrl.empty(), "steam: no libretro fields");
+    }
+    check(!Art::SteamParseDetails(R"({"5":{"success":false}})", 5), "steam: unknown app");
+    check(!Art::SteamParseDetails(R"({"5":{"success":true,"data":{}}})", 5), "steam: nothing to show");
+    auto noMovie = Art::SteamParseDetails(R"({"5":{"success":true,"data":{"screenshots":[{"path_thumbnail":"https://x/a.jpg"}]}}})", 5);
+    check(noMovie && noMovie->trailer.empty() && noMovie->shots.size() == 1, "steam: screenshots without a trailer");
+
+    // Lookups: two requests, then the cache; "not on Steam" cached; failures not.
+    const std::string root = tempRoot("steam");
+    std::vector<std::string> urls;
+    bool online = true;
+    auto fetch = [&](const std::string& url) -> std::optional<std::string> {
+        urls.push_back(url);
+        if (!online) return std::nullopt;
+        if (url.find("storesearch") != std::string::npos)
+            return url.find("Nothing") != std::string::npos ? std::string(R"({"total":0,"items":[]})") : search;
+        return details;
+    };
+    long long now = 5000000;
+    Art::SteamMedia steam(root, fetch, [&] { return now; });
+    auto m = steam.Find("Hollow Knight Silksong v1.0.30");
+    check(m && m->shots.size() == 4 && m->trailer == "https://video/2/hls.m3u8", "steam: found");
+    check(urls.size() == 2 && urls[0].find("term=Hollow%20Knight%20Silksong&") != std::string::npos &&
+          urls[1].find("appids=1030300") != std::string::npos, "steam: search then details", urls.empty() ? "" : urls[0]);
+    auto again = steam.Find("Hollow Knight Silksong GOG. 7z");
+    check(again && again->shots == m->shots && again->trailer == m->trailer && urls.size() == 2, "steam: cached (same game, other title)");
+    check(!steam.Find("Nothing Like It") && urls.size() == 3, "steam: not on Steam");
+    check(!steam.Find("Nothing Like It") && urls.size() == 3, "steam: not on Steam, cached");
+    online = false;
+    check(!steam.Find("Hollow Knight") && urls.size() == 4, "steam: offline");
+    check(!steam.Find("Hollow Knight") && urls.size() == 5, "steam: a failure isn't cached");
+    check(!steam.Find("") && !steam.Find("(GOG)") && urls.size() == 5, "steam: no name, no request");
+    now += 8LL * 24 * 3600;
+    online = true;
+    check(steam.Find("Hollow Knight Silksong").has_value() && urls.size() == 7, "steam: refreshed after a week");
+    Art::SteamMedia restarted(root, fetch, [&] { return now; });
+    check(restarted.Find("Hollow Knight Silksong").has_value() && urls.size() == 7, "steam: cache survives restarts");
+}
+
 int main() {
     testMediaStore();
+    testSteamMedia();
     testKeys();
     testRetailAndChoice();
     testIndex();

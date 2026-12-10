@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "ArtMatch.h"
 
@@ -17,6 +18,7 @@ struct Media {
     std::string titleUrl, snapUrl;   // libretro-thumbnails PNGs; "" when there is none
     std::string trailer;             // a link to play ("" none): YouTube watch URL or a video file
     std::string youtubeId;           // set when the trailer is on YouTube
+    std::vector<std::string> shots;  // more screenshots (Steam), after titleUrl / snapUrl
 };
 
 class MediaStore {

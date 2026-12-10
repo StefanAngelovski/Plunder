@@ -105,17 +105,20 @@ class GameDetailsScreen : public Screen {
 
         // Screenshots (libretro title screen, gameplay snap) and the trailer link,
         // loaded in the background (Art::AppMedia); textures made on the render thread.
+        static constexpr int kMaxShots = 4;
         struct MediaJob {
             std::mutex mutex;
             bool done = false;
             std::optional<Art::Media> media;
-            SDL_Surface* shots[2] = {nullptr, nullptr};   // title screen, gameplay
+            SDL_Surface* shots[kMaxShots] = {};
+            std::string captions[kMaxShots];   // "Title screen", "Gameplay", "Screenshot"
             ~MediaJob() { for (auto* s : shots) if (s) SDL_FreeSurface(s); }
         };
         std::shared_ptr<MediaJob> media_ = std::make_shared<MediaJob>();
         bool mediaStarted_ = false;
         std::optional<Art::Media> mediaInfo_;
-        SDL_Texture* shots_[2] = {nullptr, nullptr};
+        SDL_Texture* shots_[kMaxShots] = {};
+        std::string shotCaptions_[kMaxShots];
         bool viewerOpen_ = false;
         int viewerIndex_ = 0;
         void startMedia();

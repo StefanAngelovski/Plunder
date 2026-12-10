@@ -341,6 +341,14 @@ public class PlunderActivity extends SDLActivity {
         if (youtubeId != null && !youtubeId.isEmpty()) {
             body = "<iframe src=\"https://www.youtube.com/embed/" + android.net.Uri.encode(youtubeId)
                  + "?autoplay=1&playsinline=1&rel=0\" allow=\"autoplay; encrypted-media; fullscreen\" allowfullscreen></iframe>";
+        } else if (url.contains(".m3u8")) {
+            // HLS (Steam trailers): hls.js where the WebView has Media Source, else native playback.
+            String js = org.json.JSONObject.quote(url);
+            body = "<video id=\"v\" controls autoplay playsinline></video>"
+                 + "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>"
+                 + "<script>var v=document.getElementById('v'),u=" + js + ";"
+                 + "if(window.Hls&&Hls.isSupported()){var h=new Hls();h.loadSource(u);h.attachMedia(v);"
+                 + "h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}else{v.src=u;}</script>";
         } else {
             body = "<video src=\"" + android.text.TextUtils.htmlEncode(url) + "\" controls autoplay playsinline></video>";
         }

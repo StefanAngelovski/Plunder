@@ -15,6 +15,7 @@
 #include "../../catalog/include/Catalog.h"
 #include "../../scraper/Sites.h"
 #include "../../art/ArtPacks.h"
+#include "../../art/SteamMedia.h"
 #include "../../net/Http.h"
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
@@ -307,8 +308,11 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const bool trailer = canPlayTrailer();
         if (!shots.empty() || trailer) {
             const int tileH = std::max(72, std::min(120, (bottom - y) / 3)), tileW = tileH * 4 / 3, gap = 12;
-            int tx = rx;
+            // As many screenshots as fit beside the trailer tile.
+            const int fit = std::max(1, (rw + gap) / (tileW + gap) - (trailer ? 1 : 0));
+            int tx = rx, drawn = 0;
             for (int i : shots) {
+                if (drawn++ == fit) break;
                 SDL_Rect tile{tx, y, tileW, tileH};
                 int tw = 0, th = 0;
                 SDL_QueryTexture(shots_[i], nullptr, nullptr, &tw, &th);
@@ -337,7 +341,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     SDL_RenderDrawLine(renderer, cx + dx, cy - half, cx + dx, cy + half);
                 }
                 RenderTextCenteredInBox(renderer, GetFont(14, true), "Trailer", SDL_Rect{tile.x, tile.y + tile.h - 34, tile.w, 26}, Color(t.textPrimary));
-                Touch::AddItem(tile, 22);
+                Touch::AddItem(tile, 29);
             }
             y += tileH + 18;
         }
@@ -480,8 +484,8 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 6) { buttonFocused = true; actionFocus_ = 2; pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); return; }
     if (id == 7) { pickerOpen_ = false; return; }
     if (id == 8) return;   // the picker panel (not a row)
-    if (id == 20 || id == 21) { openViewer(id - 20); return; }
-    if (id == 22) { playTrailer(); return; }
+    if (id >= 20 && id < 20 + kMaxShots) { openViewer(id - 20); return; }
+    if (id == 29) { playTrailer(); return; }
     if (id == 30 || id == 31) {   // viewer: left / right half
         const auto shots = shotIndexes();
         if (!shots.empty()) {
@@ -917,38 +921,52 @@ void GameDetailsScreen::startMedia() {
     if (key.empty() || title.empty()) return;
     std::shared_ptr<MediaJob> job = media_;
     std::thread([job, key, title] {
-        bool pending = false;
         std::optional<Art::Media> m;
-        for (int i = 0; i < 60; ++i) {   // the console's index may be downloading (up to ~15 s)
-            m = Art::AppMedia().Find(key, title, &pending);
-            if (!pending) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        if (Art::UsesSteam(key)) {
+            m = Art::AppSteamMedia().Find(title);   // PC and modern consoles: the Steam store
+        } else {
+            bool pending = false;
+            for (int i = 0; i < 60; ++i) {   // the console's index may be downloading (up to ~15 s)
+                m = Art::AppMedia().Find(key, title, &pending);
+                if (!pending) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            }
         }
-        SDL_Surface* shots[2] = {nullptr, nullptr};
+        SDL_Surface* shots[kMaxShots] = {};
+        std::string captions[kMaxShots];
         if (m) {
             const std::string dir = Platform::AppPath("cache");
             mkdir(dir.c_str(), 0755);
             mkdir((dir + "/media").c_str(), 0755);
-            const std::string urls[2] = {m->titleUrl, m->snapUrl};
-            for (int i = 0; i < 2; ++i) {
-                if (urls[i].empty()) continue;
-                const std::string path = dir + "/media/" + std::to_string(std::hash<std::string>{}(urls[i])) + ".png";
+            std::vector<std::pair<std::string, std::string>> urls;   // url, caption
+            if (!m->titleUrl.empty()) urls.push_back({m->titleUrl, "Title screen"});
+            if (!m->snapUrl.empty()) urls.push_back({m->snapUrl, "Gameplay"});
+            for (const auto& u : m->shots) urls.push_back({u, "Screenshot"});
+            int n = 0;
+            for (const auto& [url, caption] : urls) {
+                if (n == kMaxShots) break;
+                const std::string path = dir + "/media/" + std::to_string(std::hash<std::string>{}(url)) + ".img";
                 struct stat st{};
                 if (stat(path.c_str(), &st) != 0 || st.st_size == 0) {
                     Http::Request r;
-                    r.url = urls[i];
+                    r.url = url;
                     r.timeoutSeconds = 30;
                     r.compressed = false;
                     if (Http::Download(r, path) != Http::Result::Ok) continue;
                 }
-                shots[i] = ImageLoader::Load(path);
-                if (!shots[i]) std::remove(path.c_str());   // not an image: fetch again next time
+                SDL_Surface* img = ImageLoader::Load(path);
+                if (!img) { std::remove(path.c_str()); continue; }   // not an image: fetch again next time
+                shots[n] = img;
+                captions[n] = caption;
+                ++n;
             }
         }
         std::lock_guard<std::mutex> lock(job->mutex);
         job->media = m;
-        job->shots[0] = shots[0];
-        job->shots[1] = shots[1];
+        for (int i = 0; i < kMaxShots; ++i) {
+            job->shots[i] = shots[i];
+            job->captions[i] = captions[i];
+        }
         job->done = true;
     }).detach();
 }
@@ -958,8 +976,9 @@ void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
     if (!media_->done) return;
     media_->done = false;
     mediaInfo_ = media_->media;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < kMaxShots; ++i) {
         if (!media_->shots[i]) continue;
+        shotCaptions_[i] = media_->captions[i];
         shots_[i] = SDL_CreateTextureFromSurface(renderer, media_->shots[i]);
         SDL_FreeSurface(media_->shots[i]);
         media_->shots[i] = nullptr;
@@ -968,7 +987,7 @@ void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
 
 std::vector<int> GameDetailsScreen::shotIndexes() const {
     std::vector<int> v;
-    for (int i = 0; i < 2; ++i) if (shots_[i]) v.push_back(i);
+    for (int i = 0; i < kMaxShots; ++i) if (shots_[i]) v.push_back(i);
     return v;
 }
 
@@ -982,7 +1001,7 @@ void GameDetailsScreen::playTrailer() {
 }
 
 void GameDetailsScreen::openViewer(int shot) {
-    if (shot < 0 || shot > 1 || !shots_[shot]) return;
+    if (shot < 0 || shot >= kMaxShots || !shots_[shot]) return;
     viewerIndex_ = shot;
     viewerOpen_ = true;
 }
@@ -1007,8 +1026,9 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
     dst.x = (SCREEN_W - dst.w) / 2;
     dst.y = 50 + (maxH - dst.h) / 2;
     SDL_RenderCopy(renderer, tex, nullptr, &dst);
-    const std::string caption = std::string(viewerIndex_ == 0 ? "Title screen" : "Gameplay") +
-                                (shots.size() > 1 ? "   " + std::to_string(viewerIndex_ == shots.front() ? 1 : 2) + " / 2" : "");
+    const int pos = (int)(std::find(shots.begin(), shots.end(), viewerIndex_) - shots.begin()) + 1;
+    const std::string caption = shotCaptions_[viewerIndex_] +
+                                (shots.size() > 1 ? "   " + std::to_string(pos) + " / " + std::to_string(shots.size()) : "");
     RenderTextCentered(renderer, GetFont(18, true), caption, SCREEN_W / 2, 26, Color(t.textPrimary));
     Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 32);   // tap closes
     if (shots.size() > 1) {

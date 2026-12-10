@@ -1,0 +1,45 @@
+#pragma once
+#include <functional>
+#include <optional>
+#include <string>
+
+#include "MediaStore.h"
+
+// Screenshots and trailers from the Steam store, for PC games and modern consoles
+// (libretro-thumbnails has nothing for them). Only an exact title match counts:
+// another game's screenshots are worse than none.
+namespace Art {
+
+// Consoles whose games are looked up on Steam: PC, Switch, PS3, PS4, Wii U, Xbox 360.
+bool UsesSteam(const std::string& folderKey);
+
+// The site title cleaned up for a store search: "Hollow Knight Silksong v1.0.30",
+// "... GOG. 7z", "... [0100...][v0] NSP", "Name (PC ISO)", "Name | 中文" -> the name.
+std::string SteamSearchTerm(const std::string& siteTitle);
+
+// The app id of the storesearch result that is the same game (same Key), 0 if none.
+long long SteamPickApp(const std::string& searchJson, const std::string& term);
+
+// Media from an appdetails reply (filters=screenshots,movies): up to 4 screenshots
+// (600x338), the highlighted trailer's HLS stream. Nothing when it has neither.
+std::optional<Media> SteamParseDetails(const std::string& json, long long appId);
+
+class SteamMedia {
+public:
+    // fetch: GET url, the body or nothing on failure. now: seconds (any epoch).
+    using Fetch = std::function<std::optional<std::string>(const std::string& url)>;
+    SteamMedia(std::string dir, Fetch fetch, std::function<long long()> now);
+    // Blocking (network on a cache miss); answers are cached for a week, "not on
+    // Steam" too. A failed request isn't cached.
+    std::optional<Media> Find(const std::string& siteTitle);
+
+private:
+    std::string dir_;
+    Fetch fetch_;
+    std::function<long long()> now_;
+};
+
+// The app's lookup: cached in AppPath("media"), fetched with Http.
+SteamMedia& AppSteamMedia();
+
+}  // namespace Art

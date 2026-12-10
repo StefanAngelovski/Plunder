@@ -33,7 +33,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - Scrollbars are thicker and run the full height of the list. On touch screens you can drag them to jump through long lists. Settings → Artwork scrolls smoothly with your finger.
 - **One game, every site.** When a game is on several sites, search shows it once with how many sites have it ("4 sites").
 - **Best source, picked for you.** Open a game and Plunder looks for the same game on the other sites. It picks the best one: your region first, then sites that work, then the site that downloads fastest for you. It learns those speeds from your own downloads. A line under Download says where it comes from ("From Hexrom · fastest for you"). Tap it, or press Down then A, to see every source and choose another.
-- **Screenshots and trailers.** Game pages show the title screen and a gameplay screenshot. Tap one, or press X, to see it big. On Android a **Trailer** tile (or Y) plays the game's trailer inside Plunder.
+- **Screenshots and trailers.** Game pages show the title screen and a gameplay screenshot. Tap one, or press X, to see it big. On Android a **Trailer** tile (or Y) plays the game's trailer inside Plunder. PC, Switch, PS3, PS4, Wii U and Xbox 360 games get screenshots and the trailer from the Steam store when the game is sold there.
 
 ## v2.10.1
 
