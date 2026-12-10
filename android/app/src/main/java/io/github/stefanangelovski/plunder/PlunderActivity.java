@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebChromeClient;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -63,6 +64,10 @@ public class PlunderActivity extends SDLActivity {
     private FrameLayout introView;
     private LinearLayout verifyView;
     private WebView verifyWeb;
+    private LinearLayout trailerView;
+    private WebView trailerWeb;
+    private android.view.View trailerFull;                 // the player in fullscreen
+    private WebChromeClient.CustomViewCallback trailerFullDone;
     private boolean verifyDone;
 
     @Override
@@ -187,6 +192,17 @@ public class PlunderActivity extends SDLActivity {
             if (event.getAction() == KeyEvent.ACTION_UP) endIntro();
             return true;
         }
+        if (trailerView != null) {
+            int key = event.getKeyCode();
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    if (trailerFull != null && trailerFullDone != null) trailerFullDone.onCustomViewHidden();
+                    else endTrailer();
+                }
+                return true;
+            }
+            return trailerView.dispatchKeyEvent(event);
+        }
         if (verifyView != null) {
             int key = event.getKeyCode();
             if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_ESCAPE) {
@@ -256,6 +272,96 @@ public class PlunderActivity extends SDLActivity {
         addContentView(verifyView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         verifyWeb.requestFocus();
         verifyWeb.loadUrl(url);
+    }
+
+    /**
+     * A game's trailer over the app: YouTube's embed player (in a page with a real
+     * https address, which YouTube needs) or a video file in an HTML video element.
+     * Back or Close returns to Plunder.
+     */
+    public static boolean playTrailer(String url, String youtubeId) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return false;
+        activity.runOnUiThread(() -> activity.showTrailer(url, youtubeId));
+        return true;
+    }
+
+    private void showTrailer(String url, String youtubeId) {
+        endTrailer();
+        trailerView = new LinearLayout(this);
+        trailerView.setOrientation(LinearLayout.VERTICAL);
+        trailerView.setBackgroundColor(Color.BLACK);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int pad = (int) (8 * getResources().getDisplayMetrics().density);
+        bar.setPadding(pad * 2, pad, pad, pad);
+        TextView title = new TextView(this);
+        title.setText("Trailer");
+        title.setTextColor(Color.WHITE);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(this);
+        close.setText("Close");
+        close.setOnClickListener(v -> endTrailer());
+        bar.addView(close);
+        trailerView.addView(bar);
+
+        trailerWeb = new WebView(this);
+        trailerWeb.setBackgroundColor(Color.BLACK);
+        WebSettings settings = trailerWeb.getSettings();
+        settings.setJavaScriptEnabled(true);   // the YouTube player is a script
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        trailerWeb.setWebViewClient(new WebViewClient());
+        trailerWeb.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(android.view.View view, CustomViewCallback callback) {
+                if (trailerFull != null) { callback.onCustomViewHidden(); return; }
+                trailerFull = view;
+                trailerFullDone = callback;
+                view.setBackgroundColor(Color.BLACK);
+                addContentView(view, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (trailerFull == null) return;
+                ViewGroup parent = (ViewGroup) trailerFull.getParent();
+                if (parent != null) parent.removeView(trailerFull);
+                trailerFull = null;
+                trailerFullDone = null;
+            }
+        });
+        trailerView.addView(trailerWeb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addContentView(trailerView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        trailerWeb.requestFocus();
+
+        String style = "<style>html,body{margin:0;height:100%;background:#000}iframe,video{border:0;width:100%;height:100%}</style>";
+        String body;
+        if (youtubeId != null && !youtubeId.isEmpty()) {
+            body = "<iframe src=\"https://www.youtube.com/embed/" + android.net.Uri.encode(youtubeId)
+                 + "?autoplay=1&playsinline=1&rel=0\" allow=\"autoplay; encrypted-media; fullscreen\" allowfullscreen></iframe>";
+        } else {
+            body = "<video src=\"" + android.text.TextUtils.htmlEncode(url) + "\" controls autoplay playsinline></video>";
+        }
+        trailerWeb.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",
+                "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + style + "</head><body>" + body + "</body></html>", "text/html", "utf-8", null);
+    }
+
+    private void endTrailer() {
+        if (trailerFull != null) {
+            ViewGroup p = (ViewGroup) trailerFull.getParent();
+            if (p != null) p.removeView(trailerFull);
+            trailerFull = null;
+            trailerFullDone = null;
+        }
+        if (trailerView == null) return;
+        ViewGroup parent = (ViewGroup) trailerView.getParent();
+        if (parent != null) parent.removeView(trailerView);
+        if (trailerWeb != null) trailerWeb.destroy();
+        trailerView = null;
+        trailerWeb = null;
     }
 
     private void endVerify(String cookies) {

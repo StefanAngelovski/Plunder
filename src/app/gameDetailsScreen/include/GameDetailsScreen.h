@@ -43,6 +43,7 @@
 #include "../../ControllerButtons.h"
 #include "../../../downloads/DownloadQueue.h"
 #include "../../../sources/Sources.h"
+#include "../../../art/MediaStore.h"
 
 /// ========================================================== ///
 class MenuSystem;
@@ -99,6 +100,29 @@ class GameDetailsScreen : public Screen {
         void pickSource(int index);
         void renderPicker(SDL_Renderer* renderer);
         bool showSourcesRow() const { return ranked_.size() > 1 && activeSource_ >= 0; }
+
+        // Screenshots (libretro title screen, gameplay snap) and the trailer link,
+        // loaded in the background (Art::AppMedia); textures made on the render thread.
+        struct MediaJob {
+            std::mutex mutex;
+            bool done = false;
+            std::optional<Art::Media> media;
+            SDL_Surface* shots[2] = {nullptr, nullptr};   // title screen, gameplay
+            ~MediaJob() { for (auto* s : shots) if (s) SDL_FreeSurface(s); }
+        };
+        std::shared_ptr<MediaJob> media_ = std::make_shared<MediaJob>();
+        bool mediaStarted_ = false;
+        std::optional<Art::Media> mediaInfo_;
+        SDL_Texture* shots_[2] = {nullptr, nullptr};
+        bool viewerOpen_ = false;
+        int viewerIndex_ = 0;
+        void startMedia();
+        void pollMedia(SDL_Renderer* renderer);
+        std::vector<int> shotIndexes() const;   // which of shots_ exist
+        bool canPlayTrailer() const;
+        void playTrailer();
+        void openViewer(int shot);
+        void renderViewer(SDL_Renderer* renderer);
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
         int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game, 2: Sources
         bool confirmRemove_ = false;     // "Remove <game>?" is open

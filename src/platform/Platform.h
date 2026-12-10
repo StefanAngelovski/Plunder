@@ -46,6 +46,11 @@ bool CanVerifyInBrowser();
 void VerifyInBrowser(const std::string& url);
 bool TakeVerifyResult(std::string& session);
 
+// Game trailers (PlatformTrailer.cpp). Android plays them over the app (YouTube's
+// embed player, or a video file); other systems can't play video.
+bool CanPlayTrailers();
+void PlayTrailer(const std::string& url, const std::string& youtubeId);
+
 // Downloads running in the background. Android: a foreground service with a
 // notification ("2 games · 45%") keeps Plunder alive in the background; with
 // active == 0 it stops (posting `text`, e.g. "Downloads finished", if not empty).
