@@ -16,7 +16,7 @@ rm -rf "$assets" "$app/build/plunder-res"
 mkdir -p "$assets/res" "$app/build/plunder-res/raw"
 # Intro video, played by PlunderActivity at start (res/raw/intro).
 cp "$root/src/videos/Intro.mp4" "$app/build/plunder-res/raw/intro.mp4"
-cp "$root/res/blacklist.txt" "$root"/res/Inter-*.ttf "$root"/res/InterDisplay-*.ttf "$root/res/Inter-LICENSE.txt" "$assets/res/"
+cp "$root/res/blacklist.txt" "$root"/res/Inter-*.ttf "$root"/res/InterDisplay-*.ttf "$root/res/Inter-LICENSE.txt" "$root/res/MaterialIconsRound-Regular.otf" "$root/res/MaterialIcons-LICENSE.txt" "$assets/res/"
 cp "$deps/cacert.pem" "$assets/res/cacert.pem"
 cp -r "$root/src/images" "$root/src/sounds" "$assets/"
 # assets.list: a build id, then every file. A new build id makes the app unpack again.

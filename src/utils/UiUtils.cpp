@@ -405,6 +405,57 @@ void DrawShadow(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, int bl
     drawNine(renderer, getShape(renderer, SK_SHADOW, radius, blur), d, SDL_Color{0, 0, 0, alpha});
 }
 
+void DrawGlow(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, int blur, SDL_Color color) {
+    if (blur <= 0 || color.a == 0) return;
+    radius = std::max(0, std::min(radius, std::min(rect.w, rect.h) / 2));
+    SDL_Rect d{rect.x - blur, rect.y - blur, rect.w + 2 * blur, rect.h + 2 * blur};
+    drawNine(renderer, getShape(renderer, SK_SHADOW, radius, blur), d, color);
+}
+
+SDL_Texture* MakeRoundedTexture(SDL_Renderer* renderer, SDL_Texture* src, int w, int h, int radius) {
+    if (!renderer || !src || w <= 0 || h <= 0 || !SDL_RenderTargetSupported(renderer)) return nullptr;
+    int tw = 0, th = 0;
+    if (SDL_QueryTexture(src, nullptr, nullptr, &tw, &th) != 0 || tw <= 0 || th <= 0) return nullptr;
+    const float us = g_uiScale;
+    const int pw = (int)std::lround(w * us), ph = (int)std::lround(h * us);
+    SDL_Texture* out = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, pw, ph);
+    if (!out) return nullptr;
+    SDL_Texture* prev = SDL_GetRenderTarget(renderer);
+    SDL_SetRenderTarget(renderer, out);
+    SDL_RenderSetScale(renderer, us, us);   // draw in units, like the screen
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+    // Crop to fill (centre).
+    SDL_Rect crop{0, 0, tw, th};
+    const float box = (float)w / h, img = (float)tw / th;
+    if (img > box) { crop.w = (int)(th * box); crop.x = (tw - crop.w) / 2; }
+    else { crop.h = (int)(tw / box); crop.y = (th - crop.h) / 2; }
+    SDL_BlendMode srcBlend = SDL_BLENDMODE_BLEND;
+    SDL_GetTextureBlendMode(src, &srcBlend);
+    SDL_SetTextureBlendMode(src, SDL_BLENDMODE_NONE);
+    SDL_SetTextureAlphaMod(src, 255);
+    SDL_Rect all{0, 0, w, h};
+    SDL_RenderCopy(renderer, src, &crop, &all);
+    SDL_SetTextureBlendMode(src, srcBlend);
+    // Cut the corners: alpha *= 1 - corner coverage.
+    radius = std::min(radius, std::min(w, h) / 2);
+    if (const ShapeTex* corner = radius > 0 ? getShape(renderer, SK_INVERSE, radius, 0) : nullptr) {
+        const SDL_BlendMode cut = SDL_ComposeCustomBlendMode(
+            SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD,
+            SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, SDL_BLENDOPERATION_ADD);
+        SDL_SetTextureBlendMode(corner->tex, cut);
+        drawNine(renderer, corner, all, SDL_Color{255, 255, 255, 255}, NP_CORNERS);
+        SDL_SetTextureBlendMode(corner->tex, SDL_BLENDMODE_BLEND);
+    }
+    SDL_RenderSetScale(renderer, 1.0f, 1.0f);
+    SDL_SetRenderTarget(renderer, prev);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureBlendMode(out, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(out, SDL_ScaleModeLinear);
+    return out;
+}
+
 void MaskCorners(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color) {
     radius = std::min(radius, std::min(rect.w, rect.h) / 2);
     if (radius <= 0) return;
@@ -455,6 +506,123 @@ void FillVerticalGradient(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Colo
 // ============================================================================
 // Components
 // ============================================================================
+void FillHorizontalGradient(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Color left, SDL_Color right) {
+    // A vertical gradient texture drawn rotated a quarter turn.
+    auto key = std::make_pair(packColor(left) ^ 0x5a5a5a5au, packColor(right) ^ 0xa5a5a5a5u);
+    SDL_Texture* tex = nullptr;
+    auto it = g_gradients.find(key);
+    if (it != g_gradients.end()) {
+        tex = it->second;
+    } else {
+        const int N = 256;
+        SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, N, 1, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (!s) return;
+        for (int x = 0; x < N; ++x) {
+            SDL_Color c = Mix(left, right, x / float(N - 1));
+            static_cast<Uint32*>(s->pixels)[x] = (Uint32)c.a << 24 | (Uint32)c.r << 16 | (Uint32)c.g << 8 | c.b;
+        }
+        tex = SDL_CreateTextureFromSurface(renderer, s);
+        SDL_FreeSurface(s);
+        if (!tex) return;
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
+        if (g_gradients.size() > 32) {
+            for (auto& kv : g_gradients) SDL_DestroyTexture(kv.second);
+            g_gradients.clear();
+        }
+        g_gradients[key] = tex;
+    }
+    SDL_RenderCopy(renderer, tex, nullptr, &rect);
+}
+
+// ---- Icons ----------------------------------------------------------------------------
+namespace {
+std::vector<std::pair<int, TTF_Font*>> g_iconFonts;   // pixel size -> font
+TTF_Font* iconFont(int px) {
+    for (auto& e : g_iconFonts) if (e.first == px) return e.second;
+    TTF_Font* f = TTF_OpenFont("res/MaterialIconsRound-Regular.otf", px);
+    if (f) g_iconFonts.push_back({px, f});
+    return f;
+}
+}  // namespace
+
+void DrawIcon(SDL_Renderer* renderer, Uint32 codepoint, int cx, int cy, int size, SDL_Color color) {
+    const int px = (int)std::lround(size * g_uiScale);
+    TTF_Font* f = iconFont(px);
+    if (!f) return;
+    // Cached like text, keyed by the glyph as UTF-8.
+    char utf8[5] = {};
+    if (codepoint < 0x10000) {
+        utf8[0] = (char)(0xE0 | (codepoint >> 12));
+        utf8[1] = (char)(0x80 | ((codepoint >> 6) & 0x3F));
+        utf8[2] = (char)(0x80 | (codepoint & 0x3F));
+    }
+    char prefix[64];
+    snprintf(prefix, sizeof(prefix), "icon%p|%02x%02x%02x|", (void*)f, color.r, color.g, color.b);
+    const std::string key = std::string(prefix) + utf8;
+    Uint32 now = SDL_GetTicks();
+    auto it = g_text.find(key);
+    if (it == g_text.end()) {
+        if (g_text.size() >= kTextCacheSoftLimit) evictText(now);
+        SDL_Surface* surf = TTF_RenderUTF8_Blended(f, utf8, SDL_Color{color.r, color.g, color.b, 255});
+        if (!surf) return;
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
+        TextTex entry{tex, (int)std::lround(surf->w / g_uiScale), (int)std::lround(surf->h / g_uiScale), surf->w, surf->h, now};
+        SDL_FreeSurface(surf);
+        if (!tex) return;
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        it = g_text.emplace(key, entry).first;
+    }
+    it->second.lastUsed = now;
+    blitText(renderer, &it->second, cx - it->second.w / 2, cy - it->second.h / 2, color.a);
+}
+
+// ---- Blur ---------------------------------------------------------------------------------
+SDL_Texture* MakeBlurredTexture(SDL_Renderer* renderer, SDL_Texture* src, int smallWidth) {
+    if (!renderer || !src || !SDL_RenderTargetSupported(renderer)) return nullptr;
+    int w = 0, h = 0;
+    if (SDL_QueryTexture(src, nullptr, nullptr, &w, &h) != 0 || w <= 0 || h <= 0) return nullptr;
+    SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
+    SDL_ScaleMode prevMode = SDL_ScaleModeLinear;
+    SDL_GetTextureScaleMode(src, &prevMode);
+    SDL_SetTextureScaleMode(src, SDL_ScaleModeLinear);
+    // Halve step by step (each step averages 2x2 pixels: a real box filter), then
+    // stretch back up 4x in one more step so the final upscale is smooth.
+    SDL_Texture* cur = src;
+    auto step = [&](int nw, int nh) -> bool {
+        SDL_Texture* t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, nw, nh);
+        if (!t) return false;
+        SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+        SDL_SetRenderTarget(renderer, t);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+        SDL_RenderClear(renderer);
+        SDL_SetTextureBlendMode(cur, SDL_BLENDMODE_NONE);
+        SDL_RenderCopy(renderer, cur, nullptr, nullptr);
+        if (cur != src) SDL_DestroyTexture(cur);
+        cur = t;
+        return true;
+    };
+    SDL_BlendMode srcBlend = SDL_BLENDMODE_BLEND;
+    SDL_GetTextureBlendMode(src, &srcBlend);
+    bool ok = true;
+    while (ok && w > smallWidth * 2) {
+        w = std::max(1, w / 2);
+        h = std::max(1, h / 2);
+        ok = step(w, h);
+    }
+    if (ok) ok = step(w * 4, h * 4);
+    SDL_SetRenderTarget(renderer, prevTarget);
+    SDL_SetTextureBlendMode(src, srcBlend);
+    SDL_SetTextureScaleMode(src, prevMode);
+    if (!ok || cur == src) {
+        if (cur != src) SDL_DestroyTexture(cur);
+        return nullptr;
+    }
+    SDL_SetTextureBlendMode(cur, SDL_BLENDMODE_BLEND);
+    return cur;
+}
+
 void DrawBackground(SDL_Renderer* renderer) {
     const ThemeColors& t = T();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -537,14 +705,7 @@ void drawBackButton(SDL_Renderer* renderer) {
     const ThemeColors& t = T();
     const int r = 24, cx = MARGIN_X - 8 + r, cy = 52;
     FillCircle(renderer, cx, cy, r, WithAlpha(t.cardBackground, 230));
-    SDL_SetRenderDrawColor(renderer, t.textPrimary.r, t.textPrimary.g, t.textPrimary.b, 255);
-    // A "<" chevron, 3 px thick.
-    for (int d = -1; d <= 1; ++d) {
-        SDL_RenderDrawLine(renderer, cx + 5, cy - 10 + d, cx - 5, cy + d);
-        SDL_RenderDrawLine(renderer, cx - 5, cy + d, cx + 5, cy + 10 + d);
-        SDL_RenderDrawLine(renderer, cx + 5 + d, cy - 10, cx - 5 + d, cy);
-        SDL_RenderDrawLine(renderer, cx - 5 + d, cy, cx + 5 + d, cy + 10);
-    }
+    DrawIcon(renderer, Icon::Back, cx, cy, 26, t.textPrimary);
     Touch::AddButton(SDL_Rect{cx - r - 12, cy - r - 12, 2 * r + 24, 2 * r + 24}, BUTTON_B);
 }
 }  // namespace

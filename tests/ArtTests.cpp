@@ -465,13 +465,23 @@ void testSteamMedia() {
           {"id":4,"path_thumbnail":"https://cdn/ss_e.600x338.jpg"}],
         "movies":[
           {"id":1,"name":"Teaser","hls_h264":"https://video/1/hls.m3u8","highlight":false},
-          {"id":2,"name":"Release Trailer","hls_h264":"https://video/2/hls.m3u8","highlight":true}]}}})";
+          {"id":2,"name":"Release Trailer","hls_h264":"https://video/2/hls.m3u8","highlight":true}],
+        "short_description":"Discover a vast, haunted kingdom &amp; ascend to the peak of a land ruled by &quot;silk and song&quot;.",
+        "genres":[{"id":"1","description":"Action"},{"id":"25","description":"Adventure"}],
+        "developers":["Team Cherry"]}}})";
     auto d = Art::SteamParseDetails(details, 1030300);
     check(d.has_value(), "steam: details parsed");
     if (d) {
         check(d->shots.size() == 4 && d->shots[0] == "https://cdn/ss_a.600x338.jpg", "steam: 4 small screenshots");
         checkEq(d->trailer, "https://video/2/hls.m3u8", "steam: highlighted trailer");
         check(d->youtubeId.empty() && d->titleUrl.empty() && d->snapUrl.empty(), "steam: no libretro fields");
+        check(d->heroUrls.size() == 2 &&
+              d->heroUrls[0] == "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1030300/library_hero.jpg" &&
+              d->heroUrls[1] == "https://cdn/ss_a.1920x1080.jpg", "steam: hero art, then the first big screenshot");
+        checkEq(d->logoUrl, "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1030300/logo.png", "steam: logo");
+        checkEq(d->summary, "Discover a vast, haunted kingdom & ascend to the peak of a land ruled by \"silk and song\".", "steam: summary, entities decoded");
+        checkEq(d->genres, "Action, Adventure", "steam: genres");
+        checkEq(d->developer, "Team Cherry", "steam: developer");
     }
     check(!Art::SteamParseDetails(R"({"5":{"success":false}})", 5), "steam: unknown app");
     check(!Art::SteamParseDetails(R"({"5":{"success":true,"data":{}}})", 5), "steam: nothing to show");
@@ -487,7 +497,14 @@ void testSteamMedia() {
         if (!online) return std::nullopt;
         if (url.find("storesearch") != std::string::npos)
             return url.find("Nothing") != std::string::npos ? std::string(R"({"total":0,"items":[]})") : search;
-        return details;
+        // The details reply is keyed by the app asked for.
+        const size_t at = url.find("appids=");
+        std::string reply = details;
+        if (at != std::string::npos) {
+            const std::string id = url.substr(at + 7, url.find('&', at) - at - 7);
+            reply.replace(reply.find("1030300"), 7, id);
+        }
+        return reply;
     };
     long long now = 5000000;
     Art::SteamMedia steam(root, fetch, [&] { return now; });
@@ -497,6 +514,8 @@ void testSteamMedia() {
           urls[1].find("appids=1030300") != std::string::npos, "steam: search then details", urls.empty() ? "" : urls[0]);
     auto again = steam.Find("Hollow Knight Silksong GOG. 7z");
     check(again && again->shots == m->shots && again->trailer == m->trailer && urls.size() == 2, "steam: cached (same game, other title)");
+    check(again && again->heroUrls == m->heroUrls && again->logoUrl == m->logoUrl && again->summary == m->summary &&
+          again->genres == m->genres && again->developer == m->developer, "steam: cached page details");
     check(!steam.Find("Nothing Like It") && urls.size() == 3, "steam: not on Steam");
     check(!steam.Find("Nothing Like It") && urls.size() == 3, "steam: not on Steam, cached");
     online = false;
@@ -508,6 +527,13 @@ void testSteamMedia() {
     check(steam.Find("Hollow Knight Silksong").has_value() && urls.size() == 7, "steam: refreshed after a week");
     Art::SteamMedia restarted(root, fetch, [&] { return now; });
     check(restarted.Find("Hollow Knight Silksong").has_value() && urls.size() == 7, "steam: cache survives restarts");
+    // A cache file from before the page details (no format version): fetched again.
+    {
+        std::ofstream old(root + "/steam-" + Art::Key("Hollow Knight") + ".txt", std::ios::trunc);
+        old << now << '\t' << 367520 << "\ns\thttps://cdn/old.jpg\n";
+    }
+    auto refreshed = restarted.Find("Hollow Knight");
+    check(refreshed && urls.size() == 9 && !refreshed->summary.empty(), "steam: old cache format refetched");
 }
 
 int main() {

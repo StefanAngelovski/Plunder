@@ -93,7 +93,7 @@ copy_resources:
 
 	# Copy font into res folder
 	mkdir -p $(BUILD_DIR)/res
-	cp res/Inter-*.ttf res/InterDisplay-*.ttf res/Inter-LICENSE.txt $(BUILD_DIR)/res/
+	cp res/Inter-*.ttf res/InterDisplay-*.ttf res/Inter-LICENSE.txt res/MaterialIconsRound-Regular.otf res/MaterialIcons-LICENSE.txt $(BUILD_DIR)/res/
 
 	# Copy sound effect for cancel button
 	mkdir -p $(BUILD_DIR)/sounds

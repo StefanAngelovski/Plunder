@@ -13,6 +13,12 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Improvements in this update
+- **A new game page.** One page that scrolls over the game's own art: the picture fills the screen, with the game's logo (or name), a short summary, genre chips, a big **Download** button and round buttons for Sources, Trailer and Remove. Below: Console, Size, Released and Region at a glance, a details card, the trailer and screenshots as big tiles, and the full description. Scrolling blurs the art behind the page like frosted glass. PC, Switch and PlayStation games get Steam's artwork, logo, summary, genres and developer.
+- **Sharper everything.** Text, icons and rounded corners are drawn at your screen's real resolution (crisp on 1080p screens like the Retroid Pocket 5), with real bold weights of the Inter font and smooth icons.
+
 ## v3.0.0
 
 ### Improvements in this update

@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -74,6 +75,20 @@ std::string str(json_object* o, const char* key) {
     json_object* v = get(o, key);
     return v && json_object_is_type(v, json_type_string) ? json_object_get_string(v) : "";
 }
+
+// Steam's short descriptions carry a few HTML entities.
+std::string decodeEntities(std::string s) {
+    static const std::pair<const char*, const char*> kEntities[] = {
+        {"&quot;", "\""}, {"&#39;", "'"}, {"&apos;", "'"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&nbsp;", " "}, {"&amp;", "&"}};
+    for (const auto& [from, to] : kEntities)
+        for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + std::strlen(to)))
+            s.replace(at, std::strlen(from), to);
+    return s;
+}
+
+const char* kSteamAssets = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/";
+// Version of the cache file format: files without it are fetched again.
+constexpr int kCacheFormat = 2;
 }  // namespace
 
 bool UsesSteam(const std::string& folderKey) {
@@ -147,11 +162,29 @@ std::optional<Media> SteamParseDetails(const std::string& json, long long appId)
     json_object* ok = get(app, "success");
     json_object* data = get(app, "data");
     if (ok && json_object_get_boolean(ok) && data) {
+        const std::string assets = kSteamAssets + std::to_string(appId) + "/";
+        m.heroUrls.push_back(assets + "library_hero.jpg");
+        m.logoUrl = assets + "logo.png";
+        m.summary = decodeEntities(str(data, "short_description"));
+        json_object* genres = get(data, "genres");
+        if (genres && json_object_is_type(genres, json_type_array))
+            for (size_t i = 0; i < json_object_array_length(genres); ++i) {
+                const std::string g = str(json_object_array_get_idx(genres, i), "description");
+                if (!g.empty()) m.genres += (m.genres.empty() ? "" : ", ") + g;
+            }
+        json_object* devs = get(data, "developers");
+        if (devs && json_object_is_type(devs, json_type_array) && json_object_array_length(devs) > 0) {
+            json_object* d0 = json_object_array_get_idx(devs, 0);
+            if (json_object_is_type(d0, json_type_string)) m.developer = json_object_get_string(d0);
+        }
         json_object* shots = get(data, "screenshots");
         if (shots && json_object_is_type(shots, json_type_array))
             for (size_t i = 0; i < json_object_array_length(shots) && m.shots.size() < kMaxShots; ++i) {
-                const std::string url = str(json_object_array_get_idx(shots, i), "path_thumbnail");
+                json_object* shot = json_object_array_get_idx(shots, i);
+                const std::string url = str(shot, "path_thumbnail");
                 if (!url.empty()) m.shots.push_back(url);
+                const std::string full = str(shot, "path_full");
+                if (!full.empty() && m.heroUrls.size() < 2) m.heroUrls.push_back(full);
             }
         json_object* movies = get(data, "movies");
         if (movies && json_object_is_type(movies, json_type_array))
@@ -175,7 +208,8 @@ SteamMedia::SteamMedia(std::string dir, Fetch fetch, std::function<long long()> 
     mkdir(dir_.c_str(), 0755);
 }
 
-// Cache file per game: "<fetched at>\t<app id or 0>", then "s\t<url>" / "t\t<url>" lines.
+// Cache file per game: "<fetched at>\t<app id or 0>\t<format>", then one line per field:
+// "s\t" screenshot, "t\t" trailer, "h\t" hero art, "l\t" logo, "d\t" summary, "g\t" genres, "v\t" developer.
 std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
     const std::string term = SteamSearchTerm(siteTitle);
     const std::string key = Key(term);
@@ -184,14 +218,27 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
     {
         std::ifstream in(path);
         long long at = 0, id = 0;
-        if (in >> at >> id && now_() - at < kWeek) {
+        int format = 0;
+        std::string head;
+        if (std::getline(in, head)) {
+            std::istringstream h(head);
+            h >> at >> id >> format;
+        }
+        if (at != 0 && (format == kCacheFormat || id == 0) && now_() - at < kWeek) {
             Media m;
             std::string line;
-            std::getline(in, line);
             while (std::getline(in, line)) {
                 if (line.size() < 3 || line[1] != '\t') continue;
-                if (line[0] == 's') m.shots.push_back(line.substr(2));
-                else if (line[0] == 't') m.trailer = line.substr(2);
+                const std::string v = line.substr(2);
+                switch (line[0]) {
+                    case 's': m.shots.push_back(v); break;
+                    case 't': m.trailer = v; break;
+                    case 'h': m.heroUrls.push_back(v); break;
+                    case 'l': m.logoUrl = v; break;
+                    case 'd': m.summary = v; break;
+                    case 'g': m.genres = v; break;
+                    case 'v': m.developer = v; break;
+                }
             }
             if (m.shots.empty() && m.trailer.empty()) return std::nullopt;
             return m;
@@ -203,17 +250,26 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
     std::optional<Media> m;
     if (id != 0) {
         auto details = fetch_("https://store.steampowered.com/api/appdetails?appids=" + std::to_string(id) +
-                              "&filters=screenshots,movies&l=english&cc=US");
+                              "&filters=basic,screenshots,movies,genres,developers&l=english&cc=US");
         if (!details) return std::nullopt;
         m = SteamParseDetails(*details, id);
     }
     const std::string tmp = path + ".tmp";
     {
         std::ofstream out(tmp, std::ios::trunc);
-        out << now_() << '\t' << id << '\n';
+        out << now_() << '\t' << id << '\t' << kCacheFormat << '\n';
+        auto one = [](std::string v) {   // one line per field
+            for (char& c : v) if (c == '\n' || c == '\r') c = ' ';
+            return v;
+        };
         if (m) {
             for (const auto& s : m->shots) out << "s\t" << s << '\n';
             if (!m->trailer.empty()) out << "t\t" << m->trailer << '\n';
+            for (const auto& h : m->heroUrls) out << "h\t" << h << '\n';
+            if (!m->logoUrl.empty()) out << "l\t" << m->logoUrl << '\n';
+            if (!m->summary.empty()) out << "d\t" << one(m->summary) << '\n';
+            if (!m->genres.empty()) out << "g\t" << one(m->genres) << '\n';
+            if (!m->developer.empty()) out << "v\t" << one(m->developer) << '\n';
         }
     }
     std::rename(tmp.c_str(), path.c_str());

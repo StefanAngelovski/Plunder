@@ -38,6 +38,8 @@ GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* ic
 GameDetailsScreen::~GameDetailsScreen() {
     if (placeholder_) SDL_DestroyTexture(placeholder_);
     for (auto* t : shots_) if (t) SDL_DestroyTexture(t);
+    for (SDL_Texture* t : {heroTex_, logoTex_, trailerThumb_, blurTex_, coverCard_}) if (t) SDL_DestroyTexture(t);
+    for (auto* t : tileTex_) if (t) SDL_DestroyTexture(t);
     if (cancelSound) {
         Mix_FreeChunk(cancelSound);
         cancelSound = nullptr;
@@ -45,37 +47,6 @@ GameDetailsScreen::~GameDetailsScreen() {
     if (mixerInitialized) {
         Mix_CloseAudio();
         mixerInitialized = false;
-    }
-}
-
-void DrawAnimatedLBorder(SDL_Renderer* renderer, const SDL_Rect& rect, float progress, SDL_Color color, int thickness = 4, int lLen = 24) {
-    // progress: 0.0 = L corners, 1.0 = full border
-    int x0 = rect.x, y0 = rect.y, x1 = rect.x + rect.w, y1 = rect.y + rect.h;
-    int t = thickness;
-    // Animate lengths
-    int hLen = int(lLen + (rect.w - lLen) * progress); // horizontal
-    int vLen = int(lLen + (rect.h - lLen) * progress); // vertical
-    // Lower left
-    SDL_Rect vertLL = {x0, y1 - vLen, t, vLen};
-    SDL_Rect horzLL = {x0, y1 - t, hLen, t};
-    // Upper right
-    SDL_Rect vertUR = {x1 - t, y0, t, vLen};
-    SDL_Rect horzUR = {x1 - hLen, y0, hLen, t};
-    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-    SDL_RenderFillRect(renderer, &vertLL);
-    SDL_RenderFillRect(renderer, &horzLL);
-    SDL_RenderFillRect(renderer, &vertUR);
-    SDL_RenderFillRect(renderer, &horzUR);
-    // If progress == 1, draw full border
-    if (progress > 0.99f) {
-        SDL_Rect top = {x0, y0, rect.w, t};
-        SDL_Rect bot = {x0, y1 - t, rect.w, t};
-        SDL_Rect left = {x0, y0, t, rect.h};
-        SDL_Rect right = {x1 - t, y0, t, rect.h};
-        SDL_RenderFillRect(renderer, &top);
-        SDL_RenderFillRect(renderer, &bot);
-        SDL_RenderFillRect(renderer, &left);
-        SDL_RenderFillRect(renderer, &right);
     }
 }
 
@@ -111,326 +82,468 @@ static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& messa
     DrawHints(renderer, {{"A", "OK"}});
 }
 
+namespace {
+// Is the colour light (dark text reads better on it)?
+bool isLight(SDL_Color c) { return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 > 160; }
+
+std::string upperAscii(std::string s) {
+    for (auto& ch : s) ch = (char)std::toupper((unsigned char)ch);
+    return s;
+}
+
+std::string trimmed(const std::string& s) {
+    const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+// The first sentence or two of a description, for under the title.
+std::string leadOf(const std::string& about) {
+    std::string flat;
+    for (char c : about) flat += (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
+    flat = trimmed(flat);
+    size_t end = 0;
+    for (int sentences = 0; sentences < 2; ++sentences) {
+        const size_t dot = flat.find(". ", end);
+        if (dot == std::string::npos) { end = flat.size(); break; }
+        end = dot + 1;
+        if (end > 120) break;
+    }
+    return trimmed(flat.substr(0, end));
+}
+
+// tex cropped to fill box (centre), drawn with alpha.
+void drawFill(SDL_Renderer* r, SDL_Texture* tex, const SDL_Rect& box, Uint8 alpha) {
+    int tw = 0, th = 0;
+    if (!tex || SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th) != 0 || tw <= 0 || th <= 0 || box.w <= 0 || box.h <= 0) return;
+    SDL_Rect crop{0, 0, tw, th};
+    const float want = (float)box.w / box.h, have = (float)tw / th;
+    if (have > want) { crop.w = std::max(1, (int)(th * want)); crop.x = (tw - crop.w) / 2; }
+    else { crop.h = std::max(1, (int)(tw / want)); crop.y = (th - crop.h) / 2; }
+    SDL_SetTextureAlphaMod(tex, alpha);
+    SDL_RenderCopy(r, tex, &crop, &box);
+    SDL_SetTextureAlphaMod(tex, 255);
+}
+}  // namespace
+
+SDL_Texture* GameDetailsScreen::backdropSource() const {
+    if (heroTex_) return heroTex_;
+    // Retro games: the gameplay picture, else any screenshot, else the cover.
+    for (int i = 0; i < kMaxShots; ++i) if (shots_[i] && shotCaptions_[i] == "Gameplay") return shots_[i];
+    for (int i = 0; i < kMaxShots; ++i) if (shots_[i]) return shots_[i];
+    return iconTexture;
+}
+
+// The page's backdrop: the art blurred and darkened behind everything; Steam's wide
+// art sharp across the top, drifting up slower than the page and fading as it scrolls.
+void GameDetailsScreen::renderBackdrop(SDL_Renderer* renderer, float scroll) {
+    using namespace UiUtils;
+    const ThemeColors& t = Theme::getInstance().colors();
+    const int W = SCREEN_W, H = SCREEN_H;
+    const SDL_Color dark = t.backgroundDark;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, dark.r, dark.g, dark.b, 255);
+    SDL_RenderClear(renderer);
+    SDL_Texture* src = backdropSource();
+    if (src != blurOf_) {
+        if (blurTex_) SDL_DestroyTexture(blurTex_);
+        blurTex_ = src ? MakeBlurredTexture(renderer, src) : nullptr;
+        blurOf_ = src;
+    }
+    if (blurTex_) drawFill(renderer, blurTex_, SDL_Rect{-40, -40, W + 80, H + 80}, 255);
+    else if (src) drawFill(renderer, src, SDL_Rect{0, 0, W, H}, 90);
+    SDL_SetRenderDrawColor(renderer, dark.r, dark.g, dark.b, 150);
+    SDL_Rect all{0, 0, W, H};
+    SDL_RenderFillRect(renderer, &all);
+    if (heroTex_) {
+        // Full screen, its lower part fading into the blurred backdrop.
+        const float fade = std::max(0.0f, 1.0f - scroll / 420.0f);
+        if (fade > 0.0f) {
+            SDL_Rect box{0, -(int)(scroll * 0.45f), W, H};
+            drawFill(renderer, heroTex_, box, (Uint8)(255 * fade));
+            FillVerticalGradient(renderer, SDL_Rect{0, box.y + H * 45 / 100, W, H * 55 / 100 + 2},
+                                 WithAlpha(dark, 0), WithAlpha(dark, (Uint8)(150 * fade)));
+        }
+    }
+    // Darker on the left, where the text is, and toward the bottom.
+    FillHorizontalGradient(renderer, SDL_Rect{0, 0, W * 70 / 100, H}, WithAlpha(dark, 200), WithAlpha(dark, 0));
+    FillVerticalGradient(renderer, SDL_Rect{0, H / 2, W, H / 2}, WithAlpha(dark, 0), WithAlpha(dark, 150));
+}
+
 void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     (void)font;
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    DrawBackground(renderer);
     pollMedia(renderer);
-    const std::string consoleLabel = StripTrailingCount(details.consoleName);
-    DrawHeader(renderer, details.title.empty() ? "Game" : details.title, consoleLabel);
+    const int W = SCREEN_W, H = SCREEN_H;
+    const int M = std::max(MARGIN_X, W * 6 / 100);
 
-    const int top = HEADER_H + 12;
-    const int bottom = SCREEN_H - FOOTER_H - 8;
+    // Smooth scrolling toward the target (D-pad), or straight with the finger.
+    {
+        const Uint32 now = SDL_GetTicks();
+        const float dt = pageTick_ ? std::min(0.1f, (now - pageTick_) / 1000.0f) : 0.0f;
+        pageTick_ = now;
+        pageScrollTarget_ = std::max(0.0f, std::min(pageScrollTarget_, pageMaxScroll_));
+        pageScroll_ += (pageScrollTarget_ - pageScroll_) * (1.0f - std::exp(-dt * 14.0f));
+        if (std::fabs(pageScrollTarget_ - pageScroll_) < 0.5f) pageScroll_ = pageScrollTarget_;
+    }
+    const int off = -(int)std::lround(pageScroll_);   // page y + off = screen y
+    renderBackdrop(renderer, pageScroll_);
 
-    // ---- Left column: cover + action ----------------------------------------------
-    // Narrower cover column on narrow screens (4:3, square).
-    const int colX = MARGIN_X, colW = std::max(240, std::min(340, SCREEN_W * 27 / 100)), inset = 14;
     using Downloads::State;
     const std::optional<Downloads::Entry> queued = queueEntry();
     const State qs = queued ? queued->state : State::Canceled;
     const bool downloading = qs == State::Downloading || qs == State::Finishing;
     const bool installed = qs == State::Done && queued && !queued->installedFiles.empty();
     const bool sourcesRow = showSourcesRow() && Sources::SwitchAllowed(queued ? std::optional<State>(qs) : std::nullopt, false, false);
-    if (!installed && actionFocus_ == 1) actionFocus_ = 0;
-    if (!sourcesRow && actionFocus_ == 2) actionFocus_ = 0;
-    const int actionH = (downloading ? 112 : installed ? 56 + 10 + 48 : 56) + (sourcesRow ? 46 : 0);
-    // The cover has the shape picked in Settings -> Cover Shape (cropped to fill),
-    // as big as fits above the action buttons.
-    bool hasCover = false;
-    if (iconTexture) {
-        int tw = 0, th = 0;
-        SDL_QueryTexture(iconTexture, nullptr, nullptr, &tw, &th);
-        hasCover = tw > 0 && th > 0;
-    }
-    int coverW = 0, coverH = 0;
-    Art::FitCover(Art::CurrentCoverShape(), colW - 2 * inset, std::max(120, bottom - top - 2 * inset - 16 - actionH), coverW, coverH);
-    const int coverX = colX + (colW - coverW) / 2;
-    SDL_Rect panel{colX, top, colW, inset + coverH + 16 + actionH + inset};
-    DrawShadow(renderer, panel, 22, 26, 120, 10);
-    FillRoundedRect(renderer, panel, 22, t.cardBackground);
-    StrokeRoundedRect(renderer, panel, 22, 1, WithAlpha(t.textPrimary, 18));
+    const std::string consoleLabel = StripTrailingCount(details.consoleName);
+    const SDL_Color hi = t.textPrimary;
+    const SDL_Color lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
+    const SDL_Color red{239, 93, 93, 255};
 
-    SDL_Rect cover{coverX, top + inset, coverW, coverH};
-    if (hasCover) {
-        int tw = 0, th = 0;
-        SDL_QueryTexture(iconTexture, nullptr, nullptr, &tw, &th);
-        SDL_Rect src{0, 0, tw, th};
-        float boxAspect = (float)cover.w / cover.h, texAspect = (float)tw / th;
-        if (texAspect > boxAspect) { int cw = (int)(th * boxAspect); src.x = (tw - cw) / 2; src.w = cw; }
-        else { int ch = (int)(tw / boxAspect); src.y = (th - ch) / 2; src.h = ch; }
-        SDL_SetTextureAlphaMod(iconTexture, 255);
-        SDL_RenderCopy(renderer, iconTexture, &src, &cover);
-    } else {
-        FillRoundedRect(renderer, cover, 14, Lighten(t.cardBackground, 0.05f));
-        if (!placeholderTried_ && !placeholderPath_.empty()) {
-            placeholderTried_ = true;
-            if (SDL_Surface* surface = ImageLoader::Load(placeholderPath_)) {
-                placeholder_ = SDL_CreateTextureFromSurface(renderer, surface);
-                SDL_FreeSurface(surface);
-                if (placeholder_) SDL_SetTextureBlendMode(placeholder_, SDL_BLENDMODE_BLEND);
+    // ---- The cover, on the right of the hero, when there's no wide art -------------------
+    const bool art = heroTex_ != nullptr;
+    int cardW = 0, cardH = 0;
+    if (!art && iconTexture) {
+        Art::FitCover(Art::CurrentCoverShape(), std::min(340, W * 28 / 100), 420, cardW, cardH);
+        if (!coverCard_ || coverCardW_ != cardW || coverCardH_ != cardH) {
+            if (coverCard_) SDL_DestroyTexture(coverCard_);
+            coverCard_ = MakeRoundedTexture(renderer, iconTexture, cardW, cardH, 18);
+            coverCardW_ = cardW;
+            coverCardH_ = cardH;
+        }
+        SDL_Rect card{W - M - cardW, 80 + (470 - cardH) / 2 + off, cardW, cardH};
+        DrawShadow(renderer, card, 18, 34, 170, 16);
+        if (coverCard_) SDL_RenderCopy(renderer, coverCard_, nullptr, &card);
+        else drawFill(renderer, iconTexture, card, 255);
+        StrokeRoundedRect(renderer, card, 18, 1, WithAlpha(hi, 40));
+    }
+    const int textW = cardW > 0 ? W - 2 * M - cardW - 56 : std::min(W - 2 * M, std::max(560, W * 60 / 100));
+
+    // ---- Hero text, from the bottom up: chips, summary, logo or title, console ------------
+    const int btnH = 56, btnY = 458, statsY = 574;
+    int y = btnY - 24;
+    {
+        std::vector<std::string> chips;
+        std::string genres = mediaInfo_ && !mediaInfo_->genres.empty() ? mediaInfo_->genres : details.genre;
+        std::stringstream in(genres);
+        for (std::string g; std::getline(in, g, ',') && chips.size() < 3;) if (!trimmed(g).empty()) chips.push_back(trimmed(g));
+        if (!chips.empty()) {
+            TTF_Font* cf = GetFont(15, Weight::Medium);
+            const int ch = 32;
+            y -= ch;
+            int cx = M;
+            for (const auto& c : chips) {
+                const int cw = TextWidth(cf, c) + 30;
+                if (cx + cw > M + textW) break;
+                FillRoundedRect(renderer, SDL_Rect{cx, y + off, cw, ch}, ch / 2, WithAlpha(hi, 28));
+                StrokeRoundedRect(renderer, SDL_Rect{cx, y + off, cw, ch}, ch / 2, 1, WithAlpha(hi, 30));
+                DrawText(renderer, cf, c, cx + 15, y + off + (ch - TextHeight(cf)) / 2, hi);
+                cx += cw + 10;
             }
+            y -= 18;
+        }
+        const std::string summary = mediaInfo_ && !mediaInfo_->summary.empty() ? mediaInfo_->summary : leadOf(details.about);
+        if (!summary.empty()) {
+            TTF_Font* sf = GetFont(17);
+            const int lh = 25;
+            std::vector<std::string> lines = WrapText(sf, ClampTextToLines(summary, sf, textW, 2), textW);
+            if (lines.size() > 2) lines.resize(2);
+            y -= (int)lines.size() * lh;
+            for (size_t i = 0; i < lines.size(); ++i) DrawText(renderer, sf, lines[i], M, y + off + (int)i * lh, lo);
+            y -= 16;
         }
         int lw = 0, lh = 0;
-        if (placeholder_) SDL_QueryTexture(placeholder_, nullptr, nullptr, &lw, &lh);
+        if (logoTex_) SDL_QueryTexture(logoTex_, nullptr, nullptr, &lw, &lh);
         if (lw > 0 && lh > 0) {
-            // The site's logo, whole and centred, a little faded: "no cover art".
-            float scale = std::min((float)(cover.w * 3 / 4) / lw, (float)(cover.h / 2) / lh);
-            SDL_Rect dst{0, 0, (int)(lw * scale), (int)(lh * scale)};
-            dst.x = cover.x + (cover.w - dst.w) / 2;
-            dst.y = cover.y + (cover.h - dst.h) / 2;
-            SDL_SetTextureAlphaMod(placeholder_, 170);
-            SDL_RenderCopy(renderer, placeholder_, nullptr, &dst);
+            const float s = std::min((float)std::min(textW, 460) / lw, 140.0f / lh);
+            SDL_Rect logo{M, 0, (int)(lw * s), (int)(lh * s)};
+            y -= logo.h;
+            logo.y = y + off;
+            SDL_RenderCopy(renderer, logoTex_, nullptr, &logo);
+            y -= 18;
         } else {
-            RenderTextCentered(renderer, GetFont(16), "No cover art", cover.x + cover.w / 2, cover.y + cover.h / 2, Color(t.textSecondary));
+            TTF_Font* tf = GetFont(W >= 1100 ? 44 : 36, Weight::Bold);
+            const std::string title = details.title.empty() ? "Game" : details.title;
+            std::vector<std::string> lines = WrapText(tf, ClampTextToLines(title, tf, textW, 2), textW);
+            if (lines.size() > 2) lines.resize(2);
+            const int tlh = TextHeight(tf) - 4;
+            y -= (int)lines.size() * tlh;
+            for (size_t i = 0; i < lines.size(); ++i) DrawText(renderer, tf, lines[i], M, y + off + (int)i * tlh, hi);
+            y -= 12;
+        }
+        if (!consoleLabel.empty()) {
+            TTF_Font* ef = GetFont(14, Weight::Bold);
+            DrawText(renderer, ef, upperAscii(consoleLabel), M, y - 20 + off, t.accentPrimary);
         }
     }
-    MaskCorners(renderer, cover, 14, t.cardBackground);
 
-    const int actionY = cover.y + cover.h + 16;
-    const SDL_Rect actionArea{colX + inset, actionY, colW - 2 * inset, actionH};
-    if (!downloading) {
+    // ---- Actions: the big Download button, then round icon buttons ----------------------
+    actionIds_.clear();
+    int bx = M;
+    std::string primaryLabel;
+    {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
-        bool available = !idle || !details.downloadUrl.empty() || needsCheck;
-        SDL_Rect btn{actionArea.x, actionArea.y, actionArea.w, 56};
-        const bool showFocus = buttonFocused && actionFocus_ == 0 && !TouchMode();
-        SDL_Color tone = qs == State::Failed ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
-        if (showFocus) {
-            DrawShadow(renderer, btn, 14, 18, 120, 6);
-            FillRoundedRect(renderer, btn, 14, available ? tone : Lighten(t.cardBackground, 0.12f));
-            DrawFocusRing(renderer, btn, 14, tone, 3, 3);
-        } else {
-            FillRoundedRect(renderer, btn, 14, available ? WithAlpha(tone, 40) : Lighten(t.cardBackground, 0.08f));
-            StrokeRoundedRect(renderer, btn, 14, 2, available ? WithAlpha(tone, 140) : WithAlpha(t.textSecondary, 60));
-        }
-        SDL_Color fg = !available ? t.textSecondary : (showFocus ? t.backgroundDark : t.textPrimary);
+        const bool available = !idle || !details.downloadUrl.empty() || needsCheck;
         bool checking;
         {
             std::lock_guard<std::mutex> lock(refetch_->mutex);
             checking = refetch_->busy;
         }
-        const char* label = !available ? "Unavailable" : checking ? "Loading..." : browserOpen_ ? "Checking..." :
-                            needsCheck ? "Pass check & download" :
-                            qs == State::Queued ? "Queued" :
-                            qs == State::Paused ? "Paused \xE2\x80\x94 Resume" :
-                            qs == State::Failed ? "Failed \xE2\x80\x94 Retry" :
-                            qs == State::Done ? "Installed \xE2\x9C\x93" : "Download";
-        RenderTextCenteredInBox(renderer, GetFont(19, true), label, btn, Color(fg));
-        Touch::AddItem(btn, 0);
-        if (sourcesRow) {
-            // "From Hexrom · fastest for you        3 sources ›": opens the Sources picker.
-            SDL_Rect row{actionArea.x, btn.y + btn.h + 10, actionArea.w, 36};
-            const bool on = buttonFocused && actionFocus_ == 2 && !TouchMode();
-            FillRoundedRect(renderer, row, 10, on ? WithAlpha(t.accentPrimary, 60) : WithAlpha(t.textPrimary, 10));
-            if (on) DrawFocusRing(renderer, row, 10, t.accentPrimary, 2, 2);
+        float progress = -1.0f;
+        Uint32 icon = Icon::Download;
+        if (downloading) {
+            const auto& q = *queued;
+            if (qs == State::Downloading && q.bytesTotal > 0) progress = std::min(1.0f, float(q.bytesDone) / float(q.bytesTotal));
+            primaryLabel = qs == State::Finishing ? "Finishing\xE2\x80\xA6" :
+                           progress >= 0.0f ? "Downloading " + std::to_string((int)(progress * 100)) + "%" : "Downloading\xE2\x80\xA6";
+            icon = Icon::Downloading;
+        } else if (!available) { primaryLabel = "Unavailable"; icon = Icon::Close; }
+        else if (checking) { primaryLabel = "Loading\xE2\x80\xA6"; icon = Icon::Schedule; }
+        else if (browserOpen_) { primaryLabel = "Checking\xE2\x80\xA6"; icon = Icon::Schedule; }
+        else if (needsCheck) { primaryLabel = "Pass check & download"; icon = Icon::Public; }
+        else if (qs == State::Queued) { primaryLabel = "Queued"; icon = Icon::Schedule; }
+        else if (qs == State::Paused) { primaryLabel = "Resume"; icon = Icon::Play; }
+        else if (qs == State::Failed) { primaryLabel = "Retry"; icon = Icon::Refresh; }
+        else if (qs == State::Done) { primaryLabel = "Installed"; icon = Icon::CheckCircle; }
+        else primaryLabel = "Download";
+
+        TTF_Font* bf = GetFont(19, Weight::SemiBold);
+        const int bw = std::max(250, TextWidth(bf, primaryLabel) + 30 + 10 + 56);
+        SDL_Rect b{bx, btnY + off, bw, btnH};
+        const SDL_Color tone = qs == State::Failed ? red : t.accentPrimary;
+        const bool focused = focusRow_ == 0 && actionIdx_ == 0 && !TouchMode();
+        if (available) {
+            DrawGlow(renderer, b, 18, 26, WithAlpha(tone, focused ? 150 : 80));
+            if (downloading) {
+                FillRoundedRect(renderer, b, 18, WithAlpha(tone, 80));
+                if (progress > 0.0f) {
+                    SDL_Rect done{b.x, b.y, (int)(b.w * progress), b.h};
+                    SDL_RenderSetClipRect(renderer, &done);
+                    FillRoundedRect(renderer, b, 18, tone);
+                    SDL_RenderSetClipRect(renderer, nullptr);
+                }
+            } else {
+                FillRoundedRect(renderer, b, 18, tone);
+            }
+            StrokeRoundedRect(renderer, b, 18, 1, WithAlpha(SDL_Color{255, 255, 255, 255}, 60));
+        } else {
+            FillRoundedRect(renderer, b, 18, WithAlpha(hi, 30));
+        }
+        if (focused) DrawFocusRing(renderer, b, 18, hi, 3, 4);
+        const SDL_Color fg = !available ? t.textSecondary : isLight(tone) ? SDL_Color{14, 18, 22, 255} : SDL_Color{255, 255, 255, 255};
+        const int inner = 28 + 10 + TextWidth(bf, primaryLabel);
+        const int sx = b.x + (b.w - inner) / 2;
+        DrawIcon(renderer, icon, sx + 14, b.y + b.h / 2, 28, fg);
+        DrawText(renderer, bf, primaryLabel, sx + 38, b.y + (b.h - TextHeight(bf)) / 2, fg);
+        Touch::AddItem(b, 0);
+        actionIds_.push_back(0);
+        bx += bw + 14;
+    }
+    auto iconButton = [&](int id, Uint32 icon, SDL_Color tint) {
+        const int idx = (int)actionIds_.size();
+        SDL_Rect r{bx, btnY + off, btnH, btnH};
+        const bool focused = focusRow_ == 0 && actionIdx_ == idx && !TouchMode();
+        FillRoundedRect(renderer, r, 18, WithAlpha(hi, focused ? 70 : 30));
+        StrokeRoundedRect(renderer, r, 18, 1, WithAlpha(hi, 40));
+        if (focused) DrawFocusRing(renderer, r, 18, hi, 3, 4);
+        DrawIcon(renderer, icon, r.x + r.w / 2, r.y + r.h / 2, 28, tint);
+        Touch::AddItem(r, id);
+        actionIds_.push_back(id);
+        bx += btnH + 12;
+    };
+    if (sourcesRow) iconButton(6, Icon::Layers, hi);
+    if (canPlayTrailer()) iconButton(29, Icon::Movie, hi);
+    if (installed) iconButton(3, Icon::Delete, red);
+    actionIdx_ = std::max(0, std::min(actionIdx_, (int)actionIds_.size() - 1));
+
+    // One line under the buttons: progress, why it failed / where it went, or the source.
+    {
+        std::string line;
+        SDL_Color color = lo;
+        if (downloading) {
+            line = qs == State::Finishing ? queued->status : Downloads::ProgressLine(*queued);
+        } else if ((qs == State::Failed || qs == State::Done || qs == State::NeedsCheck) && !queued->status.empty()) {
+            line = queued->status;
+            if (qs == State::Failed) color = red;
+        } else if (sourcesRow) {
             bool picking;
             {
                 std::lock_guard<std::mutex> lock(best_->mutex);
                 picking = best_->pickBusy;
             }
-            TTF_Font* sf = GetFont(14, true);
-            const std::string right = std::to_string(ranked_.size()) + " sources \xE2\x80\xBA";
-            const int rwid = TextWidth(sf, right);
-            DrawText(renderer, sf, right, row.x + row.w - 12 - rwid, row.y + 9, t.accentPrimary);
-            const std::string left = picking ? "Loading\xE2\x80\xA6" :
-                "From " + ranked_[activeSource_].source.site + (fromReason_.empty() ? "" : " \xC2\xB7 " + fromReason_);
-            DrawText(renderer, GetFont(14), Ellipsize(GetFont(14), left, row.w - 36 - rwid), row.x + 12, row.y + 9, t.textSecondary);
-            Touch::AddItem(row, 6);
+            line = picking ? "Loading\xE2\x80\xA6" : "From " + ranked_[activeSource_].source.site +
+                   (fromReason_.empty() ? "" : " \xC2\xB7 " + fromReason_) + " \xC2\xB7 " + std::to_string(ranked_.size()) + " sources";
         }
-        if (installed) {
-            // Remove game: deletes what this download put into the ROM folder (asks first).
-            SDL_Rect rm{actionArea.x, btn.y + btn.h + 10, actionArea.w, 48};
-            const SDL_Color red{239, 93, 93, 255};
-            const bool on = buttonFocused && actionFocus_ == 1 && !TouchMode();
-            FillRoundedRect(renderer, rm, 12, on ? red : WithAlpha(red, 30));
-            if (on) DrawFocusRing(renderer, rm, 12, red, 3, 3);
-            else StrokeRoundedRect(renderer, rm, 12, 2, WithAlpha(red, 140));
-            RenderTextCenteredInBox(renderer, GetFont(17, true), "Remove game", rm, Color(on ? SDL_Color{255, 255, 255, 255} : red));
-            Touch::AddItem(rm, 3);
+        if (!line.empty()) {
+            TTF_Font* lf = GetFont(15);
+            DrawText(renderer, lf, Ellipsize(lf, line, W - 2 * M), M, btnY + btnH + 12 + off, color);
         }
-    } else {
-        // Downloading: progress and what's happening; the button opens Downloads.
-        const Downloads::Entry& q = *queued;
-        float progress = q.bytesTotal > 0 ? std::min(1.0f, float(q.bytesDone) / float(q.bytesTotal)) : -1.0f;
-        if (qs == State::Finishing) progress = -1.0f;
-        std::string pct = progress >= 0.0f ? std::to_string((int)(progress * 100)) + "%" : "";
-        TTF_Font* lf = GetFont(17, true);
-        DrawText(renderer, lf, qs == State::Finishing ? "Finishing\xE2\x80\xA6" : "Downloading\xE2\x80\xA6", actionArea.x, actionArea.y, t.textPrimary);
-        if (!pct.empty()) {
-            int pw = TextWidth(lf, pct);
-            DrawText(renderer, lf, pct, actionArea.x + actionArea.w - pw, actionArea.y, t.accentPrimary);
-        }
-        SDL_Rect bar{actionArea.x, actionArea.y + 30, actionArea.w, 10};
-        DrawProgressBar(renderer, bar, progress);
-        TTF_Font* sf = GetFont(14);
-        DrawText(renderer, sf, Ellipsize(sf, qs == State::Finishing ? q.status : Downloads::ProgressLine(q), actionArea.w),
-                 actionArea.x, bar.y + 18, t.textSecondary);
-        SDL_Rect open{actionArea.x, actionArea.y + actionArea.h - 36, actionArea.w, 36};
-        const bool showFocus = buttonFocused && !TouchMode();
-        FillRoundedRect(renderer, open, 12, showFocus ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
-        if (showFocus) DrawFocusRing(renderer, open, 12, t.accentPrimary, 3, 3);
-        RenderTextCenteredInBox(renderer, GetFont(16, true), "View downloads", open,
-                                Color(showFocus ? t.backgroundDark : t.textPrimary));
-        Touch::AddItem(actionArea, 0);
     }
 
-    // ---- Right column: facts + about ------------------------------------------------
-    const int rx = colX + colW + 36;
-    const int rw = SCREEN_W - MARGIN_X - rx;
-    int y = top;
-    std::vector<std::pair<std::string, std::string>> facts;
-    auto add = [&facts](const char* label, const std::string& v) { if (!v.empty()) facts.push_back({label, v}); };
-    add("CONSOLE", consoleLabel);
-    add("REGION", details.language);
-    add("SIZE", details.fileSize);
-    add("RELEASED", details.releaseDate);
-    add("DOWNLOADS", details.downloads);
-    add("GENRE", details.genre);
-    add("PUBLISHER", details.publisher);
-    if (!facts.empty()) {
-        const int cols = rw >= 600 ? 3 : 2, cellH = 66, gap = 12;
-        const int cellW = (rw - (cols - 1) * gap) / cols;
-        TTF_Font* lf = GetFont(13, true);
-        TTF_Font* vf = GetFont(19, true);
-        for (size_t i = 0; i < facts.size(); ++i) {
-            SDL_Rect cell{rx + (int)(i % cols) * (cellW + gap), y + (int)(i / cols) * (cellH + gap), cellW, cellH};
-            FillRoundedRect(renderer, cell, 14, WithAlpha(t.cardBackground, 200));
-            DrawText(renderer, lf, facts[i].first, cell.x + 16, cell.y + 12, t.textSecondary);
-            DrawText(renderer, vf, Ellipsize(vf, facts[i].second, cell.w - 32), cell.x + 16, cell.y + 32, t.textPrimary);
+    // ---- Stats strip: icon, value, label, split by thin lines ----------------------------
+    struct Stat { Uint32 icon; std::string value, label; };
+    std::vector<Stat> stats, more;
+    auto stat = [&](Uint32 icon, const std::string& v, const char* label) {
+        if (v.empty()) return;
+        (stats.size() < 4 ? stats : more).push_back({icon, v, label});
+    };
+    stat(Icon::Gamepad, consoleLabel, "Console");
+    stat(Icon::SdCard, details.fileSize, "Size");
+    stat(Icon::Calendar, details.releaseDate, "Released");
+    stat(Icon::Public, details.language, "Region");
+    if (ranked_.size() > 1) stat(Icon::Hub, std::to_string(ranked_.size()) + " sites", "Sources");
+    stat(Icon::Download, details.downloads, "Downloads");
+    if (!stats.empty()) {
+        const int n = (int)stats.size(), sw = (W - 2 * M) / n;
+        TTF_Font* vf = GetFont(19, Weight::SemiBold);
+        TTF_Font* lf = GetFont(14);
+        for (int i = 0; i < n; ++i) {
+            const int x0 = M + i * sw, pad = i ? 28 : 0, sy = statsY + off;
+            if (i) {
+                SDL_SetRenderDrawColor(renderer, hi.r, hi.g, hi.b, 45);
+                SDL_Rect sep{x0, sy + 8, 1, 42};
+                SDL_RenderFillRect(renderer, &sep);
+            }
+            DrawIcon(renderer, stats[i].icon, x0 + pad + 16, sy + 29, 30, WithAlpha(hi, 210));
+            DrawText(renderer, vf, Ellipsize(vf, stats[i].value, sw - pad - 60), x0 + pad + 44, sy + 5, hi);
+            DrawText(renderer, lf, stats[i].label, x0 + pad + 44, sy + 33, lo);
         }
-        y += (int)((facts.size() + cols - 1) / cols) * (cellH + gap) + 10;
     }
 
-    // Screenshots and trailer: a strip of tiles (tap / X opens the viewer, Y the trailer).
+    // ---- Below the fold ----------------------------------------------------------------
+    int py = statsY + 58 + 56;
+    // Details card: who made it, and the rest of the facts.
     {
-        const std::vector<int> shots = shotIndexes();
-        const bool trailer = canPlayTrailer();
-        stripTiles_.clear();
-        // The controller's focus ring on a strip tile.
-        auto focusRing = [&](const SDL_Rect& tile) {
-            if (stripFocus_ != (int)stripTiles_.size() - 1 || TouchMode()) return;
-            StrokeRoundedRect(renderer, SDL_Rect{tile.x - 4, tile.y - 4, tile.w + 8, tile.h + 8}, 15, 3, t.accentPrimary);
-        };
-        if (!shots.empty() || trailer) {
-            const int tileH = std::max(72, std::min(120, (bottom - y) / 3)), tileW = tileH * 4 / 3, gap = 12;
-            // As many screenshots as fit beside the trailer tile.
-            const int fit = std::max(1, (rw + gap) / (tileW + gap) - (trailer ? 1 : 0));
-            int tx = rx, drawn = 0;
-            for (int i : shots) {
-                if (drawn++ == fit) break;
-                SDL_Rect tile{tx, y, tileW, tileH};
-                int tw = 0, th = 0;
-                SDL_QueryTexture(shots_[i], nullptr, nullptr, &tw, &th);
-                FillRoundedRect(renderer, tile, 12, SDL_Color{0, 0, 0, 255});
-                if (tw > 0 && th > 0) {
-                    float s = std::min((float)tile.w / tw, (float)tile.h / th);
-                    SDL_Rect dst{0, 0, (int)(tw * s), (int)(th * s)};
-                    dst.x = tile.x + (tile.w - dst.w) / 2;
-                    dst.y = tile.y + (tile.h - dst.h) / 2;
-                    SDL_RenderCopy(renderer, shots_[i], nullptr, &dst);
+        std::vector<std::pair<std::string, std::string>> info;
+        if (mediaInfo_ && !mediaInfo_->developer.empty()) info.push_back({"Developer", mediaInfo_->developer});
+        if (!details.publisher.empty()) info.push_back({"Publisher", details.publisher});
+        if (!details.genre.empty() && !(mediaInfo_ && !mediaInfo_->genres.empty())) info.push_back({"Genre", details.genre});
+        for (const auto& s : more) info.push_back({s.label, s.value});
+        if (info.size() > 4) info.resize(4);
+        if (!info.empty()) {
+            SDL_Rect card{M, py + off, std::min(W - 2 * M, (int)info.size() * 330), 88};
+            FillRoundedRect(renderer, card, 20, WithAlpha(t.backgroundDark, 130));
+            StrokeRoundedRect(renderer, card, 20, 1, WithAlpha(hi, 30));
+            const int n = (int)info.size(), cw = card.w / n;
+            TTF_Font* lf = GetFont(14);
+            TTF_Font* vf = GetFont(18, Weight::SemiBold);
+            for (int i = 0; i < n; ++i) {
+                const int x0 = card.x + i * cw;
+                if (i) {
+                    SDL_SetRenderDrawColor(renderer, hi.r, hi.g, hi.b, 40);
+                    SDL_Rect sep{x0, card.y + 22, 1, card.h - 44};
+                    SDL_RenderFillRect(renderer, &sep);
                 }
-                StrokeRoundedRect(renderer, tile, 12, 1, WithAlpha(t.textPrimary, 40));
-                stripTiles_.push_back(i);
-                focusRing(tile);
-                Touch::AddItem(tile, 20 + i);
-                tx += tileW + gap;
+                DrawText(renderer, lf, info[i].first, x0 + 28, card.y + 20, lo);
+                DrawText(renderer, vf, Ellipsize(vf, info[i].second, cw - 48), x0 + 28, card.y + 44, hi);
             }
-            if (trailer) {
-                SDL_Rect tile{tx, y, tileW, tileH};
-                FillRoundedRect(renderer, tile, 12, WithAlpha(t.cardBackground, 230));
-                StrokeRoundedRect(renderer, tile, 12, 2, WithAlpha(t.accentPrimary, 150));
-                FillCircle(renderer, tile.x + tile.w / 2, tile.y + tile.h / 2 - 10, 20, WithAlpha(t.accentPrimary, 220));
-                // ▶ inside the circle
-                const int cx = tile.x + tile.w / 2 + 3, cy = tile.y + tile.h / 2 - 10;
-                SDL_SetRenderDrawColor(renderer, t.backgroundDark.r, t.backgroundDark.g, t.backgroundDark.b, 255);
-                for (int dx = -7; dx <= 8; ++dx) {
-                    const int half = (8 - dx) * 9 / 15;
-                    SDL_RenderDrawLine(renderer, cx + dx, cy - half, cx + dx, cy + half);
-                }
-                RenderTextCenteredInBox(renderer, GetFont(14, true), "Trailer", SDL_Rect{tile.x, tile.y + tile.h - 34, tile.w, 26}, Color(t.textPrimary));
-                stripTiles_.push_back(-1);
-                focusRing(tile);
-                Touch::AddItem(tile, 29);
-            }
-            y += tileH + 18;
+            py += card.h + 44;
         }
-        if (stripFocus_ >= (int)stripTiles_.size()) stripFocus_ = stripTiles_.empty() ? -1 : (int)stripTiles_.size() - 1;
     }
-
-    bool aboutHasText = std::any_of(details.about.begin(), details.about.end(), [](unsigned char c) { return !std::isspace(c); });
-    TTF_Font* bodyFont = GetFont(18);
-    const int lineH = 27;
-    SDL_Rect aboutBox{rx, y, rw, bottom - y};
-    if (aboutHasText && aboutBox.h > 80) {
-        DrawText(renderer, GetFont(20, true), "About", rx, y, t.textPrimary);
-        aboutBox.y += 36; aboutBox.h -= 36;
-        const int padX = 20, padY = 14;
-        int textW = aboutBox.w - 2 * padX - 14;
-        if (aboutWrapWidth != textW) {
-            aboutWrapped = WrapText(bodyFont, details.about, textW);
-            while (!aboutWrapped.empty() && aboutWrapped.back().empty()) aboutWrapped.erase(aboutWrapped.end() - 1);
-            while (!aboutWrapped.empty() && aboutWrapped.front().empty()) aboutWrapped.erase(aboutWrapped.begin());
-            aboutWrapWidth = textW;
-        }
-        aboutBox.h = std::min(aboutBox.h, (int)aboutWrapped.size() * lineH + 2 * padY);  // shrink to fit short text
-        FillRoundedRect(renderer, aboutBox, 16, WithAlpha(t.cardBackground, 160));
-        const int viewH = aboutBox.h - 2 * padY;
-        int maxVisible = std::max(1, viewH / lineH);
-        aboutMaxVisibleLines = maxVisible;
-        aboutTotalLines = (int)aboutWrapped.size();
-        // Smooth pixel scrolling (finger, stick) that eases to the D-pad's target.
-        aboutMaxScrollPx = (float)std::max(0, aboutTotalLines * lineH - viewH);
+    // Media: the trailer and screenshots, big 16:9 tiles.
+    stripTiles_.clear();
+    if (canPlayTrailer()) stripTiles_.push_back(-1);
+    for (int i : shotIndexes()) stripTiles_.push_back(i);
+    galleryIdx_ = std::max(0, std::min(galleryIdx_, (int)stripTiles_.size() - 1));
+    if (stripTiles_.empty() && focusRow_ == 1) focusRow_ = 0;
+    galleryTop_ = py;
+    if (!stripTiles_.empty()) {
+        DrawText(renderer, GetFont(22, Weight::Bold), "Media", M, py + off, hi);
+        py += 46;
+        galleryTop_ = py;
+        const int th = 168, tw = th * 16 / 9, gap = 20;
+        const int n = (int)stripTiles_.size(), rowW = W - 2 * M, total = n * (tw + gap) - gap;
         {
-            Uint32 now = SDL_GetTicks();
-            float dt = aboutLastTick ? std::min(0.1f, (now - aboutLastTick) / 1000.0f) : 0.0f;
-            aboutLastTick = now;
-            aboutScrollTargetPx = std::max(0.0f, std::min(aboutScrollTargetPx, aboutMaxScrollPx));
-            aboutScrollPx += (aboutScrollTargetPx - aboutScrollPx) * (1.0f - std::exp(-dt * 16.0f));
-            if (std::fabs(aboutScrollTargetPx - aboutScrollPx) < 0.5f) aboutScrollPx = aboutScrollTargetPx;
+            float want = galleryScroll_;
+            const float fx = (float)galleryIdx_ * (tw + gap);
+            if (fx - want > rowW - tw) want = fx - (rowW - tw);
+            if (fx < want) want = fx;
+            want = std::max(0.0f, std::min(want, (float)std::max(0, total - rowW)));
+            galleryScroll_ += (want - galleryScroll_) * 0.3f;
+            if (std::fabs(want - galleryScroll_) < 0.5f) galleryScroll_ = want;
         }
-        aboutScrollOffset = (int)std::ceil(aboutScrollPx / lineH);
-        SDL_Rect textClip{aboutBox.x, aboutBox.y + padY / 2, aboutBox.w, aboutBox.h - padY};
-        SDL_RenderSetClipRect(renderer, &textClip);
-        const int firstLine = std::max(0, (int)(aboutScrollPx / lineH));
-        for (int i = firstLine; i < aboutTotalLines && i <= firstLine + maxVisible + 1; ++i)
-            DrawText(renderer, bodyFont, aboutWrapped[i], aboutBox.x + padX, aboutBox.y + padY + i * lineH - (int)aboutScrollPx, Mix(t.textSecondary, t.textPrimary, 0.55f));
-        SDL_RenderSetClipRect(renderer, nullptr);
-        if (aboutMaxScrollPx > 0.0f)
-            DrawScrollbar(renderer, aboutBox.x + aboutBox.w - 16, aboutBox.y + padY, viewH, (float)viewH / (aboutTotalLines * lineH), aboutScrollPx / aboutMaxScrollPx);
-    } else {
-        aboutMaxVisibleLines = 0;
-        aboutTotalLines = 0;
+        for (int k = 0; k < n; ++k) {
+            const int tile = stripTiles_[k];
+            const int slot = tile < 0 ? kMaxShots : tile;
+            SDL_Texture* source = tile >= 0 ? shots_[tile] : trailerThumb_ ? trailerThumb_ : heroTex_ ? heroTex_ : backdropSource();
+            SDL_Rect r{M + k * (tw + gap) - (int)galleryScroll_, py + off, tw, th};
+            if (r.x > W || r.x + r.w < 0 || r.y > H || r.y + r.h < 0) { Touch::AddItem(r, tile < 0 ? 29 : 20 + tile); continue; }
+            if (tileOf_[slot] != source) {
+                if (tileTex_[slot]) SDL_DestroyTexture(tileTex_[slot]);
+                tileTex_[slot] = source ? MakeRoundedTexture(renderer, source, tw, th, 16) : nullptr;
+                tileOf_[slot] = source;
+            }
+            const bool focused = focusRow_ == 1 && galleryIdx_ == k && !TouchMode();
+            const SDL_Rect d = focused ? SDL_Rect{r.x - 5, r.y - 5, r.w + 10, r.h + 10} : r;
+            DrawShadow(renderer, d, 16, 20, 130, 8);
+            if (tileTex_[slot]) SDL_RenderCopy(renderer, tileTex_[slot], nullptr, &d);
+            else FillRoundedRect(renderer, d, 16, WithAlpha(t.backgroundDark, 220));
+            if (tile < 0) {
+                FillRoundedRect(renderer, d, 16, SDL_Color{0, 0, 0, 110});
+                FillCircle(renderer, d.x + d.w / 2, d.y + d.h / 2 - 8, 32, WithAlpha(SDL_Color{255, 255, 255, 255}, 235));
+                DrawIcon(renderer, Icon::Play, d.x + d.w / 2 + 2, d.y + d.h / 2 - 8, 40, SDL_Color{16, 20, 24, 255});
+                TTF_Font* lf = GetFont(16, Weight::SemiBold);
+                DrawText(renderer, lf, "Trailer", d.x + 16, d.y + d.h - 34, SDL_Color{255, 255, 255, 255});
+            }
+            StrokeRoundedRect(renderer, d, 16, 1, WithAlpha(hi, 35));
+            if (focused) StrokeRoundedRect(renderer, d, 16, 4, SDL_Color{255, 255, 255, 255});
+            Touch::AddItem(r, tile < 0 ? 29 : 20 + tile);
+        }
+        py += th + 52;
     }
+    // About: the whole description, plain text on the page.
+    aboutTop_ = py;
+    const bool aboutHasText = std::any_of(details.about.begin(), details.about.end(), [](unsigned char c) { return !std::isspace(c); });
+    if (aboutHasText) {
+        DrawText(renderer, GetFont(22, Weight::Bold), "About", M, py + off, hi);
+        py += 46;
+        TTF_Font* bodyFont = GetFont(18);
+        const int lineH = 29, textWidth = std::min(W - 2 * M, 1000);
+        if (aboutWrapWidth != textWidth) {
+            aboutWrapped = WrapText(bodyFont, details.about, textWidth);
+            while (!aboutWrapped.empty() && aboutWrapped.back().empty()) aboutWrapped.pop_back();
+            while (!aboutWrapped.empty() && aboutWrapped.front().empty()) aboutWrapped.erase(aboutWrapped.begin());
+            aboutWrapWidth = textWidth;
+        }
+        for (size_t i = 0; i < aboutWrapped.size(); ++i) {
+            const int ly = py + (int)i * lineH + off;
+            if (ly > -lineH && ly < H) DrawText(renderer, bodyFont, aboutWrapped[i], M, ly, lo);
+        }
+        py += (int)aboutWrapped.size() * lineH + 36;
+    }
+    // Where it all comes from.
+    {
+        std::string credit = "Game info from " + (ranked_.empty() || activeSource_ < 0 ? site_ : ranked_[activeSource_].source.site);
+        if (mediaInfo_) credit += heroTex_ || Art::UsesSteam(Art::PackKeyFor(details.mappedFolder)) ? " \xC2\xB7 Pictures from Steam" : " \xC2\xB7 Pictures from libretro-thumbnails";
+        TTF_Font* cf = GetFont(13);
+        DrawText(renderer, cf, credit, (W - TextWidth(cf, credit)) / 2, py + off, WithAlpha(lo, 150));
+        py += 40;
+    }
+    pageMaxScroll_ = (float)std::max(0, py + 80 - H);
 
-    // ---- Footer (the popup draws its own hints) ---------------------------------------
+    // Scrolled: a fade at the top keeps the back button clear of the page.
+    if (pageScroll_ > 1.0f)
+        FillVerticalGradient(renderer, SDL_Rect{0, 0, W, 130}, WithAlpha(t.backgroundDark, (Uint8)std::min(230.0f, pageScroll_ * 2.0f)), WithAlpha(t.backgroundDark, 0));
+
+    // ---- Footer ---------------------------------------------------------------------------
+    if (!TouchMode()) FillVerticalGradient(renderer, SDL_Rect{0, H - 120, W, 120}, WithAlpha(t.backgroundDark, 0), WithAlpha(t.backgroundDark, 235));
     if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_) {
         // the popup / confirmation / Sources list / screenshot viewer draws its own hints
-    } else if (stripFocus_ >= 0 && stripFocus_ < (int)stripTiles_.size()) {
-        DrawHints(renderer, {{"DPAD", "Move"}, {"A", stripTiles_[stripFocus_] < 0 ? "Play trailer" : "View"}, {"B", "Back"}});
-    } else if (buttonFocused) {
-        const char* action = downloading || qs == State::Queued ? "View downloads" : qs == State::Paused ? "Resume" :
-                             qs == State::Failed ? "Retry" : actionFocus_ == 1 ? "Remove game" : actionFocus_ == 2 ? "Sources" :
-                             qs == State::Done ? "Details" : "Download";
-        std::vector<Hint> hints{{"DPAD", "Read about"}, {"A", action}};
-        if (!TouchMode()) {   // touch: the picture and trailer tiles are tapped directly
-            if (!shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
-            if (canPlayTrailer()) hints.push_back({"Y", "Trailer"});
-        }
-        hints.push_back({"B", "Back"});
-        DrawHints(renderer, hints);
+    } else if (focusRow_ == 1 && !stripTiles_.empty()) {
+        DrawHints(renderer, {{"DPAD", "Move"}, {"A", stripTiles_[galleryIdx_] < 0 ? "Play trailer" : "View"}, {"B", "Back"}});
+    } else if (focusRow_ == 2) {
+        DrawHints(renderer, {{"DPAD", "Scroll"}, {"B", "Back"}});
     } else {
-        std::vector<Hint> hints{{"DPAD", "Scroll, down to Download"}};
-        if (!TouchMode()) {   // touch: the picture and trailer tiles are tapped directly
-            if (!shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
-            if (canPlayTrailer()) hints.push_back({"Y", "Trailer"});
-        }
+        const int id = actionIds_.empty() ? 0 : actionIds_[actionIdx_];
+        const std::string action = id == 6 ? "Sources" : id == 29 ? "Trailer" : id == 3 ? "Remove game" :
+                                   downloading || qs == State::Queued ? "View downloads" : qs == State::Done ? "Details" : primaryLabel;
+        std::vector<Hint> hints{{"DPAD", "Move"}, {"A", action}};
+        if (!TouchMode() && !shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);
     }
 
-    if (!showDownloadPopup && !(confirmRemove_ && installed) && (qs == State::Failed || qs == State::Done || qs == State::NeedsCheck))
-        DrawFooterStatus(renderer, queued->status);   // why it failed / where it went
     if (pickerOpen_ && !showDownloadPopup) renderPicker(renderer);
     if (viewerOpen_ && !showDownloadPopup) renderViewer(renderer);
     if (showDownloadPopup) {
@@ -483,7 +596,7 @@ void GameDetailsScreen::renderRemoveConfirm(SDL_Renderer* renderer, const Downlo
 
 void GameDetailsScreen::removeInstalledGame() {
     confirmRemove_ = false;
-    actionFocus_ = 0;
+    actionIdx_ = 0;
     std::optional<Downloads::Entry> queued = queueEntry();
     Downloads::Queue* q = Downloads::App();
     if (!q || !queued) return;
@@ -495,25 +608,33 @@ void GameDetailsScreen::removeInstalledGame() {
 
 void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 2) { showDownloadPopup = false; return; }
-    if (id == 3) { buttonFocused = true; actionFocus_ = 1; confirmRemove_ = true; return; }
     if (id == 4) { removeInstalledGame(); return; }
     if (id == 5) { confirmRemove_ = false; return; }
-    if (id == 6) { buttonFocused = true; actionFocus_ = 2; pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; return; }
     if (id == 7) { pickerOpen_ = false; return; }
     if (id == 8) return;   // the picker panel (not a row)
     if (id >= 20 && id < 20 + kMaxShots) { openViewer(id - 20); return; }
-    if (id == 29) { playTrailer(); return; }
     if (id == 30 || id == 31) { stepViewer(id == 31 ? 1 : -1); return; }   // viewer arrows
     if (id == 32) { viewerOpen_ = false; return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
-    buttonFocused = true;
-    actionFocus_ = 0;
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
-    ev.cbutton.button = BUTTON_A;
-    ev.cbutton.state = SDL_PRESSED;
-    handleInput(ev, menuSystem);
+    activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 29 Trailer
+}
+
+// An action button: 0 the Download / status button, 3 Remove game, 6 Sources, 29 Trailer.
+void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
+    switch (id) {
+        case 3: confirmRemove_ = true; break;
+        case 6: pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; break;
+        case 29: playTrailer(); break;
+        default: pressAction(menuSystem); break;
+    }
+}
+
+// Moves the controller to a row of the page and scrolls it into view.
+void GameDetailsScreen::focusRow(int row) {
+    focusRow_ = row;
+    if (row == 0) pageScrollTarget_ = 0.0f;
+    else if (row == 1) pageScrollTarget_ = (float)std::max(0, galleryTop_ + 168 + 70 - (UiUtils::SCREEN_H - 60));
+    else pageScrollTarget_ = std::max(pageScrollTarget_, (float)std::max(0, aboutTop_ - 120));
 }
 
 void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
@@ -550,85 +671,46 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         }
         return;
     }
-    int totalLines = aboutTotalLines;  // measured in render() with the real font
-    if (e.type == SDL_CONTROLLERBUTTONDOWN) {
-        // Back/close (now B is back)
-        if (e.cbutton.button == BUTTON_B) { // B = back
-            menuSystem.popScreen();
-            return;
+    if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
+    const auto b = e.cbutton.button;
+    if (b == BUTTON_B) { menuSystem.popScreen(); return; }
+    if (b == BUTTON_X) { const auto s = shotIndexes(); if (!s.empty()) openViewer(s.front()); return; }
+    if (b == BUTTON_Y) { playTrailer(); return; }
+    const int nActions = (int)actionIds_.size(), nTiles = (int)stripTiles_.size();
+    if (focusRow_ == 0) {
+        if (b == BUTTON_DPAD_LEFT) actionIdx_ = std::max(0, actionIdx_ - 1);
+        else if (b == BUTTON_DPAD_RIGHT) actionIdx_ = std::min(std::max(0, nActions - 1), actionIdx_ + 1);
+        else if (b == BUTTON_A) activate(nActions ? actionIds_[std::min(actionIdx_, nActions - 1)] : 0, menuSystem);
+        else if (b == BUTTON_DPAD_DOWN) focusRow(nTiles ? 1 : 2);
+    } else if (focusRow_ == 1) {
+        if (b == BUTTON_DPAD_LEFT) galleryIdx_ = std::max(0, galleryIdx_ - 1);
+        else if (b == BUTTON_DPAD_RIGHT) galleryIdx_ = std::min(std::max(0, nTiles - 1), galleryIdx_ + 1);
+        else if (b == BUTTON_A && nTiles) {
+            const int tile = stripTiles_[std::min(galleryIdx_, nTiles - 1)];
+            if (tile < 0) playTrailer(); else openViewer(tile);
         }
-        // The screenshot / trailer strip: Right goes in, Left / Right move along it,
-        // Left past the first tile goes back to the Download button, Up / Down leave it.
-        const int tiles = (int)stripTiles_.size();
-        if (stripFocus_ >= 0 && tiles > 0) {
-            const auto b = e.cbutton.button;
-            if (b == BUTTON_DPAD_RIGHT) { stripFocus_ = std::min(tiles - 1, stripFocus_ + 1); return; }
-            if (b == BUTTON_DPAD_LEFT) {
-                if (stripFocus_ > 0) --stripFocus_;
-                else { stripFocus_ = -1; buttonFocused = true; actionFocus_ = 0; buttonFocusStart = SDL_GetTicks(); }
-                return;
-            }
-            if (b == BUTTON_DPAD_UP || b == BUTTON_DPAD_DOWN) { stripFocus_ = -1; return; }
-            if (b == BUTTON_A) {
-                const int tile = stripTiles_[std::min(stripFocus_, tiles - 1)];
-                if (tile < 0) playTrailer(); else openViewer(tile);
-                return;
-            }
-        } else if (e.cbutton.button == BUTTON_DPAD_RIGHT && tiles > 0) {
-            stripFocus_ = 0;
-            buttonFocused = false;
-            return;
-        }
-        if (e.cbutton.button == BUTTON_X) { const auto s = shotIndexes(); if (!s.empty()) openViewer(s.front()); return; }
-        if (e.cbutton.button == BUTTON_Y) { playTrailer(); return; }
-        // Activate download button (A = select)
-        if (buttonFocused && e.cbutton.button == BUTTON_A) {
-            if (actionFocus_ == 1) confirmRemove_ = true;
-            else if (actionFocus_ == 2) { pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; }
-            else pressAction(menuSystem);
-            return;
-        }
-        // Download / Sources row.
-        if (buttonFocused && showSourcesRow() && Sources::SwitchAllowed(queuedState(), false, false)) {
-            if (e.cbutton.button == BUTTON_DPAD_DOWN && actionFocus_ == 0) { actionFocus_ = 2; return; }
-            if (e.cbutton.button == BUTTON_DPAD_UP && actionFocus_ == 2) { actionFocus_ = 0; return; }
-        }
-        // Installed: Down/Up move between the Installed button and Remove game.
-        {
-            auto entry = queueEntry();
-            const bool hasRemove = entry && entry->state == Downloads::State::Done && !entry->installedFiles.empty();
-            if (buttonFocused && hasRemove) {
-                if (e.cbutton.button == BUTTON_DPAD_DOWN && actionFocus_ == 0) { actionFocus_ = 1; return; }
-                if (e.cbutton.button == BUTTON_DPAD_UP && actionFocus_ == 1) { actionFocus_ = 0; return; }
-            }
-        }
-        // Down scrolls the About text; at its end it moves on to the Download button.
-        // Up leaves the button, then scrolls back up.
-        (void)totalLines;
-        if (e.cbutton.button == BUTTON_DPAD_DOWN) {
-            if (!buttonFocused && aboutScrollTargetPx < aboutMaxScrollPx - 0.5f) {
-                aboutScrollTargetPx = std::min(aboutMaxScrollPx, aboutScrollTargetPx + 3 * kAboutLineH);
-            } else if (!buttonFocused) {
-                buttonFocused = true;
-                buttonFocusStart = SDL_GetTicks();
-            }
-        } else if (e.cbutton.button == BUTTON_DPAD_UP) {
-            if (buttonFocused) buttonFocused = false;
-            else aboutScrollTargetPx = std::max(0.0f, aboutScrollTargetPx - 3 * kAboutLineH);
+        else if (b == BUTTON_DPAD_UP) focusRow(0);
+        else if (b == BUTTON_DPAD_DOWN) focusRow(2);
+    } else {
+        // Reading: Down / Up scroll the page; back at the top, Up returns to the gallery or the buttons.
+        const float anchor = nTiles ? (float)std::max(0, galleryTop_ + 168 + 70 - (UiUtils::SCREEN_H - 60)) : 0.0f;
+        if (b == BUTTON_DPAD_DOWN) pageScrollTarget_ = std::min(pageMaxScroll_, pageScrollTarget_ + 220.0f);
+        else if (b == BUTTON_DPAD_UP) {
+            if (pageScrollTarget_ - 220.0f <= anchor) focusRow(nTiles ? 1 : 0);
+            else pageScrollTarget_ -= 220.0f;
         }
     }
 }
 
-// Finger drag over the page scrolls the About text with the finger.
+// A finger drag scrolls the page with the finger.
 bool GameDetailsScreen::scrollBy(int dyPixels) {
     if (viewerOpen_) return true;   // nothing scrolls up / down under the viewer
     if (pickerOpen_) {   // the Sources list (renderPicker clamps it)
         pickerScrollPx_ = std::max(0.0f, pickerScrollPx_ - (float)dyPixels);
         return true;
     }
-    if (aboutMaxScrollPx <= 0.0f) return true;   // nothing to scroll (and no D-pad fallback)
-    aboutScrollPx = std::max(0.0f, std::min(aboutScrollPx - (float)dyPixels, aboutMaxScrollPx));
-    aboutScrollTargetPx = aboutScrollPx;
+    pageScroll_ = std::max(0.0f, std::min(pageScroll_ - (float)dyPixels, pageMaxScroll_));
+    pageScrollTarget_ = pageScroll_;
     return true;
 }
 
@@ -784,19 +866,19 @@ void GameDetailsScreen::pollCheck() {
     startDownloadNow();
 }
 
-// Analog stick: smooth scrolling of the About text.
+// Analog stick: smooth scrolling of the page.
 void GameDetailsScreen::tick() {
     pollCheck();
     if (!bestStarted_) { bestStarted_ = true; startBest(); }
     if (!mediaStarted_) { mediaStarted_ = true; startMedia(); }
     pollBest();
     Uint32 now = SDL_GetTicks();
-    float dt = aboutStickTick ? std::min(0.1f, (now - aboutStickTick) / 1000.0f) : 0.0f;
-    aboutStickTick = now;
+    float dt = stickTick_ ? std::min(0.1f, (now - stickTick_) / 1000.0f) : 0.0f;
+    stickTick_ = now;
     float amount = StickScrollAmount(FirstController());
-    if (amount == 0.0f || aboutMaxScrollPx <= 0.0f) return;
-    aboutScrollPx = std::max(0.0f, std::min(aboutScrollPx + amount * 900.0f * dt, aboutMaxScrollPx));   // up to 900 px/s
-    aboutScrollTargetPx = aboutScrollPx;
+    if (amount == 0.0f || pageMaxScroll_ <= 0.0f) return;
+    pageScroll_ = std::max(0.0f, std::min(pageScroll_ + amount * 900.0f * dt, pageMaxScroll_));   // up to 900 px/s
+    pageScrollTarget_ = pageScroll_;
 }
 // ---- Best source ------------------------------------------------------------------------------
 
@@ -1010,7 +1092,38 @@ void GameDetailsScreen::startMedia() {
                 ++n;
             }
         }
+        // Steam: the wide art for the top of the page (big enough to show sharp), and the logo.
+        SDL_Surface* hero = nullptr;
+        SDL_Surface* logo = nullptr;
+        SDL_Surface* thumb = nullptr;
+        if (m) {
+            const std::string dir = Platform::AppPath("cache") + "/media/";
+            auto fetchImage = [&dir](const std::string& url) -> SDL_Surface* {
+                const std::string path = dir + std::to_string(std::hash<std::string>{}(url)) + ".img";
+                struct stat st{};
+                if (stat(path.c_str(), &st) != 0 || st.st_size == 0) {
+                    Http::Request r;
+                    r.url = url;
+                    r.timeoutSeconds = 30;
+                    r.compressed = false;
+                    if (Http::Download(r, path) != Http::Result::Ok) { std::remove(path.c_str()); return nullptr; }
+                }
+                SDL_Surface* img = ImageLoader::Load(path);
+                if (!img) std::remove(path.c_str());
+                return img;
+            };
+            for (const auto& url : m->heroUrls) {
+                hero = fetchImage(url);
+                if (hero && hero->w >= 800) break;
+                if (hero) { SDL_FreeSurface(hero); hero = nullptr; }
+            }
+            if (!m->logoUrl.empty()) logo = fetchImage(m->logoUrl);
+            if (!m->youtubeId.empty()) thumb = fetchImage("https://i.ytimg.com/vi/" + m->youtubeId + "/mqdefault.jpg");
+        }
         std::lock_guard<std::mutex> lock(job->mutex);
+        job->hero = hero;
+        job->logo = logo;
+        job->trailerThumb = thumb;
         job->media = m;
         for (int i = 0; i < kMaxShots; ++i) {
             job->shots[i] = shots[i];
@@ -1025,6 +1138,17 @@ void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
     if (!media_->done) return;
     media_->done = false;
     mediaInfo_ = media_->media;
+    for (auto [surface, texture] : {std::pair<SDL_Surface**, SDL_Texture**>{&media_->hero, &heroTex_}, {&media_->logo, &logoTex_},
+                                     {&media_->trailerThumb, &trailerThumb_}}) {
+        if (!*surface) continue;
+        *texture = SDL_CreateTextureFromSurface(renderer, *surface);
+        if (*texture) {
+            SDL_SetTextureBlendMode(*texture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(*texture, SDL_ScaleModeLinear);
+        }
+        SDL_FreeSurface(*surface);
+        *surface = nullptr;
+    }
     for (int i = 0; i < kMaxShots; ++i) {
         if (!media_->shots[i]) continue;
         shotCaptions_[i] = media_->captions[i];

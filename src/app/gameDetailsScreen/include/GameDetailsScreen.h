@@ -116,7 +116,15 @@ class GameDetailsScreen : public Screen {
             std::optional<Art::Media> media;
             SDL_Surface* shots[kMaxShots] = {};
             std::string captions[kMaxShots];   // "Title screen", "Gameplay", "Screenshot"
-            ~MediaJob() { for (auto* s : shots) if (s) SDL_FreeSurface(s); }
+            SDL_Surface* hero = nullptr;       // Steam: wide art for the top of the page
+            SDL_Surface* logo = nullptr;       // Steam: the game's logo
+            SDL_Surface* trailerThumb = nullptr;   // YouTube: the video's thumbnail
+            ~MediaJob() {
+                if (trailerThumb) SDL_FreeSurface(trailerThumb);
+                for (auto* s : shots) if (s) SDL_FreeSurface(s);
+                if (hero) SDL_FreeSurface(hero);
+                if (logo) SDL_FreeSurface(logo);
+            }
         };
         std::shared_ptr<MediaJob> media_ = std::make_shared<MediaJob>();
         bool mediaStarted_ = false;
@@ -137,9 +145,34 @@ class GameDetailsScreen : public Screen {
         bool viewerDragging_ = false;
         void renderViewer(SDL_Renderer* renderer);
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
-        int stripFocus_ = -1;            // controller focus in the screenshot / trailer strip (-1: none)
-        std::vector<int> stripTiles_;    // the strip's tiles as drawn: a shot index, or -1 for the trailer
-        int actionFocus_ = 0;            // 0: the Download / Installed button, 1: Remove game, 2: Sources
+
+        // ---- The page: one scrolling page over the game's art ----
+        // Backdrop: Steam's hero art (sharp at the top), else a screenshot or the cover,
+        // blurred behind everything.
+        SDL_Texture* heroTex_ = nullptr;      // owned
+        SDL_Texture* logoTex_ = nullptr;      // owned
+        SDL_Texture* trailerThumb_ = nullptr; // owned: the YouTube trailer's thumbnail
+        SDL_Texture* blurTex_ = nullptr;      // owned: blurred copy of blurOf_
+        SDL_Texture* blurOf_ = nullptr;       // the texture blurTex_ was made from
+        SDL_Texture* coverCard_ = nullptr;    // owned: the cover with rounded corners
+        int coverCardW_ = 0, coverCardH_ = 0;
+        SDL_Texture* tileTex_[kMaxShots + 1] = {};   // owned: rounded gallery tiles (last: the trailer's)
+        SDL_Texture* tileOf_[kMaxShots + 1] = {};
+        void renderBackdrop(SDL_Renderer* renderer, float scroll);
+        SDL_Texture* backdropSource() const;
+        // Scrolling (smooth, eased to the target).
+        float pageScroll_ = 0.0f, pageScrollTarget_ = 0.0f, pageMaxScroll_ = 0.0f;
+        Uint32 pageTick_ = 0;
+        int galleryTop_ = 0, aboutTop_ = 0;   // page positions, measured while drawing
+        // Controller focus: 0 the action buttons, 1 the gallery, 2 reading (Down scrolls).
+        int focusRow_ = 0;
+        int actionIdx_ = 0;                   // which action button
+        std::vector<int> actionIds_;          // the action buttons as drawn: 0 Download, 6 Sources, 29 Trailer, 3 Remove
+        int galleryIdx_ = 0;
+        float galleryScroll_ = 0.0f;          // the gallery row's horizontal scroll
+        std::vector<int> stripTiles_;         // the gallery's tiles as drawn: a shot index, or -1 for the trailer
+        void focusRow(int row);
+        void activate(int id, MenuSystem& menuSystem);
         bool confirmRemove_ = false;     // "Remove <game>?" is open
         void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);
         void removeInstalledGame();
@@ -147,20 +180,9 @@ class GameDetailsScreen : public Screen {
         SDL_Texture* placeholder_ = nullptr;   // owned, loaded on first use
         bool placeholderTried_ = false;
         SDL_Texture* iconTexture = nullptr;
-        int aboutScrollOffset = 0;      // first fully visible line (for the D-pad)
-        float aboutScrollPx = 0.0f;     // smooth scroll position of the About text, in pixels
-        float aboutScrollTargetPx = 0.0f;
-        float aboutMaxScrollPx = 0.0f;
-        Uint32 aboutLastTick = 0, aboutStickTick = 0;
-        static constexpr int kAboutLineH = 27;
-        int aboutMaxVisibleLines = 0;
-        int aboutTotalLines = 0;
+        Uint32 stickTick_ = 0;
         int aboutWrapWidth = -1;            // width aboutWrapped was computed for
         std::vector<std::string> aboutWrapped;
-        bool buttonFocused = false; // True if download button is focused
-        Uint32 buttonFocusStart = 0; // For animation timing
-        float buttonBorderAnim = 0.0f; // 0.0 = corners, 1.0 = full border
-        Uint32 lastAnimTime = 0; // For smooth animation
         
         // Download popup state
         bool showDownloadPopup = false;
@@ -186,8 +208,4 @@ class GameDetailsScreen : public Screen {
         Mix_Chunk* cancelSound = nullptr;
         Mix_Music* cancelMusic = nullptr;
         bool mixerInitialized = false;
-
-    public:
-        void setAboutScrollOffset(int offset) { aboutScrollOffset = offset; }
-        int getAboutScrollOffset() const { return aboutScrollOffset; }
 };

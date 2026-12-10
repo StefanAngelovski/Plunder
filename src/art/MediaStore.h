@@ -19,6 +19,10 @@ struct Media {
     std::string trailer;             // a link to play ("" none): YouTube watch URL or a video file
     std::string youtubeId;           // set when the trailer is on YouTube
     std::vector<std::string> shots;  // more screenshots (Steam), after titleUrl / snapUrl
+    // Steam only: for the game page's hero.
+    std::vector<std::string> heroUrls;   // wide art to try in order (library hero, a big screenshot)
+    std::string logoUrl;                 // the game's logo, transparent PNG (may not exist)
+    std::string summary, genres, developer;
 };
 
 class MediaStore {

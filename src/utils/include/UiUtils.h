@@ -90,6 +90,29 @@ namespace UiUtils {
     void MaskCorners(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color);
     void FillCircle(SDL_Renderer* renderer, int cx, int cy, int radius, SDL_Color color);
     void FillVerticalGradient(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Color top, SDL_Color bottom);
+    void FillHorizontalGradient(SDL_Renderer* renderer, const SDL_Rect& rect, SDL_Color left, SDL_Color right);
+
+    // --- Icons (Material Icons Round: anti-aliased like text) ----------------
+    // codepoint: e.g. Icon::Play. Drawn centred on (cx, cy), `size` units tall.
+    namespace Icon {
+        constexpr Uint32 Play = 0xe037, Download = 0xf090, Delete = 0xe872, Back = 0xe5c4,
+                         Layers = 0xe53b, Check = 0xe5ca, CheckCircle = 0xe86c, Pause = 0xe034,
+                         Refresh = 0xe5d5, Gamepad = 0xea28, Calendar = 0xe935, Public = 0xe80b,
+                         SdCard = 0xe623, Hub = 0xe9f4, Close = 0xe5cd, Tune = 0xe429, Search = 0xe8b6,
+                         Fullscreen = 0xe5d0, Photos = 0xe413, Schedule = 0xe8b5, Downloading = 0xf001,
+                         Language = 0xe894, Movie = 0xe02c, Category = 0xe574, ChevronLeft = 0xe5cb;
+    }
+    void DrawIcon(SDL_Renderer* renderer, Uint32 codepoint, int cx, int cy, int size, SDL_Color color);
+
+    // A soft, blurred copy of `src` (a few dozen pixels wide, drawn stretched with
+    // linear filtering): frosted-glass backdrops. The caller owns the result;
+    // nullptr when the renderer can't draw into textures.
+    SDL_Texture* MakeBlurredTexture(SDL_Renderer* renderer, SDL_Texture* src, int smallWidth = 48);
+    // `src` (the part in srcRect, or all of it), cropped to fill w x h units, with
+    // transparent rounded corners: pictures that sit on any backdrop. Caller owns it.
+    SDL_Texture* MakeRoundedTexture(SDL_Renderer* renderer, SDL_Texture* src, int w, int h, int radius);
+    // A soft coloured glow around rect (buttons that light up).
+    void DrawGlow(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, int blur, SDL_Color color);
     // Legacy name kept for existing callers; now truly rounded and anti-aliased.
     void DrawRoundedRect(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color);
 
