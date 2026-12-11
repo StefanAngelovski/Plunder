@@ -12,6 +12,7 @@ void MenuSystem::render() {
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
     DownloadsOverlay::Draw(renderer);
     OnscreenKeyboard::EndFrame();
+    if (beforePresent_) beforePresent_();   // the screenshot harness reads the finished frame here
     SDL_RenderPresent(renderer);
 }
 void MenuSystem::handleInput(const SDL_Event& e) {

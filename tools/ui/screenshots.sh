@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Screenshots of Plunder's screens at every screen size, offline (sample data from
+# tests/fixtures/ui). Run it inside the plunder-demo image (build it from demo/):
+#
+#   docker run --rm -v "$PWD":/src:ro -v "$PWD/build/screens":/out plunder-demo \
+#       bash /src/tools/ui/screenshots.sh [screen...]
+#
+# Screens: home sites grid game downloads library settings menu (default: all).
+# Sizes:   set SIZES="640x480 1080x2400" to take fewer (default: the 8 below).
+# Output:  /out/<screen>-<w>x<h>.png (inside the container; with the mount above that
+# is build/screens/ in the repo). Each size runs its own Xvfb display, one app at a time.
+set -u
+
+SRC=${SRC:-/src}
+OUT=${OUT:-/out}
+WORK=${WORK:-/tmp/plunder-shots}
+APP=/mnt/SDCARD/Apps/Plunder        # where the app expects its files
+SIZES=${SIZES:-"640x480 720x720 1024x768 1280x720 1920x1080 2560x1440 3840x2160 1080x2400"}
+SCREENS=("$@")
+[ ${#SCREENS[@]} -gt 0 ] || SCREENS=(home sites grid game downloads library settings menu)
+
+mkdir -p "$WORK" "$APP" "$OUT"
+export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1
+
+# Build the desktop app (same flags as demo/entrypoint.sh), from a copy of the repo.
+rsync -a --delete --exclude .git --exclude build --exclude demo --exclude .superpowers \
+    --exclude 'android/app/build' --exclude 'android/.gradle' "$SRC/" "$WORK/src/"
+if ! (cd "$WORK/src" && make -j4 CXX=g++ CC=gcc CFLAGS="-O1 -g" \
+        CXXFLAGS="-I. -O1 -g $(sdl2-config --cflags)" LDFLAGS="" \
+        LIBS="-lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -ljson-c -lcurl -larchive -lwebp -lz -lpthread -lm" \
+        > "$WORK/build.log" 2>&1); then
+    tail -30 "$WORK/build.log"; echo "build failed" >&2; exit 1
+fi
+rsync -a "$WORK/src/build/Plunder/" "$APP/"
+rm -rf "$APP/fixtures" "$APP/downloads"
+mkdir -p "$APP/fixtures" && cp -r "$SRC/tests/fixtures/ui" "$APP/fixtures/ui"
+
+fail=0
+for size in $SIZES; do
+    export DISPLAY=:77
+    rm -f /tmp/.X77-lock /tmp/.X11-unix/X77
+    Xvfb :77 -screen 0 "${size}x24" -nolisten tcp >/dev/null 2>&1 &
+    xpid=$!
+    for _ in $(seq 1 50); do [ -S /tmp/.X11-unix/X77 ] && break; sleep 0.1; done
+    for screen in "${SCREENS[@]}"; do
+        png="$OUT/$screen-$size.png"
+        rm -f "$png"
+        (cd "$APP" && PLUNDER_WINDOW="$size" PLUNDER_FIXTURES=1 PLUNDER_START="$screen" \
+            PLUNDER_SCREENSHOT="$png" PLUNDER_SCREENSHOT_FRAMES=${FRAMES:-90} \
+            timeout 60 ./Plunder) > "$WORK/$screen-$size.log" 2>&1
+        if [ -s "$png" ]; then echo "ok   $png"
+        else echo "FAIL $screen $size (log: $WORK/$screen-$size.log)"; tail -5 "$WORK/$screen-$size.log"; fail=1; fi
+    done
+    kill "$xpid" 2>/dev/null; wait "$xpid" 2>/dev/null
+done
+exit $fail

@@ -114,4 +114,11 @@ private:
     void fetchGameDetailsAsync(const ListItem& game, SDL_Texture* iconTexture, const std::string& consoleName);
     static void fetchPatchNotesAsync(std::shared_ptr<PatchNotesScreen> patchScreen);
     void showNoInternetAndExit();
+    // Screenshot harness (PLUNDER_SCREENSHOT, PLUNDER_START, PLUNDER_FIXTURES; see tools/ui/screenshots.sh).
+    void openStartScreen(const std::shared_ptr<CarouselMenuScreen>& home);
+    void openFixtureGames(bool openFirstGame);
+    void saveScreenshotIfDue();
+    bool fixtures_ = false;
+    std::string screenshotPath_;
+    int screenshotFrames_ = 90, frameCount_ = 0;
 };

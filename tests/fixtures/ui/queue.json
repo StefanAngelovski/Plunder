@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "nextId": 10,
+  "entries": [
+    {
+      "id": 1,
+      "title": "Pocket Quest",
+      "site": "Hexrom",
+      "gameUrl": "fixture://pocket-quest",
+      "coverUrl": "@DIR@/covers/cover1.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "downloading",
+      "status": "Downloading \u00b7 2.1 MB/s",
+      "currentPart": 0,
+      "bytesDone": 5242880,
+      "bytesTotal": 8388608,
+      "bytesPerSecond": 2200000,
+      "parts": [
+        {
+          "url": "https://example.invalid/a.zip",
+          "fileName": "Pocket Quest.zip"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Starlight Tactics",
+      "site": "Hexrom",
+      "gameUrl": "fixture://starlight-tactics",
+      "coverUrl": "@DIR@/covers/cover4.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "paused",
+      "status": "Paused",
+      "currentPart": 0,
+      "bytesDone": 3145728,
+      "bytesTotal": 16777216,
+      "parts": [
+        {
+          "url": "https://example.invalid/b.zip",
+          "fileName": "Starlight Tactics.zip"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Turbo Kart Advance",
+      "site": "Hexrom",
+      "gameUrl": "fixture://turbo-kart",
+      "coverUrl": "@DIR@/covers/cover2.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "done",
+      "status": "Saved to Roms/GBA",
+      "currentPart": 1,
+      "bytesDone": 12582912,
+      "bytesTotal": 12582912,
+      "parts": [
+        {
+          "url": "https://example.invalid/c.zip",
+          "fileName": "Turbo Kart Advance.zip"
+        }
+      ]
+    }
+  ],
+  "installed": [
+    {
+      "gameUrl": "fixture://turbo-kart",
+      "title": "Turbo Kart Advance",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover2.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/nonexistent/Turbo Kart Advance.gba"
+      ]
+    },
+    {
+      "gameUrl": "fixture://moonlit-manor",
+      "title": "Moonlit Manor",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover7.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/nonexistent/Moonlit Manor.gba"
+      ]
+    }
+  ]
+}

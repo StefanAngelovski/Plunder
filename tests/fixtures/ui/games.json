@@ -1,0 +1,88 @@
+{
+  "title": "Game Boy Advance",
+  "console": "Game Boy Advance",
+  "consoleId": "GBA",
+  "site": "Hexrom",
+  "games": [
+    {
+      "label": "Pocket Quest",
+      "cover": "covers/cover1.png",
+      "genre": "Adventure",
+      "rating": "4.6",
+      "size": "8 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2001",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Turbo Kart Advance",
+      "cover": "covers/cover2.png",
+      "genre": "Racing",
+      "rating": "4.3",
+      "size": "12 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2002",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Mecha Garden",
+      "cover": "covers/cover3.png",
+      "genre": "Platformer",
+      "rating": "4.1",
+      "size": "6 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2003",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Starlight Tactics",
+      "cover": "covers/cover4.png",
+      "genre": "Strategy",
+      "rating": "4.8",
+      "size": "16 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2004",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Coral Reef Rescue",
+      "cover": "covers/cover5.png",
+      "genre": "Puzzle",
+      "rating": "3.9",
+      "size": "4 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2005",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Neon Brawlers",
+      "cover": "covers/cover6.png",
+      "genre": "Fighting",
+      "rating": "4.2",
+      "size": "10 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2006",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Moonlit Manor",
+      "cover": "covers/cover7.png",
+      "genre": "Horror",
+      "rating": "4.0",
+      "size": "9 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2007",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    },
+    {
+      "label": "Sky Courier",
+      "cover": "covers/cover8.png",
+      "genre": "Action",
+      "rating": "4.4",
+      "size": "7 MB",
+      "publisher": "Plunder Fixtures",
+      "releaseDate": "2008",
+      "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
+    }
+  ]
+}

@@ -820,7 +820,25 @@ void Queue::saveLocked() {
 
 void Queue::load() {
     json_object* root = json_object_from_file(stateFile_.c_str());
-    if (!root) return;
+    if (root) loadFrom(root, false);
+}
+
+// Screenshot fixtures (PLUNDER_FIXTURES): `path` is a queue file whose states are kept as
+// written (downloading, done...) and whose installed games need no files. "@DIR@" in it
+// becomes `dir`, so covers can sit next to it. Nothing is saved or started.
+void Queue::loadFixture(const std::string& path, const std::string& dir) {
+    std::string text;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
+        std::fclose(f);
+    }
+    for (size_t at = 0; (at = text.find("@DIR@", at)) != std::string::npos; at += dir.size()) text.replace(at, 5, dir);
+    if (json_object* root = json_tokener_parse(text.c_str())) loadFrom(root, true);
+}
+
+void Queue::loadFrom(json_object* root, bool fixture) {
     json_object* list = nullptr;
     {
         std::lock_guard<std::mutex> l(m_);
@@ -840,7 +858,7 @@ void Queue::load() {
                         if (!f) continue;
                         g.files.push_back(f);
                         struct stat st{};
-                        anyLeft |= lstat(f, &st) == 0;
+                        anyLeft |= fixture || lstat(f, &st) == 0;
                     }
                 if (!g.gameUrl.empty() && anyLeft) installed_[g.gameUrl] = g;   // deleted elsewhere: forget it
             }
@@ -874,7 +892,14 @@ void Queue::load() {
                         e.parts.push_back({jsonString(po, "url"), jsonString(po, "fileName")});
                     }
                 if (e.parts.empty() || e.currentPart < 0 || e.currentPart > (int)e.parts.size()) continue;
-                if (jsonString(o, "state") == "failed") {
+                const std::string state = jsonString(o, "state");
+                if (fixture && (state == "downloading" || state == "done" || state == "paused" || state == "queued")) {
+                    e.state = state == "downloading" ? State::Downloading : state == "done" ? State::Done
+                            : state == "queued" ? State::Queued : State::Paused;
+                    e.status = jsonString(o, "status");
+                    e.bytesPerSecond = (double)jsonInt(o, "bytesPerSecond");
+                    if (e.state == State::Queued) e.state = State::Paused;   // a worker would start it
+                } else if (state == "failed") {
                     e.state = State::Failed;   // still failed; Retry continues from its partial files
                     e.status = jsonString(o, "status");
                 } else {

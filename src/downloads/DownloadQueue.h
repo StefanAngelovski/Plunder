@@ -15,6 +15,8 @@
 // The app-wide download queue: games download in the background while the user
 // browses, can be paused, resumed (also after Plunder restarts) and canceled,
 // and retry by themselves on network errors.
+struct json_object;
+
 namespace Downloads {
 
 enum class State { Queued, Downloading, Paused, Finishing, Done, Failed, Canceled, NeedsCheck };
@@ -108,6 +110,7 @@ public:
     Summary summary() const;
     std::vector<std::string> takeFinishedTitles();   // for toasts, each title once
 
+    void loadFixture(const std::string& path, const std::string& dir);   // screenshots only
     void load();                               // read stateFile; unfinished -> Paused, failed stay Failed
     bool waitIdle(int timeoutMs);              // true when nothing is queued/downloading/finishing
 
@@ -125,6 +128,7 @@ private:
     const Entry* find(int id) const;
     bool busy() const;
     void saveLocked();
+    void loadFrom(::json_object* root, bool fixture);   // takes root
     void wait(int ms, int id);
     std::string workDir(const Entry& e, const std::string& romDir) const;
     std::string workDirOf(const Entry& e) const;   // "" if the console has no ROM folder

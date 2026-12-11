@@ -72,6 +72,11 @@ public:
 
     void addItem(const std::string& label, const std::string& imagePath, std::function<void()> action);
     void clearItems();
+    // Runs the action of the item called `label` (the screenshot harness opens screens this way).
+    bool activate(const std::string& label) {
+        for (const auto& it : items) if (it.label == label && it.action) { it.action(); return true; }
+        return false;
+    }
     void setSelectedIndex(int index);
     int getSelectedIndex() const { return selectedIndex; }
 

@@ -20,6 +20,7 @@
 #include "../../ui/Layout.h"
 #include "../../ui/Prefs.h"
 #include <regex>
+#include <json-c/json.h>
 
 // ===================== Internal helper structs & constants ===================== //
 struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl, listCoverUrl, listTitle; };
@@ -53,6 +54,11 @@ bool MenuApplication::initialize() {
         int w = 0, h = 0;
         if (std::sscanf(env, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
     }
+    fixtures_ = SDL_getenv("PLUNDER_FIXTURES") != nullptr;
+    if (const char* shot = SDL_getenv("PLUNDER_SCREENSHOT")) {
+        screenshotPath_ = shot;
+        if (const char* n = SDL_getenv("PLUNDER_SCREENSHOT_FRAMES")) screenshotFrames_ = std::max(1, std::atoi(n));
+    }
     window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH, Platform::WindowFlags());
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
     updateLayoutSize();
@@ -67,21 +73,26 @@ bool MenuApplication::initialize() {
     }
     initController(); // Ensure controller is initialized
     menuSystem = new MenuSystem(renderer, font);
+    if (!screenshotPath_.empty()) menuSystem->setBeforePresent([this]() { saveScreenshotIfDue(); });
     // Downloads continue in the background on every screen; unfinished ones from
     // last time come back paused.
     mkdir(Platform::AppPath("downloads").c_str(), 0755);
-    downloads_ = std::make_unique<Downloads::Queue>(Downloads::RealHooks(), Platform::AppPath("downloads/queue.json"),
+    // Fixtures: the sample queue, never saved (an empty state file).
+    downloads_ = std::make_unique<Downloads::Queue>(Downloads::RealHooks(), fixtures_ ? "" : Platform::AppPath("downloads/queue.json"),
                                                    Downloads::DefaultSlots());
-    downloads_->load();
+    if (fixtures_) downloads_->loadFixture(Platform::AppPath("fixtures/ui/queue.json"), Platform::AppPath("fixtures/ui"));
+    else downloads_->load();
     Downloads::SetApp(downloads_.get());
     downloadsNotifier_ = std::thread(&MenuApplication::notifyDownloads, this);
     buildSiteRegistry();
     setupScreens();
     
-    // Start background update check
-    UpdateChecker::checkForUpdatesAsync();
-    // Load the saved game catalog and refresh it from GitHub in the background
-    Catalog::StartBackgroundRefresh();
+    if (!fixtures_) {   // fixtures run offline
+        // Start background update check
+        UpdateChecker::checkForUpdatesAsync();
+        // Load the saved game catalog and refresh it from GitHub in the background
+        Catalog::StartBackgroundRefresh();
+    }
     
     running = true;
     return true;
@@ -766,4 +777,91 @@ void MenuApplication::setupScreens() {
         if (std::dynamic_pointer_cast<DownloadsScreen>(menuSystem->getCurrentScreen())) return;
         menuSystem->pushScreen(std::make_shared<DownloadsScreen>());
     });
+    openStartScreen(carousel);
+}
+
+// ===================== Screenshot harness ===================== //
+// PLUNDER_START=<screen> opens a screen at start. The one place to add screens that come later.
+void MenuApplication::openStartScreen(const std::shared_ptr<CarouselMenuScreen>& home) {
+    const char* env = SDL_getenv("PLUNDER_START");
+    const std::string start = env ? env : "home";
+    if (start == "home") return;
+    if (start == "sites") { home->activate("Rom Sites"); return; }
+    if (start == "downloads") { home->activate("Downloads"); return; }
+    if (start == "settings") { home->activate("Settings"); return; }
+    if (start == "grid") { openFixtureGames(false); return; }
+    if (start == "game") { openFixtureGames(true); return; }
+    // "menu" and "library" come with their screens; until then the start screen shows.
+    std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
+}
+
+// The sample games of fixtures/ui/games.json as a game list; the first game's page on top if asked.
+void MenuApplication::openFixtureGames(bool openFirstGame) {
+    const std::string dir = Platform::AppPath("fixtures/ui");
+    json_object* root = json_object_from_file((dir + "/games.json").c_str());
+    if (!root) { std::cerr << "Fixtures not found in " << dir << std::endl; return; }
+    auto str = [](json_object* o, const char* k) {
+        json_object* v = nullptr;
+        return json_object_object_get_ex(o, k, &v) ? std::string(json_object_get_string(v)) : std::string();
+    };
+    std::vector<ListItem> items;
+    std::vector<GameDetails> details;
+    json_object* games = nullptr;
+    json_object_object_get_ex(root, "games", &games);
+    for (size_t i = 0; games && i < json_object_array_length(games); ++i) {
+        json_object* g = json_object_array_get_idx(games, i);
+        ListItem it;
+        it.label = str(g, "label");
+        it.imagePath = dir + "/" + str(g, "cover");
+        it.downloadUrl = "fixture://" + std::to_string(i);
+        it.genre = str(g, "genre");
+        it.rating = str(g, "rating");
+        it.size = str(g, "size");
+        it.site = str(root, "site");
+        it.console = it.consoleName = str(root, "console");
+        items.push_back(it);
+        GameDetails d;
+        d.title = it.label;
+        d.iconUrl = it.imagePath;
+        d.publisher = str(g, "publisher");
+        d.genre = it.genre;
+        d.releaseDate = str(g, "releaseDate");
+        d.fileSize = it.size;
+        d.about = str(g, "about");
+        d.consoleName = it.console;
+        d.mappedFolder = str(root, "consoleId");
+        d.downloadUrl = "https://example.invalid/" + std::to_string(i) + ".zip";
+        details.push_back(d);
+    }
+    const std::string title = str(root, "title");
+    json_object_put(root);
+    if (items.empty()) return;
+    currentSite = items[0].site;
+    currentConsoleName = items[0].console;
+    auto list = std::make_shared<ListScreen>(title, currentSite, items, renderer, [](const ListItem&) {}, nullptr, PaginationInfo());
+    list->setTallGridMode(true);
+    menuSystem->pushScreen(list);
+    if (!openFirstGame) return;
+    SDL_Texture* cover = IMG_LoadTexture(renderer, items[0].imagePath.c_str());
+    auto page = std::make_shared<GameDetailsScreen>(details[0], cover);
+    page->setPlaceholderLogo(Sites::LogoPath(currentSite));
+    page->setSource(currentSite, items[0].downloadUrl, items[0].imagePath);
+    page->setListTitle(title);
+    menuSystem->pushScreen(page);
+}
+
+// PLUNDER_SCREENSHOT=<file.png>: after PLUNDER_SCREENSHOT_FRAMES frames (default 90) save the
+// frame as it is on screen (full output resolution) and quit.
+void MenuApplication::saveScreenshotIfDue() {
+    if (screenshotPath_.empty() || ++frameCount_ < screenshotFrames_) return;
+    int w = 0, h = 0;
+    SDL_GetRendererOutputSize(renderer, &w, &h);
+    SDL_Surface* shot = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (shot && SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, shot->pixels, shot->pitch) == 0 &&
+        IMG_SavePNG(shot, screenshotPath_.c_str()) == 0)
+        std::cout << "Screenshot " << w << "x" << h << " -> " << screenshotPath_ << std::endl;
+    else
+        std::cerr << "Screenshot failed: " << SDL_GetError() << std::endl;
+    if (shot) SDL_FreeSurface(shot);
+    running = false;
 }
