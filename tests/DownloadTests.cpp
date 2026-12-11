@@ -660,6 +660,25 @@ void testQueue() {
         q.cancel(id);
         q.waitIdle(5000);
     }
+    {   // canceling shows at once, before the transfer has stopped
+        std::string rom = tempDir("q_canceling");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.hold = true;
+        net.holdStop = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int id = idOf(q, "A");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "canceling: halfway");
+        q.cancel(id);
+        auto e = entry(q, id);
+        check(e && e->state == State::Downloading && Downloads::ProgressLine(*e) == "Canceling\xE2\x80\xA6", "canceling: says so right away",
+              e ? Downloads::ProgressLine(*e) : "");
+        net.releaseStop();
+        check(waitFor([&] { return stateOf(q, id) == State::Canceled; }), "canceling: then canceled");
+        net.release();
+        q.waitIdle(5000);
+    }
     {   // cancel_removes_partial_files
         FakeNet net2;
         net2.files["u/d1.bin"] = big; net2.files["u/d2.bin"] = big; net2.files["u/d3.bin"] = big;

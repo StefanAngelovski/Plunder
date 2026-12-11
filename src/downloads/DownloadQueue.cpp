@@ -78,6 +78,7 @@ std::string HumanSize(long long bytes) {
 
 std::string ProgressLine(const Entry& e) {
     const std::string dot = " \xC2\xB7 ";
+    if (e.canceling) return "Canceling\xE2\x80\xA6";
     if (e.pausing) return "Pausing\xE2\x80\xA6";
     std::string prefix = discPrefix(e);
     if (e.status.rfind("Retrying", 0) == 0) return prefix + e.status;
@@ -222,6 +223,8 @@ void Queue::cancel(int id) {
         if (!e || isFinal(e->state)) return;
         if (e->state == State::Downloading || e->state == State::Finishing) {
             control_[id].cancel = true;   // the worker cleans up
+            e->canceling = true;
+            e->bytesPerSecond = 0;
         } else {
             std::string romDir = hooks_.romDir ? hooks_.romDir(e->consoleId) : "";
             if (!romDir.empty()) dir = workDir(*e, romDir);
@@ -384,7 +387,7 @@ void Queue::setFinal(Entry& e, State state, const std::string& status) {
     e.state = state;
     e.status = status;
     e.bytesPerSecond = 0;
-    e.pausing = false;
+    e.pausing = e.canceling = false;
     control_.erase(e.id);
     saveLocked();
     cv_.notify_all();

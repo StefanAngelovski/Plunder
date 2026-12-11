@@ -40,9 +40,9 @@ struct Entry {
     // The set's size as the site states it (FitGirl's repack size), 0 = unknown. When
     // set, it's the total and the space check's base: no size request per part.
     long long expectedBytes = 0;
-    // Pause pressed, the transfer still stopping (closing a big file on a slow card
-    // takes seconds). Not saved.
-    bool pausing = false;
+    // Pause / Cancel pressed, the transfer still stopping (closing a big file on a slow
+    // card takes seconds). Not saved.
+    bool pausing = false, canceling = false;
 };
 
 // Everything the queue does outside itself; RealHooks() wires the real ones,
