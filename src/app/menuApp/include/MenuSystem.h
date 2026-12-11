@@ -6,6 +6,7 @@
 #include <SDL2/SDL_ttf.h>
 #include "../../Screen.h"
 #include "../../../ui/Menu.h"
+#include "../../../ui/TabBar.h"
 #include "../../../ui/LayoutMath.h"
 
 class MenuSystem {
@@ -17,6 +18,7 @@ private:
     std::function<void()> beforePresent_;
     float drawMs_ = 0;
     ui::GuideMenu guide_;
+    ui::TabBar tabs_;
     ui::NavToken nav_;   // bumped whenever the stack is cleared: older loads are stale
     void openMenuItem(int index);
 public:
@@ -31,6 +33,8 @@ public:
     void toggleMenu() { if (guide_.isOpen()) guide_.close(); else guide_.open(); }
     bool menuOpen() const { return guide_.isOpen(); }
     void setMenuTargets(std::vector<ui::MenuItem> items) { guide_.setItems(std::move(items)); }
+    // The portrait tab bar's tabs, each naming one of the menu's items by index (same destinations).
+    void setTabTargets(std::vector<ui::TabSpec> tabs) { tabs_.setTabs(std::move(tabs)); }
     void setMenuStatus(std::function<std::string()> status) { guide_.setStatus(std::move(status)); }
     // A tap on something drawn last frame: the menu's items when it is open, else the screen's.
     void handleTap(int id);

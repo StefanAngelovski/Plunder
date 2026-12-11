@@ -33,4 +33,8 @@ private:
     Rotation rotation_ = Rotation::Auto;
 };
 
+// The orientation to ask the OS for: Auto on a device with its own gamepad (a handheld) means
+// Landscape; on a phone or tablet Auto stays Auto (follow the device); an explicit choice wins.
+Rotation RequestedRotation(Rotation pref, bool builtInGamepad);
+
 }  // namespace ui

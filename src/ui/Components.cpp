@@ -571,7 +571,9 @@ void HintBar(SDL_Renderer* r, const std::vector<Hint>& hints) {
     if (TouchMode() && L.cls != SizeClass::Portrait) return;
     TTF_Font* f = Font(Style::Label);
     const int d = Kit().glyph, glyphGap = d / 3, between = d * 22 / 24;
-    const int cy = SCREEN_H - L.footerH / 2;
+    const int hintH = L.footerH - L.tabBarH;                 // the tab bar, when shown, sits below the hints
+    const int hintBottom = SCREEN_H - L.tabBarH;
+    const int cy = hintBottom - hintH / 2;
     int total = 0;
     for (size_t i = 0; i < hints.size(); ++i)
         total += HintGlyphWidth(hints[i].button, d) + glyphGap + TextWidth(f, hints[i].label) + (i + 1 < hints.size() ? between : 0);
@@ -590,7 +592,7 @@ void HintBar(SDL_Renderer* r, const std::vector<Hint>& hints) {
         if (labels) { x += glyphGap; x += DrawText(r, f, h.label, x, cy - textH / 2, soft()); }
         const int button = h.button == "A" ? BUTTON_A : h.button == "B" ? BUTTON_B : h.button == "X" ? BUTTON_X
                          : h.button == "Y" ? BUTTON_Y : -1;
-        if (button >= 0) Touch::AddButton(SDL_Rect{start - 10, SCREEN_H - L.footerH, x - start + 20, L.footerH}, button);
+        if (button >= 0) Touch::AddButton(SDL_Rect{start - 10, hintBottom - hintH, x - start + 20, hintH}, button);
         x += labels ? between : d * 2 / 3;
     }
 }

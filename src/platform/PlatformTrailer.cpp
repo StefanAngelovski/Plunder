@@ -82,6 +82,21 @@ bool HasBuiltInGamepad() {
     });
 }
 
+void SetRotation(ui::Rotation rotation) {
+    const jint mode = rotation == ui::Rotation::Landscape ? 1 : rotation == ui::Rotation::Portrait ? 2 : 0;
+    callStatic("setOrientation", "(I)V", [&](JNIEnv* env, jclass cls, jmethodID id) {
+        env->CallStaticVoidMethod(cls, id, mode);
+        return true;
+    });
+}
+
+void SetEdgeGestureExclusion(float pxPerUnit) {
+    callStatic("setEdgeExclusion", "(F)V", [&](JNIEnv* env, jclass cls, jmethodID id) {
+        env->CallStaticVoidMethod(cls, id, (jfloat)pxPerUnit);
+        return true;
+    });
+}
+
 }  // namespace Platform
 
 #else
@@ -96,6 +111,8 @@ bool IsTv() { return false; }
 // Every non-Android build is a handheld: Trimui (the default build, no macro in Platform.cpp's
 // #else branch) or Knulli. There is no desktop build to tell apart.
 bool HasBuiltInGamepad() { return true; }
+void SetRotation(ui::Rotation) {}
+void SetEdgeGestureExclusion(float) {}
 }  // namespace Platform
 
 #endif

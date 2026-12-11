@@ -67,4 +67,8 @@ bool Prefs::Save(const std::string& path) const {
     return ok;
 }
 
+Rotation RequestedRotation(Rotation pref, bool builtInGamepad) {
+    return pref == Rotation::Auto && builtInGamepad ? Rotation::Landscape : pref;
+}
+
 }  // namespace ui

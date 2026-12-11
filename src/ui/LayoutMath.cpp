@@ -33,14 +33,19 @@ Canvas CanvasFor(SizeClass cls, int pxW, int pxH) {
     return {std::max(unitsH, std::min(w, 2400)), unitsH, ppu};
 }
 
-LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH) {
-    LayoutInfo l{cls, CanvasFor(cls, pxW, pxH), 48, 104, 60, 16};
+bool TabBarVisible(SizeClass cls, bool controllerConnected) {
+    return cls == SizeClass::Portrait && !controllerConnected;
+}
+
+LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar) {
+    LayoutInfo l{cls, CanvasFor(cls, pxW, pxH), 48, 104, 60, 16, 0};
     switch (cls) {
         case SizeClass::Compact: l.marginX = 24; l.headerH = 80; l.footerH = 48; l.gap = 12; break;
         case SizeClass::Handheld: break;
         case SizeClass::TV: l.marginX = 72; l.headerH = 120; l.footerH = 72; l.gap = 20; break;
         case SizeClass::Portrait: l.marginX = 24; l.headerH = 112; l.footerH = 60; l.gap = 16; break;
     }
+    if (tabBar && cls == SizeClass::Portrait) { l.tabBarH = kTabBarHeight; l.footerH += kTabBarHeight; }
     return l;
 }
 

@@ -32,10 +32,17 @@ struct LayoutInfo {
     SizeClass cls;
     Canvas canvas;
     int marginX, headerH, footerH, gap;
+    int tabBarH;   // the portrait tab bar's height, 0 when hidden; already part of footerH
 };
 
-// The LayoutInfo for a class on a screen of pxW x pxH real pixels.
-LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH);
+// Height of the portrait tab bar in units (HomePhone mockup: 82).
+constexpr int kTabBarHeight = 82;
+// The tab bar shows in Portrait only, and not while a game controller is connected.
+bool TabBarVisible(SizeClass cls, bool controllerConnected);
+
+// The LayoutInfo for a class on a screen of pxW x pxH real pixels. With tabBar (and only
+// in Portrait) footerH grows by the tab bar's height, so screens lay out above it.
+LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar = false);
 
 // --- Card grids and focus ----------------------------------------------------------------
 

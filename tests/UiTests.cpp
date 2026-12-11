@@ -327,6 +327,23 @@ int main() {
         CHECK(MenuStep(9, 7, 1) == 0);             // stale index is clamped first
     }
 
+    // --- Rotation and the portrait tab bar ---
+    {
+        CHECK(RequestedRotation(Rotation::Auto, true) == Rotation::Landscape);    // a handheld stays landscape
+        CHECK(RequestedRotation(Rotation::Auto, false) == Rotation::Auto);        // a phone follows the device
+        CHECK(RequestedRotation(Rotation::Portrait, true) == Rotation::Portrait); // an explicit choice wins
+        CHECK(RequestedRotation(Rotation::Landscape, false) == Rotation::Landscape);
+        CHECK(TabBarVisible(SizeClass::Portrait, false));
+        CHECK(!TabBarVisible(SizeClass::Portrait, true));                         // hidden with a controller
+        CHECK(!TabBarVisible(SizeClass::Handheld, false) && !TabBarVisible(SizeClass::Compact, false) && !TabBarVisible(SizeClass::TV, false));
+        const LayoutInfo plain = MakeLayout(SizeClass::Portrait, 1080, 2400);
+        const LayoutInfo tabs = MakeLayout(SizeClass::Portrait, 1080, 2400, true);
+        CHECK(plain.tabBarH == 0 && tabs.tabBarH == kTabBarHeight);
+        CHECK(tabs.footerH == plain.footerH + kTabBarHeight);                     // screens lay out above the bar
+        CHECK(MakeLayout(SizeClass::Handheld, 1280, 720, true).tabBarH == 0);     // only portrait has one
+        CHECK(MakeLayout(SizeClass::Handheld, 1280, 720, true).footerH == MakeLayout(SizeClass::Handheld, 1280, 720).footerH);
+    }
+
     if (failures == 0) std::printf("ui tests passed\n");
     return failures ? 1 : 0;
 }

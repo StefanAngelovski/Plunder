@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include "../ui/Prefs.h"
 
 // Everything that differs between the operating systems Plunder ships for.
 // The build picks one with `make PLATFORM=...` (see Makefile):
@@ -80,6 +81,14 @@ bool IsTv();
 // The device has its own gamepad (Trimui, Knulli handhelds; Android: a non-external
 // SOURCE_GAMEPAD input device, API 29+). Desktop builds: false.
 bool HasBuiltInGamepad();
+
+// // Asks the OS for an orientation (Android: setRequestedOrientation; Auto = follow the device).
+// Elsewhere nothing happens.
+void SetRotation(ui::Rotation rotation);
+
+// Android: keeps the system's back gesture off a strip along the left edge, where the Guide
+// menu's swipe starts (pxPerUnit = real pixels per layout unit). Elsewhere nothing happens.
+void SetEdgeGestureExclusion(float pxPerUnit);
 
 // "Trimui", "Knulli" or "Android".
 const char* Name();

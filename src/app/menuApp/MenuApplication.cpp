@@ -51,8 +51,9 @@ bool MenuApplication::initialize() {
     } 
     // Smooth (linear) scaling for cover art and icons.
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-    // Landscape only (Android; ignored elsewhere).
-    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    // Rotation: no SDL_HINT_ORIENTATIONS (that pinned landscape). The manifest allows every
+    // orientation (fullUser); the Rotation preference narrows it (Platform::SetRotation, applied
+    // in updateLayoutSize once the preferences are loaded).
     // Window size: the device's screen (fullscreen) or 1280x720. PLUNDER_WINDOW=WxH
     // tries other screen shapes on a desktop.
     int winW = 1280, winH = 720;
@@ -78,6 +79,7 @@ bool MenuApplication::initialize() {
         std::cerr << "Font not found, continuing without text rendering" << std::endl;
     }
     initController(); // Ensure controller is initialized
+    updateLayoutSize();   // the tab bar hides while a controller is connected
     menuSystem = new MenuSystem(renderer, font);
     if (!screenshotPath_.empty()) menuSystem->setBeforePresent([this]() { saveScreenshotIfDue(); });
     // Downloads continue in the background on every screen; unfinished ones from
@@ -197,7 +199,7 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         updateLayoutSize();
         return;
     }
-    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) { handleControllerHotplug(e); return; }
+    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) { handleControllerHotplug(e); updateLayoutSize(); return; }
     // Touch mode (no selection highlight) while a finger / mouse is used.
     switch (e.type) {
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_FINGERDOWN:
@@ -280,12 +282,13 @@ void MenuApplication::updateLayoutSize() {
     if (SDL_GetRendererOutputSize(renderer, &w, &h) != 0 || w <= 0 || h <= 0) return;
     static bool prefsLoaded = false;
     if (!prefsLoaded) { ui::Prefs::Instance().Load(Platform::AppPath("config.json")); prefsLoaded = true;
+        Platform::SetRotation(ui::RequestedRotation(ui::Prefs::Instance().rotation(), Platform::HasBuiltInGamepad()));
         // Test hook for the screenshot harness: PLUNDER_REDUCE_EFFECTS=1 forces Reduce effects on.
         if (const char* e = std::getenv("PLUNDER_REDUCE_EFFECTS")) if (*e == '1') ui::Prefs::Instance().setReduceEffects(ui::Tristate::On);
     }
     static const bool isTv = Platform::IsTv();
     const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride());
-    const ui::LayoutInfo info = ui::MakeLayout(cls, w, h);
+    const ui::LayoutInfo info = ui::MakeLayout(cls, w, h, ui::TabBarVisible(cls, controller != nullptr));
     const ui::LayoutInfo& old = ui::Layout();
     const bool rescaled = old.cls != info.cls || old.canvas.pxPerUnit != info.canvas.pxPerUnit;
     ui::SetLayout(info);
@@ -302,6 +305,7 @@ void MenuApplication::updateLayoutSize() {
         }
     }
     SDL_RenderSetLogicalSize(renderer, info.canvas.unitsW, info.canvas.unitsH);
+    Platform::SetEdgeGestureExclusion(info.canvas.pxPerUnit);
 }
 
 void MenuApplication::pressButton(int button) {
@@ -860,6 +864,7 @@ void MenuApplication::setupScreens() {
     carousel->addItem("Exit", "", [this]() { running = false; });
     // The Guide menu (Guide button, Esc on Home, left-edge swipe): the same destinations.
     using namespace UiUtils;
+    // Indices into the list below, which the portrait tab bar also uses (Sites, Search, Downloads, Settings).
     menuSystem->setMenuTargets({
         {"Home", Icon::Home, nullptr, nullptr},
         {"Rom Sites", Icon::Public, nullptr, openSites},
@@ -870,6 +875,7 @@ void MenuApplication::setupScreens() {
         {"Settings", Icon::Settings, nullptr, openSettings},
         {"Exit", Icon::ExitToApp, nullptr, [this]() { running = false; }},
     });
+    menuSystem->setTabTargets({{"Home", 0}, {"Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Settings", 5}});
     menuSystem->setMenuStatus([this]() {
         const Downloads::Summary sm = downloads_->summary();
         if (sm.active <= 0) return std::string();

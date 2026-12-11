@@ -362,6 +362,49 @@ public class PlunderActivity extends SDLActivity {
         return ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
+    /**
+     * The orientation to allow, from native code (Platform::SetRotation): 0 = follow the device
+     * (any, as the user's rotation lock allows), 1 = landscape, 2 = portrait.
+     */
+    public static void setOrientation(final int mode) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        final int requested = mode == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : mode == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
+        activity.runOnUiThread(() -> activity.setRequestedOrientation(requested));
+    }
+
+    /**
+     * The Guide menu opens with a swipe from the left edge; gesture navigation would swallow it
+     * (back gesture). Exclude a strip along the left edge: 16 layout units wide (the menu's edge
+     * zone, ui::InEdgeZone), centred vertically and at most 200 dp tall (the system's limit).
+     * Called from native code whenever the layout's scale changes.
+     */
+    public static void setEdgeExclusion(final float pxPerUnit) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null || Build.VERSION.SDK_INT < 29) return;
+        activity.runOnUiThread(() -> activity.applyEdgeExclusion(pxPerUnit));
+    }
+
+    private float edgeUnitPx = 0;
+
+    private void applyEdgeExclusion(float pxPerUnit) {
+        if (pxPerUnit > 0) edgeUnitPx = pxPerUnit;
+        final android.view.View root = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT < 29 || edgeUnitPx <= 0) return;
+        if (!edgeLayoutHooked) {   // keep the strip right when the window changes size (rotation)
+            edgeLayoutHooked = true;
+            root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyEdgeExclusion(0));
+        }
+        final int width = Math.round(16 * edgeUnitPx);
+        final int height = Math.min(root.getHeight(), Math.round(200 * getResources().getDisplayMetrics().density));
+        final int top = Math.max(0, (root.getHeight() - height) / 2);
+        root.setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0, top, width, top + height)));
+    }
+
+    private boolean edgeLayoutHooked;
+
     /** The device has its own gamepad: a gamepad input device that isn't external (API 29+; else false). */
     public static boolean hasBuiltInGamepad() {
         if (Build.VERSION.SDK_INT < 29) return false;

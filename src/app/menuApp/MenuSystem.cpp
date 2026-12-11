@@ -13,6 +13,7 @@ void MenuSystem::render() {
     Touch::BeginFrame();
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
     DownloadsOverlay::Draw(renderer);
+    tabs_.draw(renderer, guide_.items(), atHome() ? 0 : -1);   // draws nothing unless portrait without a controller
     if (guide_.isOpen()) guide_.draw(renderer);
     OnscreenKeyboard::EndFrame();
     drawMs_ = (float)(SDL_GetTicks() - t0);   // drawing only: no vsync wait, no screenshot save
@@ -29,6 +30,8 @@ void MenuSystem::openMenuItem(int index) {
 }
 void MenuSystem::handleTap(int id) {
     if (guide_.isOpen()) { openMenuItem(guide_.handleTap(id)); return; }
+    const int tab = tabs_.handleTap(id);
+    if (tab >= 0) { openMenuItem(tab); return; }
     if (!screenStack.empty()) screenStack.back()->handleTap(id, *this);
 }
 void MenuSystem::handleInput(const SDL_Event& e) {
