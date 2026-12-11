@@ -74,6 +74,34 @@ int MoveFocus(int index, int count, int columns, Dir dir) {
     return index;
 }
 
+int ClampFocus(int index, int count) { return count > 0 ? std::max(0, std::min(index, count - 1)) : 0; }
+
+float CenterScroll(float itemStart, float itemSize, float viewSize, float maxScroll) {
+    return std::max(0.0f, std::min(itemStart - (viewSize - itemSize) / 2.0f, maxScroll));
+}
+
+float RevealScroll(float itemStart, float itemSize, float viewSize, float peek, float current, float maxScroll) {
+    float s = current;
+    if (itemStart - peek < s) s = itemStart - peek;
+    else if (itemStart + itemSize + peek > s + viewSize) s = itemStart + itemSize + peek - viewSize;
+    return std::max(0.0f, std::min(s, maxScroll));
+}
+
+namespace {
+// A row counts as in view when at least this much is in view at the top / bottom edge.
+constexpr float kVisibleAtTop = 0.2f, kVisibleAtBottom = 0.8f;   // as a fraction of a step
+}  // namespace
+
+int FollowFocus(int focused, int count, int columns, float scroll, int step, int viewSize, int gap, int lift) {
+    if (count <= 0 || columns < 1 || step < 1) return 0;
+    focused = ClampFocus(focused, count);
+    const float s = scroll - lift;
+    const int firstRow = std::max(0, (int)std::ceil((s - kVisibleAtTop * step) / step));
+    const int lastRow = std::max(firstRow, (int)std::floor((s + viewSize + gap - kVisibleAtBottom * step) / step));
+    const int row = std::min(std::max(focused / columns, firstRow), lastRow);
+    return row == focused / columns ? focused : std::min(count - 1, row * columns + focused % columns);
+}
+
 int PageOf(int index, int itemsPerPage, int firstPage) {
     return firstPage + (itemsPerPage > 0 ? std::max(0, index) / itemsPerPage : 0);
 }

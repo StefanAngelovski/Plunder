@@ -261,6 +261,50 @@ int main() {
         CHECK(PageOf(5, 0, 1) == 1);
     }
 
+    {   // Art::LayoutFor is unchanged by the LayoutForColumns refactor (values from d6aa699)
+        using Art::CoverShape; using Art::CardSize; using Art::LayoutFor;
+        auto same = [](Art::GridLayout g, int c, int w, int h, int a) { return g.columns == c && g.cardW == w && g.cardH == h && g.artH == a; };
+        CHECK(same(LayoutFor(CoverShape::Wide, CardSize::Big, 1184, 24), 4, 278, 254, 180));
+        CHECK(same(LayoutFor(CoverShape::Square, CardSize::Medium, 1184, 24), 5, 217, 275, 201));
+        CHECK(same(LayoutFor(CoverShape::Portrait, CardSize::Small, 1184, 24), 6, 177, 316, 242));
+        CHECK(same(LayoutFor(CoverShape::Portrait, CardSize::Big, 1184, 24), 4, 278, 467, 393));
+        CHECK(same(LayoutFor(CoverShape::Wide, CardSize::Small, 672, 24), 3, 208, 206, 132));
+        CHECK(same(LayoutFor(CoverShape::Square, CardSize::Big, 672, 24), 2, 324, 382, 308));
+    }
+    {   // Focus clamping
+        CHECK(ClampFocus(5, 0) == 0);
+        CHECK(ClampFocus(-3, 10) == 0);
+        CHECK(ClampFocus(25, 10) == 9);       // a shrinking count
+        CHECK(ClampFocus(3, 10) == 3);
+        CHECK(MoveFocus(7, 2, 4, Dir::Down) == 2);    // count < columns: one short row
+        CHECK(MoveFocus(1, 2, 4, Dir::Right) == 1);
+        CHECK(MoveFocus(1, 2, 4, Dir::Left) == 0);
+        CHECK(MoveFocus(5, 3, 4, Dir::Up) == -1);     // stale index past the end is clamped first
+    }
+    {   // Scroll that keeps an item in view
+        // 3 columns, 400-high cards + 16 gap, 5 rows, view 700: focused 25 of 30 is in row 8 of 10
+        const int step = 416, view = 700, lift = 8;
+        const float maxS = 10 * step - 16 + 2 * lift - view;
+        float s = CenterScroll(lift + 8 * step, 400, view, maxS);
+        CHECK(s >= 0 && s <= maxS);
+        CHECK(lift + 8 * step >= s && lift + 8 * step + 400 <= s + view);   // row 8 is fully in view
+        CHECK(CenterScroll(lift, 400, view, maxS) == 0);                    // near the top: clamped
+        CHECK(CenterScroll(1e6f, 400, view, maxS) == maxS);
+        CHECK(CenterScroll(100, 400, 700, 0) == 0);                         // fits: no scroll
+        CHECK(RevealScroll(100, 50, 300, 10, 0, 1000) == 0);                // already visible
+        CHECK(RevealScroll(500, 50, 300, 10, 0, 1000) == 260);              // reveal to the right with a peek
+        CHECK(RevealScroll(100, 50, 300, 10, 400, 1000) == 90);             // reveal to the left
+        CHECK(RevealScroll(900, 50, 300, 10, 0, 600) == 600);               // clamped
+        // Drag focus-follow: 4 columns, 10 rows, step 200 (cards 184 + gap 16), view 500
+        CHECK(FollowFocus(5, 40, 4, 0, 200, 500, 16, 0) == 5);              // row 1 visible at the top
+        CHECK(FollowFocus(0, 40, 4, 600, 200, 500, 16, 0) == 12);           // scrolled to row 3: row 0 -> first fully seen row
+        CHECK(FollowFocus(39, 40, 4, 0, 200, 500, 16, 0) == 7);             // last row off the bottom -> last visible row (1), same column
+        CHECK(FollowFocus(2, 0, 4, 0, 200, 500, 16, 0) == 0);               // empty
+        CHECK(FollowFocus(9, 10, 4, 400, 200, 500, 16, 0) == 9);            // last (short) row stays put
+        CHECK(FollowFocus(0, 10, 4, 400, 200, 500, 16, 0) == 8);            // short-row clamp: lands on the existing item
+        CHECK(FollowFocus(19, 20, 1, 0, 150, 400, 10, 0) <= 2);             // a row view: moved to the last visible item
+    }
+
     if (failures == 0) std::printf("ui tests passed\n");
     return failures ? 1 : 0;
 }

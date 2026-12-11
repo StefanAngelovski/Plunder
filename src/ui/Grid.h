@@ -3,13 +3,17 @@
 // shelf (Home rows). They own no drawing: render() hands each visible item's rect to a
 // callback, so a screen draws ui::Card (or anything else) and registers touch itself.
 // The view eases toward the focused item; drags (scrollBy) move it directly.
-// Content is clipped to the area given to layout(); the cards sit 8 units inside it so a
+// Content is clipped to the area given to layout(); the cards sit kGridLift units inside it so a
 // focused card's lift and glow show. A Row centers its items vertically in its area.
 #include <functional>
 #include <SDL2/SDL.h>
 #include "LayoutMath.h"
 
 namespace ui {
+
+// Units a Grid or Row keeps inside its area around the first and last cards, so a focused
+// card's lift and glow are not clipped. Callers' areas are the visible area.
+constexpr int kGridLift = 8;
 
 class Grid {
 public:

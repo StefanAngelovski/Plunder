@@ -6,9 +6,6 @@
 namespace ui {
 
 namespace {
-// Room inside the area around the first and last cards for a focused card's lift and ring.
-constexpr int kLift = 8;
-
 // Eases `scroll` toward `target` (frame-rate independent, like ListScreen) and clamps both.
 void Ease(float& scroll, float& target, float maxScroll, Uint32& tick) {
     const Uint32 now = SDL_GetTicks();
@@ -36,15 +33,22 @@ bool IsActivate(const SDL_Event& e) { return e.type == SDL_CONTROLLERBUTTONDOWN 
 // ---- Grid ---------------------------------------------------------------------------------
 
 int Grid::rows() const { return (count_ + m_.columns - 1) / std::max(1, m_.columns); }
-int Grid::contentHeight() const { return rows() > 0 ? rows() * (m_.cardH + m_.gap) - m_.gap + 2 * kLift : 0; }
+int Grid::contentHeight() const { return rows() > 0 ? rows() * (m_.cardH + m_.gap) - m_.gap + 2 * kGridLift : 0; }
 float Grid::maxScroll() const { return (float)std::max(0, contentHeight() - area_.h); }
 
 void Grid::layout(SDL_Rect area, const GridMetrics& metrics, int count) {
+    GridMetrics m = metrics;
+    m.columns = std::max(1, m.columns);
+    const bool changed = area.w != area_.w || area.h != area_.h || m.columns != m_.columns || m.cardW != m_.cardW ||
+                         m.cardH != m_.cardH || m.gap != m_.gap;
     area_ = area;
-    m_ = metrics;
-    m_.columns = std::max(1, m_.columns);
+    m_ = m;
     count_ = std::max(0, count);
-    focused_ = count_ ? std::max(0, std::min(focused_, count_ - 1)) : 0;
+    focused_ = ClampFocus(focused_, count_);
+    if (changed && count_ > 0) {   // other columns or size (rotation): keep the focused card in view
+        centerOn(focused_);
+        scroll_ = target_;
+    }
     target_ = std::max(0.0f, std::min(target_, maxScroll()));
     scroll_ = std::max(0.0f, std::min(scroll_, maxScroll()));
 }
@@ -53,7 +57,7 @@ SDL_Rect Grid::itemRect(int index) const {
     const int gridW = m_.columns * m_.cardW + (m_.columns - 1) * m_.gap;
     const int x0 = area_.x + (area_.w - gridW) / 2;
     const int row = index / m_.columns, col = index % m_.columns;
-    return SDL_Rect{x0 + col * (m_.cardW + m_.gap), area_.y + kLift + row * (m_.cardH + m_.gap) - (int)std::lround(scroll_), m_.cardW, m_.cardH};
+    return SDL_Rect{x0 + col * (m_.cardW + m_.gap), area_.y + kGridLift + row * (m_.cardH + m_.gap) - (int)std::lround(scroll_), m_.cardW, m_.cardH};
 }
 
 int Grid::firstVisible() const {
@@ -63,14 +67,13 @@ int Grid::firstVisible() const {
 int Grid::itemsPerScreen() const { return std::max(1, (area_.h + m_.gap) / (m_.cardH + m_.gap)) * m_.columns; }
 
 void Grid::centerOn(int index) {
-    const float rowTop = kLift + (float)(index / m_.columns) * (m_.cardH + m_.gap);
-    target_ = std::max(0.0f, std::min(rowTop - (area_.h - m_.cardH) / 2.0f, maxScroll()));
+    const float rowTop = kGridLift + (float)(index / m_.columns) * (m_.cardH + m_.gap);
+    target_ = CenterScroll(rowTop, (float)m_.cardH, (float)area_.h, maxScroll());
 }
 
 void Grid::setFocused(int index) {
-    if (count_ <= 0) { focused_ = 0; return; }
-    focused_ = std::max(0, std::min(index, count_ - 1));
-    centerOn(focused_);
+    focused_ = ClampFocus(index, count_);
+    if (count_ > 0) centerOn(focused_);
 }
 
 void Grid::render(SDL_Renderer* r, const std::function<void(int, SDL_Rect, bool)>& drawItem) {
@@ -79,8 +82,8 @@ void Grid::render(SDL_Renderer* r, const std::function<void(int, SDL_Rect, bool)
     SDL_Rect clip = area_;
     SDL_RenderSetClipRect(r, &clip);
     const int step = m_.cardH + m_.gap;
-    const int first = std::max(0, (int)std::floor((scroll_ - kLift) / step));
-    const int last = std::min(rows() - 1, (int)std::floor((scroll_ + area_.h - kLift) / step));
+    const int first = std::max(0, (int)std::floor((scroll_ - kGridLift) / step));
+    const int last = std::min(rows() - 1, (int)std::floor((scroll_ + area_.h - kGridLift) / step));
     for (int row = first; row <= last; ++row)
         for (int col = 0; col < m_.columns; ++col) {
             const int i = row * m_.columns + col;
@@ -99,7 +102,7 @@ bool Grid::handle(const SDL_Event& e) {
     if (!DirOf(e, d)) return false;
     const int next = MoveFocus(focused_, count_, m_.columns, d);
     if (next < 0) { if (onLeaveUp) { onLeaveUp(); return true; } return false; }
-    if (next >= count_) { if (onNeedMore) onNeedMore(); return true; }
+    if (next >= count_) { if (count_ > 0 && onNeedMore) onNeedMore(); return true; }
     if (next != focused_) setFocused(next);
     return true;
 }
@@ -110,11 +113,7 @@ bool Grid::scrollBy(int dy) {
     scroll_ = std::max(0.0f, std::min(scroll_ - dy, maxScroll()));
     target_ = scroll_;
     // The focus follows into the visible rows, in its column.
-    const int step = m_.cardH + m_.gap;
-    const int firstRow = (int)std::ceil((scroll_ - 0.2f * step) / step);
-    const int lastRow = std::max(firstRow, (int)std::floor((scroll_ + area_.h + m_.gap - 0.8f * step) / step) - 1);
-    const int row = std::min(std::max(focused_ / m_.columns, firstRow), lastRow);
-    if (row != focused_ / m_.columns) focused_ = std::min(count_ - 1, row * m_.columns + focused_ % m_.columns);
+    focused_ = FollowFocus(focused_, count_, m_.columns, scroll_, m_.cardH + m_.gap, area_.h, m_.gap, kGridLift);
     if (dy < 0 && before < maxScroll() && scroll_ >= maxScroll() - 0.5f && onNeedMore) onNeedMore();   // reached the bottom
     return true;
 }
@@ -122,37 +121,40 @@ bool Grid::scrollBy(int dy) {
 // ---- Row ----------------------------------------------------------------------------------
 
 float Row::maxScroll() const {
-    return (float)std::max(0, count_ * (itemW_ + gap_) - gap_ + 2 * kLift - area_.w);
+    return (float)std::max(0, count_ * (itemW_ + gap_) - gap_ + 2 * kGridLift - area_.w);
 }
 
 void Row::layout(SDL_Rect area, int itemW, int itemH, int gap, int count) {
+    itemW = std::max(1, itemW);
+    const bool changed = area.w != area_.w || area.h != area_.h || itemW != itemW_ || itemH != itemH_ || gap != gap_;
     area_ = area;
-    itemW_ = std::max(1, itemW);
+    itemW_ = itemW;
     itemH_ = itemH;
     gap_ = gap;
     count_ = std::max(0, count);
-    focused_ = count_ ? std::max(0, std::min(focused_, count_ - 1)) : 0;
+    focused_ = ClampFocus(focused_, count_);
+    if (changed && count_ > 0) {   // a different size: keep the focused item in view
+        reveal(focused_);
+        scroll_ = target_;
+    }
     target_ = std::max(0.0f, std::min(target_, maxScroll()));
     scroll_ = std::max(0.0f, std::min(scroll_, maxScroll()));
 }
 
 SDL_Rect Row::itemRect(int index) const {
-    return SDL_Rect{area_.x + kLift + index * (itemW_ + gap_) - (int)std::lround(scroll_), area_.y + (area_.h - itemH_) / 2, itemW_, itemH_};
+    return SDL_Rect{area_.x + kGridLift + index * (itemW_ + gap_) - (int)std::lround(scroll_), area_.y + (area_.h - itemH_) / 2, itemW_, itemH_};
 }
 
 // Scrolls just enough to bring the item fully into view, with a peek of the next one.
 void Row::reveal(int index) {
-    const float left = kLift + (float)index * (itemW_ + gap_), right = left + itemW_;
+    const float left = kGridLift + (float)index * (itemW_ + gap_);
     const float peek = std::min((float)gap_ + itemW_ * 0.25f, area_.w * 0.15f);
-    if (left - peek < target_) target_ = left - peek;
-    else if (right + peek > target_ + area_.w) target_ = right + peek - area_.w;
-    target_ = std::max(0.0f, std::min(target_, maxScroll()));
+    target_ = RevealScroll(left, (float)itemW_, (float)area_.w, peek, target_, maxScroll());
 }
 
 void Row::setFocused(int index) {
-    if (count_ <= 0) { focused_ = 0; return; }
-    focused_ = std::max(0, std::min(index, count_ - 1));
-    reveal(focused_);
+    focused_ = ClampFocus(index, count_);
+    if (count_ > 0) reveal(focused_);
 }
 
 void Row::render(SDL_Renderer* r, const std::function<void(int, SDL_Rect, bool)>& drawItem) {
@@ -161,8 +163,8 @@ void Row::render(SDL_Renderer* r, const std::function<void(int, SDL_Rect, bool)>
     SDL_Rect clip = area_;
     SDL_RenderSetClipRect(r, &clip);
     const int step = itemW_ + gap_;
-    const int first = std::max(0, (int)std::floor((scroll_ - kLift) / step));
-    const int last = std::min(count_ - 1, (int)std::floor((scroll_ + area_.w - kLift) / step));
+    const int first = std::max(0, (int)std::floor((scroll_ - kGridLift) / step));
+    const int last = std::min(count_ - 1, (int)std::floor((scroll_ + area_.w - kGridLift) / step));
     for (int i = first; i <= last; ++i) drawItem(i, itemRect(i), i == focused_);
     SDL_RenderSetClipRect(r, nullptr);
 }
@@ -187,10 +189,7 @@ bool Row::scrollBy(int dx) {
     scroll_ = std::max(0.0f, std::min(scroll_ - dx, maxScroll()));
     target_ = scroll_;
     // The focus follows into view.
-    const int step = itemW_ + gap_;
-    const int firstVis = (int)std::ceil((scroll_ - 0.2f * step) / step);
-    const int lastVis = std::max(firstVis, (int)std::floor((scroll_ + area_.w + gap_ - 0.8f * step) / step) - 1);
-    focused_ = std::max(0, std::min(std::min(std::max(focused_, firstVis), lastVis), count_ - 1));
+    focused_ = FollowFocus(focused_, count_, 1, scroll_, itemW_ + gap_, area_.w, gap_, kGridLift);
     return true;
 }
 

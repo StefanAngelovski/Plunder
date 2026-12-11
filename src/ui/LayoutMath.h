@@ -59,4 +59,22 @@ int MoveFocus(int index, int count, int columns, Dir dir);
 // The page number of item `index` when pages hold itemsPerPage items, the first being firstPage.
 int PageOf(int index, int itemsPerPage, int firstPage);
 
+// Index and scroll maths shared by Grid and Row (a Row is a one-column list of items).
+
+// The focus index kept inside [0, count - 1]; 0 when there are no items.
+int ClampFocus(int index, int count);
+
+// The scroll offset that centres an item (itemStart..itemStart+itemSize, in content
+// coordinates) in a view viewSize long, kept within [0, maxScroll].
+float CenterScroll(float itemStart, float itemSize, float viewSize, float maxScroll);
+
+// The least scroll change from `current` that shows the whole item plus `peek` beyond it
+// on each side, within [0, maxScroll].
+float RevealScroll(float itemStart, float itemSize, float viewSize, float peek, float current, float maxScroll);
+
+// After a drag to `scroll`: the focused item, moved (in its column) to the nearest row
+// that is at least ~80% in view. Items are `step` apart (card + gap) from `lift` on;
+// the view is viewSize long.
+int FollowFocus(int focused, int count, int columns, float scroll, int step, int viewSize, int gap, int lift);
+
 }  // namespace ui

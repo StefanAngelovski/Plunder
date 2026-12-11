@@ -53,7 +53,7 @@ void KitGridScreen::render(SDL_Renderer* r, TTF_Font*) {
     // The shelf: three quarters of a grid card wide, the same proportions.
     const int rw = gm.cardW * 3 / 4;
     const Art::GridLayout rl = Art::LayoutForColumns(shape, 1, rw, 0);
-    const int lift = 8;   // the Grid and Row keep this much inside their area for the focus lift
+    const int lift = ui::kGridLift;   // the Grid and Row keep this much inside their area
     const int rowTop = top, rowH = rl.cardH + 2 * lift;
     row_.layout(SDL_Rect{M - lift, rowTop, W - 2 * M + 2 * lift, rowH}, rw, rl.cardH, gm.gap, 14);
     const int gridTop = rowTop + rowH;
