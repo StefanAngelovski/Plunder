@@ -7,6 +7,8 @@
 #include "../ControllerButtons.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "../../downloads/Downloads.h"
+#include "../../net/FuckingFast.h"
+#include "../../platform/Platform.h"
 #include "../../scraper/Sites.h"
 #include "../../scraper/FitGirl/include/FitGirlScraper.h"
 #include "../../utils/include/ImageLoader.h"
@@ -57,6 +59,11 @@ std::vector<DownloadsScreen::Action> DownloadsScreen::ActionsFor(State state) {
 }
 
 DownloadsScreen::~DownloadsScreen() {
+    if (hostCheckFor_ >= 0) {   // left with the check open: keep a passed result
+        std::string cookies, userAgent;
+        bool passed = false;
+        if (Platform::TakeHostCheckResult(cookies, userAgent, passed) && passed) FuckingFast::SetSession(cookies, userAgent);
+    }
     for (auto& c : covers_) if (c.second) SDL_DestroyTexture(c.second);
 }
 
@@ -85,9 +92,40 @@ SDL_Texture* DownloadsScreen::coverFor(SDL_Renderer* renderer, const Downloads::
     return tex;
 }
 
+bool DownloadsScreen::needsHostCheck(const Downloads::Entry& e, Action a) const {
+    if (e.site != FitGirlScraper::kId || e.parts.empty()) return false;
+    if (a == Action::Retry && e.state == State::NeedsCheck) return true;
+    return (a == Action::Retry || a == Action::Resume) && !FuckingFast::HasSession();   // after a restart
+}
+
+void DownloadsScreen::pollHostCheck() {
+    if (hostCheckFor_ < 0) return;
+    std::string cookies, userAgent;
+    bool passed = false;
+    if (!Platform::TakeHostCheckResult(cookies, userAgent, passed)) return;
+    const int id = hostCheckFor_;
+    hostCheckFor_ = -1;
+    Downloads::Queue* q = Downloads::App();
+    if (!passed || !q) return;   // not finished: the entry stays as it was
+    FuckingFast::SetSession(cookies, userAgent);
+    for (const auto& e : q->snapshot()) {
+        if (e.id != id) continue;
+        if (e.state == State::Paused) q->resume(id);
+        else q->retry(id);
+    }
+}
+
 void DownloadsScreen::act(const Downloads::Entry& e, Action a) {
     Downloads::Queue* q = Downloads::App();
     if (!q) return;
+    if (needsHostCheck(e, a)) {
+        if (hostCheckFor_ < 0 && Platform::CanVerifyInBrowser()) {
+            hostCheckFor_ = e.id;
+            Platform::PassHostCheck(e.parts[std::min<size_t>(e.currentPart, e.parts.size() - 1)].url);
+        }
+        focusAction_ = 0;
+        return;
+    }
     switch (a) {
         case Action::Pause: q->pause(e.id); break;
         case Action::Resume: q->resume(e.id); break;
@@ -153,6 +191,7 @@ void DownloadsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
 }
 
 void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
+    pollHostCheck();
     const ThemeColors& t = Theme::getInstance().colors();
     auto list = entries();
     int active = 0;
@@ -256,7 +295,7 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
             SDL_Color c = d.state == State::Failed ? SDL_Color{239, 93, 93, 255} : d.state == State::Done ? t.accentPrimary : t.textSecondary;
             std::string text = d.state == State::Done ? "\xE2\x9C\x93 " + d.status
                              : d.state == State::NeedsCheck && d.site == FitGirlScraper::kId
-                                 ? "Needs FuckingFast's check \xE2\x80\x94 open the game and press Download"
+                                 ? (hostCheckFor_ == d.id ? std::string("Checking\xE2\x80\xA6") : std::string("Needs FuckingFast's check \xE2\x80\x94 press Retry"))
                              : d.state == State::NeedsCheck ? "Needs Vimm's human check \xE2\x80\x94 open the game and press Pass check, or Retry after Settings > Vimm's Lair"
                              : d.status;
             DrawText(r, lineFont, Ellipsize(lineFont, text, tw), tx, ly, c);

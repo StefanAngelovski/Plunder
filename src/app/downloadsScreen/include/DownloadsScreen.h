@@ -24,11 +24,16 @@ public:
 
 private:
     void act(const Downloads::Entry& entry, Action action);
+    // FitGirl: Retry / Resume that needs FuckingFast's check opens it here; when it's
+    // passed the entry goes on.
+    bool needsHostCheck(const Downloads::Entry& entry, Action action) const;
+    void pollHostCheck();
     void keepFocusVisible(int count);
     SDL_Texture* coverFor(SDL_Renderer* renderer, const Downloads::Entry& entry, bool& isLogo);
 
     int focusId_ = -1;      // entry id of the focused row (-1: the first)
     int focusAction_ = 0;   // which of its buttons
     int scroll_ = 0;        // first visible row
+    int hostCheckFor_ = -1;  // entry id whose FuckingFast check is open
     std::map<std::string, SDL_Texture*> covers_;   // by cover URL / logo path; nullptr = none
 };
