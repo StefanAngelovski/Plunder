@@ -449,11 +449,11 @@ public class PlunderActivity extends SDLActivity {
      * progress with updateDownloadStage and asks downloadStageOpen whether it's still up.
      */
     private static volatile boolean stageOpen = false;
-    // Plunder's buttons are named as on Nintendo-style handhelds (ControllerButtons.h): A is the
-    // right button, which Android calls BUTTON_B; B is the bottom one (BUTTON_A); Y the left (BUTTON_X).
-    private static final int KEY_A = KeyEvent.KEYCODE_BUTTON_B;
-    private static final int KEY_B = KeyEvent.KEYCODE_BUTTON_A;
-    private static final int KEY_Y = KeyEvent.KEYCODE_BUTTON_X;
+    // Android names face buttons by their label (ControllerButtons.h): A is the button marked A,
+    // whichever side it sits on (right on a Retroid in its own mode, bottom on an Xbox pad).
+    private static final int KEY_A = KeyEvent.KEYCODE_BUTTON_A;
+    private static final int KEY_B = KeyEvent.KEYCODE_BUTTON_B;
+    private static final int KEY_Y = KeyEvent.KEYCODE_BUTTON_Y;
     private final java.util.Set<Integer> keysDownHere = new java.util.HashSet<>();   // pressed while a trailer was up
 
     public static boolean showDownloadStage(String config) {
