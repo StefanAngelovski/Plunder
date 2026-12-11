@@ -566,7 +566,7 @@ int main() {
         auto items = fitgirl.parseList(fgHome);
         for (const auto& i : items) check(i.label.compare(0, 16, "Upcoming Repacks") != 0, "no announcement", i.label);
         check(find(items, "Metaphor: ReFantazio Repack Updated") == nullptr, "update notice (no repack size) dropped");
-        const ListItem* k = find(items, "Kingdom Two Crowns: Pharaoh Edition, v2.4.6 + 9 DLCs/Bonuses");
+        const ListItem* k = find(items, "Kingdom Two Crowns: Pharaoh Edition");
         check(k != nullptr, "Kingdom Two Crowns listed");
         if (k) {
             checkEq(k->downloadUrl, fgKingdom, "post url");
@@ -574,12 +574,17 @@ int main() {
             checkEq(k->imagePath, "https://i6.imageban.ru/out/2025/02/24/fd66e01754c24e949e87260a8e41e55e.jpg", "cover");
         }
         checkCount(items.size(), 3, "Metaphor, Kingdom, Guns of Eschaton");
+        // Version and DLC suffixes are cut from labels ("&#8211; v..." and ", v... + DLC").
+        check(find(items, "Guns of Eschaton: Pay to Lose Edition") != nullptr, "dash-version label cleaned");
+        check(find(items, "Metaphor: ReFantazio \xE2\x80\x93 Atlus 35th Digital Anniversary Edition") != nullptr,
+              "a dash not followed by a version stays");
         checkCount((size_t)fitgirl.parsePageCount(fgHome), 831, "pages");
     });
     test("fitgirl: search", [&] {
         auto items = fitgirl.parseList(fixture("fitgirl/search.html"));
         check(!items.empty(), "results");
         if (!items.empty()) checkEq(items[0].downloadUrl, "https://fitgirl-repacks.site/hollow-knight-silksong/", "first result");
+        if (!items.empty()) checkEq(items[0].label, "Hollow Knight: Silksong", "version cut from the label");
         for (const auto& i : items) {
             check(i.label.compare(0, 14, "Updates Digest") != 0, "no digest", i.label);
             check(i.label.compare(0, 12, "Updates List") != 0, "no updates list", i.label);
@@ -623,6 +628,17 @@ int main() {
             checkPrefix(m.url, "https://fuckingfast.co/", "part host");
         }
         check(d.downloadNote.empty(), "no extras note", d.downloadNote);
+    });
+    test("fitgirl: only FuckingFast's own host", [&] {
+        for (const char* host : {"https://fuckingfast.co.evil.tld/", "https://www.fuckingfast.com/", "http://fuckingfast.co/"}) {
+            std::string html = fgHome;
+            const std::string real = "https://fuckingfast.co/n9ppgxae4ldr#";
+            size_t at = html.find(real);
+            check(at != std::string::npos, "fixture link");
+            if (at != std::string::npos) html.replace(at, real.size(), std::string(host) + "n9ppgxae4ldr#");
+            GameDetails d = fitgirl.parseGame(html, fgKingdom);
+            checkEq(d.downloadUrl, "", std::string("rejected: ") + host);
+        }
     });
     test("fitgirl: no FuckingFast mirror", [&] {
         GameDetails d = fitgirl.parseGame(fixture("fitgirl/game_nofuckingfast.html"), fgKingdom);

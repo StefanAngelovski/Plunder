@@ -144,9 +144,32 @@ void parseRepackSize(std::string text, std::string& size, std::string& extras) {
     }
 }
 
+// Only FuckingFast's own host: "https://fuckingfast.co/<id>" (what FuckingFast::IsPageUrl accepts).
 bool isFuckingFast(const std::string& href) {
-    return href.compare(0, 8, "https://") == 0 &&
-           (href.compare(8, 14, "fuckingfast.co") == 0 || href.compare(8, 18, "www.fuckingfast.co") == 0);
+    static const std::string prefix = "https://fuckingfast.co/";
+    return href.size() > prefix.size() && href.compare(0, prefix.size(), prefix) == 0;
+}
+
+// "Title, v2.4.6 + 9 DLCs/Bonuses" -> "Title": the version and DLC suffix stay in the post's fields.
+std::string cleanTitle(const std::string& title) {
+    size_t cut = title.size();
+    auto cutAt = [&](const std::string& sep, bool needsVersion) {
+        for (size_t at = title.find(sep); at != std::string::npos; at = title.find(sep, at + 1)) {
+            size_t after = at + sep.size();
+            if (needsVersion && !(after + 1 < title.size() && (title[after] == 'v' || title[after] == 'V') &&
+                                  std::isdigit((unsigned char)title[after + 1])))
+                continue;
+            cut = std::min(cut, at);
+            return;
+        }
+    };
+    for (const char* dash : {",", " \xE2\x80\x93", " -", " \xE2\x80\x94"}) {
+        cutAt(std::string(dash) + " ", true);
+        cutAt(std::string(dash) + " Build", false);
+    }
+    cutAt(" + ", false);
+    std::string out = trim(title.substr(0, cut));
+    return out.empty() ? trim(title) : out;
 }
 
 std::string fragmentOf(const std::string& href) {
@@ -206,7 +229,7 @@ std::vector<ListItem> FitGirlScraper::parseList(const std::string& html) const {
         // Full posts show the repack size; anything else is a notice. Search shows excerpts only.
         if (content && Html::text(content).find("Repack Size:") == std::string::npos) continue;
         ListItem item;
-        item.label = title;
+        item.label = cleanTitle(title);
         item.downloadUrl = url;
         item.console = kConsole;
         if (content) item.imagePath = Url::FromAttribute(Html::attr(page.first("img", content), "src"), false);

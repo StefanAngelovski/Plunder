@@ -57,7 +57,10 @@ void testFitGirlConsole() {
     checkEq(getFolderForScrapedConsole("Windows"), "@windows", "folder");
     checkEq(key, "@windows", "console key");
     check(Art::UsesSteam(key), "Windows uses Steam art");
-    check(!Sources::MergeKey(key, "Kingdom Two Crowns: Pharaoh Edition, v2.4.6 + 9 DLCs/Bonuses").empty(), "Windows games merge");
+    check(!Sources::MergeKey(key, "Kingdom Two Crowns: Pharaoh Edition").empty(), "Windows games merge");
+    // FitGirl's list label (version and DLC suffix cut off) merges with another site's plain title.
+    checkEq(Sources::MergeKey(key, "Kingdom Two Crowns: Pharaoh Edition"), Sources::MergeKey(key, "Kingdom Two Crowns Pharaoh Edition"),
+            "FitGirl label merges with a plain title");
     Blacklist::SetEnabled(true);
 }
 
