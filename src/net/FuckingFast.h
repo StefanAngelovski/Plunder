@@ -14,7 +14,8 @@ std::string GoUrl(const std::string& pageUrl);
 // Value of the Hx-Redirect header (case-insensitive name, trimmed); "" if absent.
 std::string RedirectFrom(const std::string& headers);
 
-// Thread-safe, memory only.
+// Thread-safe, memory only. SetSession marks the check as passed; the cookies may be
+// empty (Cloudflare can let a device through without a challenge).
 void SetSession(const std::string& cookies, const std::string& userAgent);
 bool HasSession();
 void ClearSession();

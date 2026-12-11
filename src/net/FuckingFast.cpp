@@ -9,6 +9,7 @@ namespace FuckingFast {
 namespace {
 
 std::mutex g_mutex;
+bool g_passed = false;   // the user passed the check (Cloudflare may not have set any cookie)
 std::string g_cookies;
 std::string g_userAgent;
 
@@ -56,17 +57,19 @@ std::string RedirectFrom(const std::string& headers) {
 
 void SetSession(const std::string& cookies, const std::string& userAgent) {
     std::lock_guard<std::mutex> l(g_mutex);
+    g_passed = true;
     g_cookies = cookies;
     g_userAgent = userAgent;
 }
 
 bool HasSession() {
     std::lock_guard<std::mutex> l(g_mutex);
-    return !g_cookies.empty();
+    return g_passed;
 }
 
 void ClearSession() {
     std::lock_guard<std::mutex> l(g_mutex);
+    g_passed = false;
     g_cookies.clear();
     g_userAgent.clear();
 }
@@ -77,20 +80,23 @@ bool IsChallenge(long status, const std::string& body) {
 
 Resolved Resolve(const std::string& pageUrl, std::string& fileUrl, std::string* error) {
     std::string cookies, ua;
+    bool passed;
     {
         std::lock_guard<std::mutex> l(g_mutex);
+        passed = g_passed;
         cookies = g_cookies;
         ua = g_userAgent;
     }
-    if (cookies.empty()) return Resolved::NeedsCheck;
+    if (!passed) return Resolved::NeedsCheck;
     std::string go = GoUrl(pageUrl);
     if (go.empty()) { if (error) *error = "not a fuckingfast page"; return Resolved::Failed; }
 
     Http::Request r;
     r.url = go;
     r.userAgent = ua;
-    r.headers = {"Cookie: " + cookies, "HX-Request: true",
-                 "HX-Current-URL: " + pageUrl.substr(0, pageUrl.find('#')), "Origin: https://fuckingfast.co"};
+    r.headers = {"HX-Request: true", "HX-Current-URL: " + pageUrl.substr(0, pageUrl.find('#')),
+                 "Origin: https://fuckingfast.co"};
+    if (!cookies.empty()) r.headers.push_back("Cookie: " + cookies);
     r.failOnHttpError = false;
     r.keepHeaders = true;
     r.timeoutSeconds = 30;

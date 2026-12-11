@@ -1564,6 +1564,12 @@ void testFuckingFast() {
     check(FuckingFast::HasSession(), "ff: session set");
     FuckingFast::ClearSession();
     check(!FuckingFast::HasSession(), "ff: session cleared");
+    // Cloudflare may let a device through without a challenge: no cookie at all,
+    // yet the check passed. That's a session too, or the game loops on the check.
+    FuckingFast::SetSession("", "UA");
+    check(FuckingFast::HasSession(), "ff: a passed check without cookies is a session");
+    FuckingFast::ClearSession();
+    check(!FuckingFast::HasSession(), "ff: cookieless session cleared");
 }
 
 int main() {
