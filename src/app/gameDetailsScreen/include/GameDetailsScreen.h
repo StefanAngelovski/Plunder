@@ -195,6 +195,7 @@ class GameDetailsScreen : public Screen {
         // Download popup state
         bool showDownloadPopup = false;
         std::string downloadPopupMessage;
+        std::string downloadPopupTitle;   // "" = from the message ("Download" / "Something went wrong")
 
         // Sites with a human check (Vimm's Lair, GameDetails::verifyUrl): the
         // page is fetched again once there is a session, then the download starts.

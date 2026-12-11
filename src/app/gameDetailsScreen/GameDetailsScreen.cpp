@@ -64,7 +64,7 @@ static void RestoreMusicVolume() {
 }
 
 // Helper: modal showing a download result or error message.
-static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& message) {
+static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& message, const std::string& title) {
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
     DrawScrim(renderer);
@@ -74,7 +74,8 @@ static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& messa
     std::string lower = message;
     for (auto& ch : lower) ch = (char)std::tolower((unsigned char)ch);
     bool isError = lower.find("fail") != std::string::npos || lower.find("error") != std::string::npos ||
-                   lower.find("no download") != std::string::npos || lower.find("cancel") != std::string::npos;
+                   lower.find("no download") != std::string::npos || lower.find("cancel") != std::string::npos ||
+                   lower.find("couldn't") != std::string::npos;
     TTF_Font* bodyFont = GetFont(18);
     std::vector<std::string> lines = WrapText(bodyFont, message, w - 64);
     if (lines.size() > 6) lines.resize(6);
@@ -84,7 +85,7 @@ static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& messa
     SDL_Color tone = isError ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
     FillCircle(renderer, x + 50, y + 50, 18, WithAlpha(tone, 50));
     FillCircle(renderer, x + 50, y + 50, 7, tone);
-    DrawText(renderer, GetFont(24, true), isError ? "Something went wrong" : "Download", x + 82, y + 34, t.textPrimary);
+    DrawText(renderer, GetFont(24, true), !title.empty() ? title : isError ? "Something went wrong" : "Download", x + 82, y + 34, t.textPrimary);
     int ty = y + 92;
     for (const auto& l : lines) { DrawText(renderer, bodyFont, l, x + 32, ty, t.textSecondary); ty += 26; }
     DrawHints(renderer, {{"A", "OK"}});
@@ -360,6 +361,11 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         actionIds_.push_back(id);
         bx += btnH + 12;
     };
+    // While it downloads: Pause / Resume and Cancel, as on Downloads. The pause button stays
+    // (as Resume) once paused, so Cancel never slides under a second press.
+    if (downloading) iconButton(9, Icon::Pause, hi);
+    else if (qs == State::Paused) iconButton(9, Icon::Play, hi);
+    if (downloading || qs == State::Queued || qs == State::Paused) iconButton(10, Icon::Close, red);
     if (sourcesRow) iconButton(6, Icon::Layers, hi);
     if (canPlayTrailer()) iconButton(29, Icon::Movie, hi);
     if (installed) iconButton(3, Icon::Delete, red);
@@ -556,6 +562,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     } else {
         const int id = actionIds_.empty() ? 0 : actionIds_[actionIdx_];
         const std::string action = id == 6 ? "Sources" : id == 29 ? "Trailer" : id == 3 ? "Remove game" :
+                                   id == 9 ? (qs == State::Paused ? "Resume" : "Pause") : id == 10 ? "Cancel download" :
                                    downloading || qs == State::Queued ? "View downloads" : qs == State::Done ? "Details" : primaryLabel;
         std::vector<Hint> hints{{"DPAD", "Move"}, {"A", action}};
         if (!TouchMode() && !shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
@@ -566,7 +573,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (pickerOpen_ && !showDownloadPopup) renderPicker(renderer);
     if (viewerOpen_ && !showDownloadPopup) renderViewer(renderer);
     if (showDownloadPopup) {
-        RenderDownloadPopup(renderer, downloadPopupMessage);
+        RenderDownloadPopup(renderer, downloadPopupMessage, downloadPopupTitle);
         Touch::Block();
         Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 2);   // tap anywhere closes it
     } else if (confirmRemove_ && installed) {
@@ -620,13 +627,14 @@ void GameDetailsScreen::removeInstalledGame() {
     Downloads::Queue* q = Downloads::App();
     if (!q || !queued) return;
     std::string message;
-    q->uninstall(queued->gameUrl, message);
+    const bool removed = q->uninstall(queued->gameUrl, message);
     showDownloadPopup = true;
     downloadPopupMessage = message;
+    downloadPopupTitle = removed ? "Removed" : "Couldn't remove";
 }
 
 void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
-    if (id == 2) { showDownloadPopup = false; return; }
+    if (id == 2) { showDownloadPopup = false; downloadPopupTitle.clear(); return; }
     if (id == 4) { removeInstalledGame(); return; }
     if (id == 5) { confirmRemove_ = false; return; }
     if (id == 7) { pickerOpen_ = false; return; }
@@ -635,13 +643,24 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 30 || id == 31) { stepViewer(id == 31 ? 1 : -1); return; }   // viewer arrows
     if (id == 32) { viewerOpen_ = false; return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
-    activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 29 Trailer
+    activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 9 Pause, 10 Cancel, 29 Trailer
 }
 
-// An action button: 0 the Download / status button, 3 Remove game, 6 Sources, 29 Trailer.
+// An action button: 0 the Download / status button, 3 Remove game, 6 Sources, 9 Pause,
+// 10 Cancel the download, 29 Trailer.
 void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
     switch (id) {
         case 3: confirmRemove_ = true; break;
+        case 9: case 10: {
+            const std::optional<Downloads::Entry> queued = queueEntry();
+            if (Downloads::Queue* q = Downloads::App(); q && queued) {
+                if (id == 9 && queued->state == Downloads::State::Paused) q->resume(queued->id);
+                else if (id == 9) q->pause(queued->id);
+                else q->cancel(queued->id);
+            }
+            if (id == 10) actionIdx_ = 0;   // the button goes away
+            break;
+        }
         case 6: pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; break;
         case 29: {
             // While it downloads, the trailer comes with the download's progress.
@@ -666,8 +685,10 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
     // Result/error message: confirm or back closes it.
     if (showDownloadPopup) {
         if (e.type == SDL_CONTROLLERBUTTONDOWN &&
-            (e.cbutton.button == BUTTON_A || e.cbutton.button == BUTTON_B || e.cbutton.button == BUTTON_X))
+            (e.cbutton.button == BUTTON_A || e.cbutton.button == BUTTON_B || e.cbutton.button == BUTTON_X)) {
             showDownloadPopup = false;
+            downloadPopupTitle.clear();
+        }
         return;
     }
     if (viewerOpen_) {
