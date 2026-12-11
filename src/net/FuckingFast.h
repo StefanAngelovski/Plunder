@@ -26,4 +26,11 @@ Resolved Resolve(const std::string& pageUrl, std::string& fileUrl, std::string* 
 
 bool IsChallenge(long status, const std::string& body);
 
+// The HTTP status the queue should see when a download from a freshly resolved
+// file link failed with `status`: a 4xx there means the link expired (or was
+// refused) mid-transfer, so it's reported as transient (0): the queue backs off
+// and the next transfer resolves a fresh link. An expired session is caught by
+// that Resolve (NeedsCheck). Other statuses pass through.
+long StatusAfterResolvedDownload(long status);
+
 }  // namespace FuckingFast

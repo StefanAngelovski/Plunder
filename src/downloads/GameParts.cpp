@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 
 #include "../scraper/engine/Url.h"
 
@@ -22,6 +23,23 @@ std::string withoutCount(const std::string& label) {
 }
 }  // namespace
 
+long long ParseSize(const std::string& text) {
+    const char* begin = text.c_str();
+    char* end = nullptr;
+    double value = std::strtod(begin, &end);
+    if (end == begin || !(value > 0)) return 0;
+    std::string unit;
+    for (const char* c = end; *c; ++c)
+        if (!std::isspace((unsigned char)*c)) unit += (char)std::tolower((unsigned char)*c);
+    double scale = 0;
+    if (unit == "b") scale = 1;
+    else if (unit == "kb") scale = 1024.0;
+    else if (unit == "mb") scale = 1024.0 * 1024;
+    else if (unit == "gb") scale = 1024.0 * 1024 * 1024;
+    else if (unit == "tb") scale = 1024.0 * 1024 * 1024 * 1024;
+    return (long long)(value * scale);
+}
+
 Entry EntryFor(const GameDetails& details, const std::string& site, const std::string& gameUrl) {
     Entry e;
     e.title = details.title;
@@ -34,6 +52,7 @@ Entry EntryFor(const GameDetails& details, const std::string& site, const std::s
     if (details.unpackTogether) {
         e.unpackTogether = true;
         e.folderName = FolderNameFor(details.title);
+        e.expectedBytes = ParseSize(details.fileSize);
     }
     return e;
 }

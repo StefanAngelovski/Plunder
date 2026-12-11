@@ -37,6 +37,9 @@ struct Entry {
     // unpacked once into romDir/folderName.
     bool unpackTogether = false;
     std::string folderName;
+    // The set's size as the site states it (FitGirl's repack size), 0 = unknown. When
+    // set, it's the total and the space check's base: no size request per part.
+    long long expectedBytes = 0;
 };
 
 // Everything the queue does outside itself; RealHooks() wires the real ones,
@@ -55,8 +58,10 @@ struct Hooks {
     std::function<InstallResult(const std::string& file, const std::string& romDir,
                                 const std::string& consoleId, const std::string& tempDir)> install;
     // Unpacks an unpack-together entry's parts into romDir/folderName (InstallSet).
+    // `progress` is told the archive bytes read so far and their total.
     std::function<InstallResult(const std::vector<std::string>& files, const std::string& romDir,
-                                const std::string& folderName, const std::string& tempDir)> installSet;
+                                const std::string& folderName, const std::string& tempDir,
+                                const std::function<void(long long, long long)>& progress)> installSet;
     // Waits between retries. Unset: the queue waits itself (woken by pause/cancel).
     std::function<void(int ms)> sleepMs;
     // A game landed in a ROM folder (optional).

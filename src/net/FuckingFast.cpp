@@ -106,4 +106,6 @@ Resolved Resolve(const std::string& pageUrl, std::string& fileUrl, std::string* 
     return Resolved::Failed;
 }
 
+long StatusAfterResolvedDownload(long status) { return status >= 400 && status < 500 ? 0 : status; }
+
 }  // namespace FuckingFast

@@ -17,6 +17,7 @@
 #include "downloads/DownloadQueue.h"
 #include "downloads/GameParts.h"
 #include "net/FuckingFast.h"
+#include "utils/include/Archive.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -217,6 +218,10 @@ void testInstallSet() {
     check(Downloads::ArchiveSets({"a/Z.zip", "a/G.part01.rar", "a/G.part02.rar"}) ==
               Sets{{"a/G.part01.rar", "a/G.part02.rar"}, {"a/Z.zip"}},
           "sets: leading zeros, multi-volume first");
+    // The changed-setup archive goes last even where name order would put it first.
+    check(Downloads::ArchiveSets({"a/B.zip", "a/A_Changed_Setup_Files_Only.rar", "a/0_changed_setup.7z", "a/G.part1.rar", "a/C.rar"}) ==
+              Sets{{"a/G.part1.rar"}, {"a/B.zip"}, {"a/C.rar"}, {"a/0_changed_setup.7z"}, {"a/A_Changed_Setup_Files_Only.rar"}},
+          "sets: Changed_Setup archives last");
     checkEq(Downloads::FolderNameFor("Theos: Cities Of Myth"), "Theos - Cities Of Myth", "folder name colon");
     checkEq(Downloads::FolderNameFor("A/B?"), "AB", "folder name illegal chars");
     checkEq(Downloads::FolderNameFor("??"), "Game", "folder name never empty");
@@ -271,6 +276,48 @@ void testInstallSet() {
         checkEq(readFile(dir + "/rom/Game/old.txt"), "old", "set keep: old folder survives");
         check(!exists(dir + "/rom/Game.old") && !exists(dir + "/rom/Game/setup.exe"), "set keep: no leftovers");
         for (auto& f : files) check(exists(f), "set keep: source kept", f);
+    }
+    {   // the existing folder can't be set aside (its ".old" name is too long): it survives a failed move
+        std::string dir = tempDir("set-noaside");
+        std::vector<std::string> files;
+        setup(dir, files);
+        const std::string folder(252, 'g');   // fits; folder + ".old" doesn't (NAME_MAX 255)
+        mkdir((dir + "/rom/" + folder).c_str(), 0755);
+        writeFile(dir + "/rom/" + folder + "/old.txt", "old");
+        auto r = Downloads::InstallSet(files, dir + "/rom", folder, dir + "/tmp");
+        check(!r.ok, "set noaside: fails", r.text);
+        checkEq(readFile(dir + "/rom/" + folder + "/old.txt"), "old", "set noaside: existing folder kept");
+        for (auto& f : files) check(exists(f), "set noaside: source kept", f);
+    }
+    {   // unpack progress: grows to the archives' total
+        std::string dir = tempDir("set-progress");
+        std::vector<std::string> files;
+        setup(dir, files);
+        long long archives = 0;
+        for (auto& f : files) if (Downloads::IsArchiveName(f)) archives += fileSize(f);
+        std::vector<std::pair<long long, long long>> seen;
+        auto r = Downloads::InstallSet(files, dir + "/rom", "Game", dir + "/tmp",
+                                       [&](long long done, long long total) { seen.push_back({done, total}); });
+        check(r.ok, "set progress: ok", r.text);
+        check(!seen.empty(), "set progress: reported");
+        bool ordered = true;
+        for (size_t i = 0; i < seen.size(); ++i) {
+            ordered &= seen[i].second == archives && seen[i].first <= seen[i].second;
+            if (i) ordered &= seen[i].first >= seen[i - 1].first;
+        }
+        check(ordered, "set progress: grows, within the archives' total");
+        if (!seen.empty()) checkNum(seen.back().first, archives, "set progress: ends at the total");
+    }
+    {   // hard links in an archive are skipped (they could point anywhere)
+        std::string dir = tempDir("hardlink");
+        mkdir((dir + "/src").c_str(), 0755);
+        writeFile(dir + "/src/real.txt", "real");
+        int made = std::system(("cd '" + dir + "/src' && ln real.txt link.txt && tar cf ../links.tar real.txt link.txt").c_str());
+        check(made == 0, "hardlink: tar made");
+        std::string error;
+        check(Archive::ExtractVolumes({dir + "/links.tar"}, dir + "/out", &error), "hardlink: extracts", error);
+        checkEq(readFile(dir + "/out/real.txt"), "real", "hardlink: the file");
+        check(!exists(dir + "/out/link.txt"), "hardlink: the link skipped");
     }
     {   // the folder move across filesystems (forced copy)
         std::string dir = tempDir("move-copy");
@@ -333,9 +380,14 @@ struct FakeNet {
     std::vector<std::vector<std::string>> setFiles;
     std::vector<std::string> setFolders;
     int setFailures = 0;
+    bool holdSet = false;          // installSet waits until released (releaseSet)
+    bool setHolding = false;       // installSet is waiting
+    int sizeCalls = 0;             // remoteSize calls
     int installCalls = 0;   // the single-file install hook
 
     void release() { { std::lock_guard<std::mutex> l(m); hold = false; } cv.notify_all(); }
+    void releaseSet() { { std::lock_guard<std::mutex> l(m); holdSet = false; } cv.notify_all(); }
+    bool setHoldingNow() { std::lock_guard<std::mutex> l(m); return setHolding; }
     int holdingNow() { std::lock_guard<std::mutex> l(m); return holding; }
     std::vector<std::string> callList() { std::lock_guard<std::mutex> l(m); return calls; }
 
@@ -400,6 +452,7 @@ struct FakeNet {
         h.freeBytes = [this](const std::string&) { return freeBytes; };
         h.remoteSize = [this](const Downloads::Part& p) {
             std::lock_guard<std::mutex> l(m);
+            ++sizeCalls;
             if (sizes.count(p.url)) return sizes[p.url];
             return files.count(p.url) ? (long long)files[p.url].size() : -1LL;
         };
@@ -409,11 +462,17 @@ struct FakeNet {
             return Downloads::Install(file, romDir, consoleId, tempDir);
         };
         h.installSet = [this](const std::vector<std::string>& files, const std::string& romDir, const std::string& folder,
-                              const std::string&) {
+                              const std::string&, const std::function<void(long long, long long)>& progress) {
             Downloads::InstallResult r;
-            std::lock_guard<std::mutex> l(m);
+            if (progress) { progress(25, 100); progress(50, 100); }
+            std::unique_lock<std::mutex> l(m);
             setFiles.push_back(files);
             setFolders.push_back(folder);
+            if (holdSet) {
+                setHolding = true;
+                cv.wait(l, [this] { return !holdSet; });
+                setHolding = false;
+            }
             if (setFailures > 0) { --setFailures; r.text = "Couldn't unpack (fake)"; return r; }
             mkdir((romDir + "/" + folder).c_str(), 0755);
             writeFile(romDir + "/" + folder + "/setup.exe", "MZ");
@@ -1304,6 +1363,184 @@ void testUnpackTogether() {
         GameDetails plain;
         plain.downloadUrl = "https://example.org/a.zip";
         check(!Downloads::EntryFor(plain, "x", "y").unpackTogether, "set entry: others not together");
+        checkNum(e.expectedBytes, 0, "set entry: no stated size, no expected bytes");
+        d.fileSize = "1.3 GB";
+        checkNum(Downloads::EntryFor(d, "FitGirl", "k").expectedBytes, (long long)(1.3 * 1024 * 1024 * 1024), "set entry: size from the repack size");
+    }
+    {   // ParseSize
+        checkNum(Downloads::ParseSize("1.3 GB"), (long long)(1.3 * 1024 * 1024 * 1024), "size: 1.3 GB");
+        checkNum(Downloads::ParseSize("23.6 GB"), (long long)(23.6 * 1024 * 1024 * 1024), "size: 23.6 GB");
+        checkNum(Downloads::ParseSize("850 MB"), 850LL * 1024 * 1024, "size: 850 MB");
+        checkNum(Downloads::ParseSize("2 gb"), 2LL << 30, "size: lower case");
+        checkNum(Downloads::ParseSize(""), 0, "size: empty");
+        checkNum(Downloads::ParseSize("big"), 0, "size: not a size");
+        checkNum(Downloads::ParseSize("12 parsecs"), 0, "size: unknown unit");
+    }
+    {   // a stated set size: no size request per part; it's the total and the space check's base
+        std::string rom = tempDir("ut_expected");
+        FakeNet net;
+        serveParts(net);
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        Downloads::Entry g = setGame("G");
+        g.expectedBytes = 75000;   // a little under the real 80000
+        q.add(g);
+        int id = idOf(q, "G");
+        check(q.waitIdle(5000), "set expected: finishes");
+        checkState(q, id, State::Done, "set expected: done");
+        checkNum(net.sizeCalls, 0, "set expected: no size requests");
+        auto e = entry(q, id);
+        check(e && e->bytesTotal == 75000, "set expected: total is the stated size", e ? std::to_string(e->bytesTotal) : "");
+    }
+    {   // the space check from the stated size: 2 x 80000 needed
+        std::string rom = tempDir("ut_expected_space");
+        FakeNet net;
+        serveParts(net);
+        net.freeBytes = 150000;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        Downloads::Entry g = setGame("G");
+        g.expectedBytes = 80000;
+        q.add(g);
+        int id = idOf(q, "G");
+        check(q.waitIdle(5000), "set expected space: stops");
+        auto e = entry(q, id);
+        check(e && e->state == State::Failed && e->status == "Not enough space (needs " + Downloads::HumanSize(160000) + ")",
+              "set expected space: needs 2 x the stated size", e ? e->status : "");
+        check(net.callList().empty() && net.sizeCalls == 0, "set expected space: nothing requested");
+    }
+    {   // ... and with a part downloaded: 2 x what's left + the part
+        std::string rom = tempDir("ut_expected_space2");
+        FakeNet net;
+        serveParts(net);
+        net.freeBytes = 130000 - 1;   // needs 2 x 50000 + 30000
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        mkdir((rom + "/.plunder-downloads").c_str(), 0755);
+        mkdir((rom + "/.plunder-downloads/1").c_str(), 0755);
+        writeFile(rom + "/.plunder-downloads/1/p1.rar", net.files["u/p1.rar"]);
+        Downloads::Entry g = setGame("G");
+        g.expectedBytes = 80000;
+        q.add(g);
+        check(q.waitIdle(5000), "set expected space 2: stops");
+        auto e = entry(q, 1);
+        check(e && e->status == "Not enough space (needs " + Downloads::HumanSize(130000) + ")", "set expected space 2: counts the part",
+              e ? e->status : "");
+    }
+    {   // expectedBytes is saved and loaded
+        std::string rom = tempDir("ut_expected_reload");
+        const std::string stateFile = rom + "/queue.json";
+        int id = 0;
+        {
+            FakeNet net;
+            serveParts(net);
+            net.hold = true;
+            Downloads::Queue q(net.hooks(rom), stateFile, 1);
+            Downloads::Entry g = setGame("G");
+            g.expectedBytes = 80000;
+            q.add(g);
+            id = idOf(q, "G");
+            waitFor([&] { return net.holdingNow() == 1; });
+            q.pause(id);
+            net.release();
+            q.waitIdle(5000);
+        }
+        FakeNet net;
+        Downloads::Queue q(net.hooks(rom), stateFile, 1);
+        q.load();
+        auto e = entry(q, id);
+        check(e && e->expectedBytes == 80000, "set expected: kept across a restart", e ? std::to_string(e->expectedBytes) : "");
+    }
+    {   // unpack progress shows in the status
+        std::string rom = tempDir("ut_unpack_progress");
+        FakeNet net;
+        serveParts(net);
+        net.holdSet = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        check(waitFor([&] { return net.setHoldingNow(); }), "unpack progress: unpacking");
+        auto e = entry(q, id);
+        check(e && e->state == State::Finishing && e->status == "Unpacking\xE2\x80\xA6 50%", "unpack progress: percent shown",
+              e ? stateName(e->state) + " " + e->status : "");
+        net.releaseSet();
+        check(q.waitIdle(5000), "unpack progress: finishes");
+        checkState(q, id, State::Done, "unpack progress: done");
+    }
+    {   // Remove while unpacking, and the unpack fails: work folder and entry gone
+        std::string rom = tempDir("ut_remove_unpack");
+        FakeNet net;
+        serveParts(net);
+        net.holdSet = true;
+        net.setFailures = 1;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        const std::string work = rom + "/.plunder-downloads/" + std::to_string(id);
+        check(waitFor([&] { return net.setHoldingNow(); }), "remove unpack: unpacking");
+        q.remove(id);
+        net.releaseSet();
+        check(q.waitIdle(5000), "remove unpack: stops");
+        check(waitFor([&] { return !entry(q, id).has_value(); }), "remove unpack: entry gone");
+        check(!exists(work), "remove unpack: work folder gone");
+    }
+    {   // Cancel while unpacking, and the unpack fails: Canceled, work folder gone
+        std::string rom = tempDir("ut_cancel_unpack");
+        FakeNet net;
+        serveParts(net);
+        net.holdSet = true;
+        net.setFailures = 1;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        const std::string work = rom + "/.plunder-downloads/" + std::to_string(id);
+        check(waitFor([&] { return net.setHoldingNow(); }), "cancel unpack: unpacking");
+        q.cancel(id);
+        net.releaseSet();
+        check(q.waitIdle(5000), "cancel unpack: stops");
+        checkState(q, id, State::Canceled, "cancel unpack: canceled");
+        check(!exists(work), "cancel unpack: work folder gone");
+    }
+    {   // Remove while unpacking, and the unpack works: the game stays installed, the entry goes
+        std::string rom = tempDir("ut_remove_unpack_ok");
+        FakeNet net;
+        serveParts(net);
+        net.holdSet = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        check(waitFor([&] { return net.setHoldingNow(); }), "remove unpack ok: unpacking");
+        q.remove(id);
+        net.releaseSet();
+        check(q.waitIdle(5000), "remove unpack ok: stops");
+        check(waitFor([&] { return !entry(q, id).has_value(); }), "remove unpack ok: entry gone");
+        check(exists(rom + "/Game/setup.exe"), "remove unpack ok: game kept");
+        check(q.installedGame("https://example.org/G").has_value(), "remove unpack ok: still known as installed");
+    }
+    {   // FuckingFast: a 4xx from a resolved file link (expired) is retried, then the part finishes
+        checkNum(FuckingFast::StatusAfterResolvedDownload(410), 0, "ff status: 410 is transient");
+        checkNum(FuckingFast::StatusAfterResolvedDownload(403), 0, "ff status: 403 is transient");
+        checkNum(FuckingFast::StatusAfterResolvedDownload(500), 500, "ff status: 5xx unchanged");
+        checkNum(FuckingFast::StatusAfterResolvedDownload(0), 0, "ff status: no status unchanged");
+        std::string rom = tempDir("ut_ff_expired");
+        FakeNet net;
+        serveParts(net);
+        net.failOnCall = {{2, 410}};
+        int refreshes = 0;
+        net.refresh = [&](Downloads::Entry&, bool& needsCheck) { ++refreshes; needsCheck = false; return false; };
+        Downloads::Hooks h = net.hooks(rom);
+        auto inner = h.transfer;   // as RealHooks does for a resolved FuckingFast link
+        h.transfer = [inner](const Downloads::Part& part, const std::string& path,
+                             const std::function<bool(long long, long long)>& progress, long* status, std::string* error) {
+            Http::Result r = inner(part, path, progress, status, error);
+            if (r == Http::Result::Failed) *status = FuckingFast::StatusAfterResolvedDownload(*status);
+            return r;
+        };
+        Downloads::Queue q(h, rom + "/queue.json", 1);
+        q.add(setGame("G"));
+        int id = idOf(q, "G");
+        check(q.waitIdle(5000), "ff expired: finishes");
+        checkState(q, id, State::Done, "ff expired: done");
+        checkNum(refreshes, 0, "ff expired: not sent to refreshLinks");
+        check(net.callList() == std::vector<std::string>({"u/p1.rar", "u/p2.rar", "u/p2.rar", "u/p3.rar"}), "ff expired: part 2 retried");
+        checkNum((long long)net.sleeps.size(), 1, "ff expired: one backoff");
     }
 }
 

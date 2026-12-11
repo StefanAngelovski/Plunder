@@ -26,7 +26,8 @@ bool IsArchiveName(const std::string& fileName);
 // Groups the archives among `files`: X.partN.rar volumes (N with or without
 // leading zeros) become one set per X, sorted by N; every other archive is a
 // set of its own. Multi-volume sets come first (by name), then single archives
-// (by name), so a later "changed files" archive overwrites the main set's files.
+// (by name), and last any "Changed_Setup" archive (case-insensitive), so the
+// "changed files" archive overwrites the main set's files.
 // Files that aren't archives are in no set.
 std::vector<std::vector<std::string>> ArchiveSets(const std::vector<std::string>& files);
 
@@ -38,8 +39,10 @@ std::string FolderNameFor(const std::string& title);
 // are copied in as they are), then moves that to romDir/<folderName>, replacing
 // a folder of that name, and deletes `files`. On failure: ok=false with the
 // reason, `files` untouched, nothing in romDir, tempDir removed.
+// `progress` (optional) is told the archive bytes read so far and their total.
 InstallResult InstallSet(const std::vector<std::string>& files, const std::string& romDir,
-                         const std::string& folderName, const std::string& tempDir);
+                         const std::string& folderName, const std::string& tempDir,
+                         const std::function<void(long long done, long long total)>& progress = nullptr);
 
 // Deletes a folder and everything in it.
 void RemoveTree(const std::string& path);

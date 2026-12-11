@@ -489,8 +489,21 @@ void Queue::run(int id) {
         e = *p;
     }
 
-    // Sizes: the total for progress, and the free-space check.
-    {
+    // Sizes: the total for progress, and the free-space check. An archive set with a
+    // stated size uses that (no size request per part: FuckingFast rate-limits).
+    if (e.unpackTogether && e.expectedBytes > 0) {
+        long long left = std::max(0LL, e.expectedBytes - e.partsDoneBytes);
+        long long need = 2 * left + e.partsDoneBytes;
+        long long have = e.currentPart < (int)e.parts.size()
+            ? std::max(0LL, fileSize(work + "/" + e.parts[e.currentPart].fileName + ".part")) : 0;
+        need -= have;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            if (Entry* p = find(id)) p->bytesTotal = e.expectedBytes;
+        }
+        long long free = hooks_.freeBytes ? hooks_.freeBytes(romDir) : -1;
+        if (free >= 0 && need > free) { fail("Not enough space (needs " + HumanSize(need) + ")"); return; }
+    } else {
         // An archive set's downloaded parts still need room to be unpacked.
         long long total = e.partsDoneBytes, need = e.unpackTogether ? e.partsDoneBytes : 0;
         bool known = true;
@@ -547,9 +560,10 @@ void Queue::run(int id) {
             }
             if (now - ctl.lastText >= std::chrono::milliseconds(200)) {
                 ctl.lastText = now;
-                p->status = discPrefix(*p) + (p->bytesTotal > 0
-                    ? std::to_string((int)(p->bytesDone * 100 / p->bytesTotal)) + "%"
-                    : HumanSize(p->bytesDone));
+                long long percent = p->bytesTotal > 0 ? p->bytesDone * 100 / p->bytesTotal : 0;
+                // A stated set size can be a little off: never 100% before it's unpacked.
+                if (p->unpackTogether) percent = std::min(99LL, percent);
+                p->status = discPrefix(*p) + (p->bytesTotal > 0 ? std::to_string(percent) + "%" : HumanSize(p->bytesDone));
             }
             if (now - lastSave_ >= std::chrono::seconds(5)) saveLocked();
             return true;
@@ -656,6 +670,7 @@ void Queue::run(int id) {
         wait(kBackoffMs[retries], id);
     }
 
+    bool removeAsked = false;   // Remove pressed while unpacking
     if (e.unpackTogether) {
         std::vector<std::string> files;
         for (const auto& part : e.parts) files.push_back(work + "/" + part.fileName);
@@ -669,10 +684,39 @@ void Queue::run(int id) {
             saveLocked();
         }
         const std::string folder = e.folderName.empty() ? FolderNameFor(e.title) : e.folderName;
+        auto unpackProgress = [&](long long done, long long total) {
+            if (total <= 0) return;
+            std::lock_guard<std::mutex> l(m_);
+            if (Entry* p = find(id)) p->status = "Unpacking… " + std::to_string(std::min(100LL, done * 100 / total)) + "%";
+        };
         InstallResult installed;
-        if (hooks_.installSet) installed = hooks_.installSet(files, romDir, folder, work + "/extract");
+        if (hooks_.installSet) installed = hooks_.installSet(files, romDir, folder, work + "/extract", unpackProgress);
         else installed.text = "Download failed (can't unpack here)";
-        if (!installed.ok) { fail(installed.text); return; }   // the parts stay for Retry
+        // Cancel/Remove pressed while unpacking: applied now that it's over.
+        bool cancel = false;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            auto c = control_.find(id);
+            cancel = c != control_.end() && c->second.cancel;
+            removeAsked = cancel && c->second.remove;
+        }
+        if (!installed.ok) {
+            if (!cancel) { fail(installed.text); return; }   // the parts stay for Retry
+            RemoveTree(work);
+            std::lock_guard<std::mutex> l(m_);
+            Entry* p = find(id);
+            if (!p) return;
+            if (removeAsked) {
+                control_.erase(id);
+                entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
+                saveLocked();
+                cv_.notify_all();
+            } else {
+                setFinal(*p, State::Canceled, "Canceled");
+            }
+            return;
+        }
+        // Unpacked anyway: the game stays installed (Done); a Remove still drops it from the list.
         if (hooks_.installed) hooks_.installed();
         lastText = installed.text;
         std::lock_guard<std::mutex> l(m_);
@@ -685,6 +729,11 @@ void Queue::run(int id) {
         Entry* p = find(id);
         if (!p) return;
         finishDone(*p, lastText);
+        if (removeAsked) {
+            entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
+            saveLocked();
+            cv_.notify_all();
+        }
     }
     if (reportSite) hooks_.finished(e.site, transferBytes / std::max(transferSecs, 0.001), true);
 }
@@ -724,6 +773,7 @@ void Queue::saveLocked() {
         json_object_object_add(o, "partsDoneBytes", json_object_new_int64(e.partsDoneBytes));
         json_object_object_add(o, "unpackTogether", json_object_new_boolean(e.unpackTogether));
         json_object_object_add(o, "folderName", json_object_new_string(e.folderName.c_str()));
+        json_object_object_add(o, "expectedBytes", json_object_new_int64(e.expectedBytes));
         json_object* parts = json_object_new_array();
         for (const auto& p : e.parts) {
             json_object* po = json_object_new_object();
@@ -808,6 +858,7 @@ void Queue::load() {
                     e.unpackTogether = json_object_object_get_ex(o, "unpackTogether", &v) && json_object_get_boolean(v);
                 }
                 e.folderName = jsonString(o, "folderName");
+                e.expectedBytes = std::max(0LL, jsonInt(o, "expectedBytes"));
                 json_object* parts = nullptr;
                 if (json_object_object_get_ex(o, "parts", &parts) && json_object_is_type(parts, json_type_array))
                     for (size_t j = 0; j < json_object_array_length(parts); ++j) {

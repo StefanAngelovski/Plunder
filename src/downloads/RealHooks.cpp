@@ -41,7 +41,8 @@ Hooks RealHooks() {
         Http::Request r;
         r.url = part.url;
         // A FuckingFast part page: a fresh file link right before each transfer.
-        if (FuckingFast::IsPageUrl(part.url)) {
+        const bool resolved = FuckingFast::IsPageUrl(part.url);
+        if (resolved) {
             switch (FuckingFast::Resolve(part.url, r.url, error)) {
                 case FuckingFast::Resolved::Ok: break;
                 case FuckingFast::Resolved::NeedsCheck:   // the queue asks refreshLinks, which says NeedsCheck
@@ -55,7 +56,10 @@ Hooks RealHooks() {
         }
         PrepareRequest(r);
         r.resume = true;
-        return Http::Download(r, path, progress, error, status);
+        Http::Result result = Http::Download(r, path, progress, error, status);
+        // The resolved link expired mid-download: retried later with a fresh one.
+        if (resolved && result == Http::Result::Failed && status) *status = FuckingFast::StatusAfterResolvedDownload(*status);
+        return result;
     };
     h.refreshLinks = [](Entry& entry, bool& needsCheck) {
         if (IsArtEntry(entry.consoleId)) return false;   // pack links don't expire
@@ -102,7 +106,10 @@ Hooks RealHooks() {
         }
         return Install(file, romDir, consoleId, tempDir);
     };
-    h.installSet = InstallSet;
+    h.installSet = [](const std::vector<std::string>& files, const std::string& romDir, const std::string& folderName,
+                      const std::string& tempDir, const std::function<void(long long, long long)>& progress) {
+        return InstallSet(files, romDir, folderName, tempDir, progress);
+    };
     h.installed = [] { Platform::RomsChanged(); };
     h.finished = [](const std::string& site, double speed, bool ok) { AppSiteStats().Record(site, speed, ok); };
     return h;

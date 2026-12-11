@@ -118,7 +118,12 @@ std::vector<std::vector<std::string>> ArchiveSets(const std::vector<std::string>
         for (auto& p : v.second) set.push_back(p.second);
         sets.push_back(set);
     }
-    std::sort(singles.begin(), singles.end());
+    // "Changed_Setup_Files_Only" archives overwrite the main set's files: always last.
+    auto changed = [](const std::string& f) { return lower(f.substr(f.find_last_of('/') + 1)).find("changed_setup") != std::string::npos; };
+    std::sort(singles.begin(), singles.end(), [&](const std::string& a, const std::string& b) {
+        bool ca = changed(a), cb = changed(b);
+        return ca != cb ? cb : a < b;
+    });
     for (auto& s : singles) sets.push_back({s});
     return sets;
 }
@@ -135,7 +140,8 @@ std::string FolderNameFor(const std::string& title) {
 }
 
 InstallResult InstallSet(const std::vector<std::string>& files, const std::string& romDir,
-                         const std::string& folderName, const std::string& tempDir) {
+                         const std::string& folderName, const std::string& tempDir,
+                         const std::function<void(long long, long long)>& progress) {
     InstallResult out;
     const std::string work = tempDir + "/" + folderName, target = romDir + "/" + folderName;
     RemoveTree(tempDir);   // leftovers from an interrupted run
@@ -151,10 +157,28 @@ InstallResult InstallSet(const std::vector<std::string>& files, const std::strin
     {
         static std::mutex extracting;   // as in Install()
         std::lock_guard<std::mutex> lock(extracting);
-        for (const auto& set : ArchiveSets(files)) {
+        const auto sets = ArchiveSets(files);
+        // Progress: archive bytes read so far, of all the sets' archive files.
+        long long total = 0, before = 0;
+        for (const auto& set : sets)
+            for (const auto& f : set) {
+                struct stat st{};
+                if (stat(f.c_str(), &st) == 0) total += (long long)st.st_size;
+            }
+        for (const auto& set : sets) {
             std::string error;
-            if (!Archive::ExtractVolumes(set, work, &error))
+            long long setBytes = 0;
+            std::function<void(long long, long long)> setProgress;
+            if (progress && total > 0)
+                setProgress = [&](long long done, long long) { progress(std::min(total, before + done), total); };
+            if (!Archive::ExtractVolumes(set, work, &error, setProgress))
                 return fail("Couldn't unpack " + baseName(set.front()) + ": " + error);
+            for (const auto& f : set) {
+                struct stat st{};
+                if (stat(f.c_str(), &st) == 0) setBytes += (long long)st.st_size;
+            }
+            before += setBytes;
+            if (progress && total > 0) progress(std::min(total, before), total);
         }
     }
     for (const std::string& f : files) {
@@ -169,7 +193,8 @@ InstallResult InstallSet(const std::vector<std::string>& files, const std::strin
     const bool hadOld = rename(target.c_str(), aside.c_str()) == 0;
     const bool moved = g_moveHook ? g_moveHook(work, target) : MoveFile(work, target);
     if (!moved) {
-        RemoveTree(target);
+        // Nothing of ours is at `target` (MoveFile leaves nothing there on failure); if
+        // the old folder couldn't be set aside it's still there, and stays.
         if (hadOld) rename(aside.c_str(), target.c_str());
         return fail("Couldn't move the files to " + target);
     }
