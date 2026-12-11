@@ -381,12 +381,14 @@ struct FakeNet {
     std::vector<std::string> setFolders;
     int setFailures = 0;
     bool holdSet = false;          // installSet waits until released (releaseSet)
+    bool holdStop = false;         // a stopped transfer takes until releaseStop to return (a slow card)
     bool setHolding = false;       // installSet is waiting
     int sizeCalls = 0;             // remoteSize calls
     int installCalls = 0;   // the single-file install hook
 
     void release() { { std::lock_guard<std::mutex> l(m); hold = false; } cv.notify_all(); }
     void releaseSet() { { std::lock_guard<std::mutex> l(m); holdSet = false; } cv.notify_all(); }
+    void releaseStop() { { std::lock_guard<std::mutex> l(m); holdStop = false; } cv.notify_all(); }
     bool setHoldingNow() { std::lock_guard<std::mutex> l(m); return setHolding; }
     int holdingNow() { std::lock_guard<std::mutex> l(m); return holding; }
     std::vector<std::string> callList() { std::lock_guard<std::mutex> l(m); return calls; }
@@ -438,7 +440,11 @@ struct FakeNet {
                             l.unlock();
                             bool go = progress(have, total);
                             l.lock();
-                            if (!go) { --holding; return Http::Result::Canceled; }
+                            if (!go) {
+                                --holding;
+                                cv.wait(l, [this] { return !holdStop; });
+                                return Http::Result::Canceled;
+                            }
                             cv.wait_for(l, std::chrono::milliseconds(10));
                         }
                         --holding;
@@ -631,6 +637,28 @@ void testQueue() {
         checkState(q, id, State::Done, "pause: done");
         check(net.startSizes.size() == 2 && net.startSizes[1] == 40000, "pause: resumed from the .part");
         check(readFile(rom + "/a.gba") == big, "pause: file complete and right");
+    }
+    {   // pausing shows at once, before the transfer has stopped
+        std::string rom = tempDir("q_pausing");
+        FakeNet net;
+        net.files["u/a.gba"] = big;
+        net.hold = true;
+        net.holdStop = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        q.add(game("A", {"u/a.gba"}));
+        int id = idOf(q, "A");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "pausing: halfway");
+        q.pause(id);
+        auto e = entry(q, id);
+        check(e && e->state == State::Downloading && Downloads::ProgressLine(*e) == "Pausing\xE2\x80\xA6", "pausing: says so right away",
+              e ? Downloads::ProgressLine(*e) : "");
+        net.releaseStop();
+        check(waitFor([&] { return stateOf(q, id) == State::Paused; }), "pausing: then paused");
+        e = entry(q, id);
+        check(e && Downloads::ProgressLine(*e).find("Pausing") == std::string::npos, "pausing: no longer once paused");
+        net.release();
+        q.cancel(id);
+        q.waitIdle(5000);
     }
     {   // cancel_removes_partial_files
         FakeNet net2;
