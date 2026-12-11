@@ -127,6 +127,15 @@ void ListScreen::runSiteFilter(const std::string& search, const std::vector<int>
     applyNewResult(result.first, result.second, true);
 }
 
+// The next page: of the site's search / filter results while they're shown, else of the
+// list (MenuApplication fetches it in the background).
+void ListScreen::requestPage(int page) {
+    loadingMore = true;
+    if (filterActive) runSitePaginate(page);
+    else if (onPageChange) onPageChange(page);
+    else loadingMore = false;
+}
+
 void ListScreen::runSitePaginate(int page) {
     if (scraper) {
         auto result = filterActive ? scraper->filterGames(consoleUrl, filterSearch, filterChoices, page)
@@ -433,8 +442,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // rows are still left below, so scrolling doesn't wait for it.
     if (!loadingMore && onPageChange && pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages &&
         (float)totalRows - (scrollPos + visibleRowsF) < 2.0f * visibleRowsF) {
-        loadingMore = true;
-        onPageChange(pagination.currentPage + 1);
+        requestPage(pagination.currentPage + 1);
     }
 
     // Queue cover downloads for visible + next rows (never load synchronously here).
@@ -716,8 +724,7 @@ void ListScreen::scrollRows(float rows) {
     // At the bottom: load the next page (it appears below).
     if (rows > 0 && scrollPos >= maxScroll - 0.01f && pagination.totalPages > 1 &&
         pagination.currentPage < pagination.totalPages && onPageChange && !loadingMore) {
-        loadingMore = true;
-        onPageChange(pagination.currentPage + 1);
+        requestPage(pagination.currentPage + 1);
     }
 }
 
@@ -806,10 +813,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                     if (moveSound) { Mix_PlayChannel(-1, moveSound, 0); }
                     centerOnSelection();
                 } else if (pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages && onPageChange) {
-                    if (!loadingMore) {
-                        loadingMore = true;
-                        onPageChange(pagination.currentPage + 1);
-                    }
+                    if (!loadingMore) requestPage(pagination.currentPage + 1);
                 }
                 break;
             case BUTTON_DPAD_LEFT:
@@ -830,7 +834,8 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                     if (targetPage < 1) break;
                     {
                         if (!scraper) return;
-                        auto result = scraper->fetchGames(pagination.baseUrl, targetPage);
+                        auto result = filterActive ? scraper->filterGames(consoleUrl, filterSearch, filterChoices, targetPage)
+                                                   : scraper->fetchGames(pagination.baseUrl, targetPage);
                         items = result.first; pagination = result.second; applyArt(0);
                         selectedIndex = 0; scrollPos = scrollTarget = 0.0f; textures.clear(); textures.resize(items.size(), nullptr);
                     }
@@ -844,7 +849,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                     if (newIndex >= items.size()) newIndex = items.size() - 1;
                     selectedIndex = newIndex;
                     centerOnSelection();
-                    onPageChange(pagination.currentPage + 1);
+                    if (!loadingMore) requestPage(pagination.currentPage + 1);
                 }
                 break;
             case BUTTON_B: // B = Go back

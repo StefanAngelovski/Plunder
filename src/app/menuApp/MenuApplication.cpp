@@ -372,7 +372,7 @@ void MenuApplication::handleGamesLoaded(GameListData* gameData) {
     auto listScreen = std::dynamic_pointer_cast<ListScreen>(currentScreen);
     if (listScreen && gameData->pagination.currentPage > 1) {
         listScreen->setLoadingMore(false);
-        listScreen->appendItems(gameData->games, gameData->pagination);
+        if (!listScreen->showsFilterResults()) listScreen->appendItems(gameData->games, gameData->pagination);
         delete gameData;
         return;
     }

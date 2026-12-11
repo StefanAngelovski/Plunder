@@ -181,6 +181,8 @@ public:
     void appendItems(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination);
 
     void setLoadingMore(bool loading) { loadingMore = loading; }
+    // Showing the site's search / filter results: a page of the plain list arriving now is stale.
+    bool showsFilterResults() const { return filterActive; }
 
     // Shown in the footer, e.g. "catalog updated 3 h ago".
     void setSourceNote(const std::string& note) { sourceNote = note; }
@@ -200,5 +202,6 @@ private:
     // Split out bulky constructor site-specific code for readability
     void runSiteFilter(const std::string& search, const std::vector<int>& choices);
     void runSitePaginate(int page);
+    void requestPage(int page);
     void applyNewResult(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination, bool replace = true);
 };
