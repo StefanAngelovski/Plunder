@@ -19,6 +19,7 @@
 #include "../../art/SteamMedia.h"
 #include "../../net/Http.h"
 #include <json-c/json.h>
+#include "../../ui/Effects.h"
 #include <set>
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
@@ -153,13 +154,15 @@ void GameDetailsScreen::renderBackdrop(SDL_Renderer* renderer, float scroll) {
     SDL_SetRenderDrawColor(renderer, dark.r, dark.g, dark.b, 255);
     SDL_RenderClear(renderer);
     SDL_Texture* src = backdropSource();
-    if (src != blurOf_) {
+    const bool fx = ui::EffectsOn();
+    if (src != blurOf_ || (!fx && blurTex_)) {
         if (blurTex_) SDL_DestroyTexture(blurTex_);
-        blurTex_ = src ? MakeBlurredTexture(renderer, src) : nullptr;
-        blurOf_ = src;
+        blurTex_ = (src && fx) ? MakeBlurredTexture(renderer, src) : nullptr;
+        blurOf_ = fx ? src : nullptr;   // effects back on: blur again
     }
     if (blurTex_) drawFill(renderer, blurTex_, SDL_Rect{-40, -40, W + 80, H + 80}, 255);
-    else if (src) drawFill(renderer, src, SDL_Rect{0, 0, W, H}, 90);
+    else if (src && fx) drawFill(renderer, src, SDL_Rect{0, 0, W, H}, 90);
+    // Effects off: just the dark fill (the overlay below tints it).
     SDL_SetRenderDrawColor(renderer, dark.r, dark.g, dark.b, 150);
     SDL_Rect all{0, 0, W, H};
     SDL_RenderFillRect(renderer, &all);

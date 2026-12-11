@@ -19,6 +19,7 @@
 #include "../settingsScreen/include/RomFoldersScreen.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Prefs.h"
+#include "../../ui/Effects.h"
 #include <regex>
 #include <json-c/json.h>
 
@@ -126,7 +127,10 @@ void MenuApplication::run() {
     Uint32 now = SDL_GetTicks();
     const Uint32 frameDelay = 16; // fixed ~60 FPS
     if (needsRedraw || now - lastFrame >= frameDelay) {
+            const Uint32 t0 = SDL_GetTicks();
             menuSystem->render();   // draws and presents the frame
+            // Includes any vsync wait inside the present: a 60 Hz display reads ~16 ms.
+            ui::EffectsFrameMonitor().add((float)(SDL_GetTicks() - t0));
             lastFrame = now;
             needsRedraw = false;
         }
@@ -220,7 +224,10 @@ void MenuApplication::updateLayoutSize() {
     int w = 0, h = 0;
     if (SDL_GetRendererOutputSize(renderer, &w, &h) != 0 || w <= 0 || h <= 0) return;
     static bool prefsLoaded = false;
-    if (!prefsLoaded) { ui::Prefs::Instance().Load(Platform::AppPath("config.json")); prefsLoaded = true; }
+    if (!prefsLoaded) { ui::Prefs::Instance().Load(Platform::AppPath("config.json")); prefsLoaded = true;
+        // Test hook for the screenshot harness: PLUNDER_REDUCE_EFFECTS=1 forces Reduce effects on.
+        if (const char* e = std::getenv("PLUNDER_REDUCE_EFFECTS")) if (*e == '1') ui::Prefs::Instance().setReduceEffects(ui::Tristate::On);
+    }
     static const bool isTv = Platform::IsTv();
     const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride());
     const ui::LayoutInfo info = ui::MakeLayout(cls, w, h);

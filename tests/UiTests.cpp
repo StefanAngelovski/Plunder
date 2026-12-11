@@ -8,6 +8,7 @@
 #include "../src/ui/Type.h"
 #include "../src/ui/Layout.h"
 #include "../src/ui/Prefs.h"
+#include "../src/ui/Effects.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -142,6 +143,42 @@ int main() {
         CHECK(access((path + ".tmp").c_str(), F_OK) != 0);
     }
     unlink(path.c_str());
+
+    {
+        FrameMonitor m;
+        for (int i = 0; i < 120; ++i) m.add(16.0f);
+        CHECK(!m.slow());
+        FrameMonitor m2;
+        for (int i = 0; i < 119; ++i) m2.add(30.0f);
+        CHECK(!m2.slow());   // not enough frames yet
+        m2.add(30.0f);
+        CHECK(m2.slow());
+        for (int i = 0; i < 120; ++i) m2.add(16.0f);
+        CHECK(m2.slow());    // stays slow once tripped
+        m2.reset();
+        CHECK(!m2.slow());
+        for (int i = 0; i < 120; ++i) m2.add(16.0f);
+        CHECK(!m2.slow());
+        FrameMonitor m3;     // one old spike rolls out of the window
+        m3.add(500.0f);
+        for (int i = 0; i < 130; ++i) m3.add(16.0f);
+        CHECK(!m3.slow());
+    }
+    {
+        Prefs& p = Prefs::Instance();
+        p.setReduceEffects(Tristate::On);
+        CHECK(!EffectsOn());
+        p.setReduceEffects(Tristate::Off);
+        CHECK(EffectsOn());
+        p.setReduceEffects(Tristate::Auto);
+        CHECK(EffectsOn());
+        for (int i = 0; i < 120; ++i) EffectsFrameMonitor().add(40.0f);
+        CHECK(!EffectsOn());
+        p.setReduceEffects(Tristate::Off);
+        CHECK(EffectsOn());   // the user's Off wins over a slow monitor
+        EffectsFrameMonitor().reset();
+        p.setReduceEffects(Tristate::Auto);
+    }
 
     if (failures == 0) std::printf("ui tests passed\n");
     return failures ? 1 : 0;

@@ -2,6 +2,7 @@
 #include "include/Touch.h"
 #include "../app/ControllerButtons.h"
 #include "include/Theme.h"
+#include "../ui/Effects.h"
 
 #include <algorithm>
 #include <cctype>
@@ -399,14 +400,14 @@ void StrokeRoundedRect(SDL_Renderer* renderer, const SDL_Rect& rect, int radius,
 }
 
 void DrawShadow(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, int blur, Uint8 alpha, int offsetY) {
-    if (blur <= 0 || alpha == 0) return;
+    if (blur <= 0 || alpha == 0 || !ui::EffectsOn()) return;
     radius = std::max(0, std::min(radius, std::min(rect.w, rect.h) / 2));
     SDL_Rect d{rect.x - blur, rect.y - blur + offsetY, rect.w + 2 * blur, rect.h + 2 * blur};
     drawNine(renderer, getShape(renderer, SK_SHADOW, radius, blur), d, SDL_Color{0, 0, 0, alpha});
 }
 
 void DrawGlow(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, int blur, SDL_Color color) {
-    if (blur <= 0 || color.a == 0) return;
+    if (blur <= 0 || color.a == 0 || !ui::EffectsOn()) return;
     radius = std::max(0, std::min(radius, std::min(rect.w, rect.h) / 2));
     SDL_Rect d{rect.x - blur, rect.y - blur, rect.w + 2 * blur, rect.h + 2 * blur};
     drawNine(renderer, getShape(renderer, SK_SHADOW, radius, blur), d, color);
@@ -579,7 +580,7 @@ void DrawIcon(SDL_Renderer* renderer, Uint32 codepoint, int cx, int cy, int size
 
 // ---- Blur ---------------------------------------------------------------------------------
 SDL_Texture* MakeBlurredTexture(SDL_Renderer* renderer, SDL_Texture* src, int smallWidth) {
-    if (!renderer || !src || !SDL_RenderTargetSupported(renderer)) return nullptr;
+    if (!renderer || !src || !SDL_RenderTargetSupported(renderer) || !ui::EffectsOn()) return nullptr;
     int w = 0, h = 0;
     if (SDL_QueryTexture(src, nullptr, nullptr, &w, &h) != 0 || w <= 0 || h <= 0) return nullptr;
     SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
