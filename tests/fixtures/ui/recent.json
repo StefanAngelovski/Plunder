@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "games": [
+    {
+      "gameUrl": "fixture://mecha-garden",
+      "title": "Mecha Garden",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover3.png",
+      "consoleName": "Game Boy Advance",
+      "openedAt": 1765540000
+    },
+    {
+      "gameUrl": "fixture://coral-reef-rescue",
+      "title": "Coral Reef Rescue",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover5.png",
+      "consoleName": "Game Boy Advance",
+      "openedAt": 1765530000
+    },
+    {
+      "gameUrl": "fixture://sky-courier",
+      "title": "Sky Courier",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover8.png",
+      "consoleName": "Game Boy Advance",
+      "openedAt": 1765520000
+    },
+    {
+      "gameUrl": "fixture://neon-brawlers",
+      "title": "Neon Brawlers",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover6.png",
+      "consoleName": "Game Boy Advance",
+      "openedAt": 1765510000
+    },
+    {
+      "gameUrl": "fixture://turbo-kart",
+      "title": "Turbo Kart Advance",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover2.png",
+      "consoleName": "Game Boy Advance",
+      "openedAt": 1765500000
+    }
+  ]
+}

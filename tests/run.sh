@@ -62,5 +62,5 @@ refuse media.tsv 'Beta'
 refuse media.tsv 'kirby'
 [ $fail = 0 ] && echo "artpack checks passed" || exit 1
 
-g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/UiTests.cpp src/ui/Type.cpp src/ui/LayoutMath.cpp src/ui/Layout.cpp src/ui/Prefs.cpp src/ui/Effects.cpp src/ui/Glyphs.cpp src/art/CoverShape.cpp -o "$out/ui_tests" -ljson-c
+g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/UiTests.cpp src/ui/Type.cpp src/ui/LayoutMath.cpp src/ui/Layout.cpp src/ui/Prefs.cpp src/ui/Effects.cpp src/ui/Glyphs.cpp src/ui/RecentGames.cpp src/app/homeScreen/HomeModel.cpp src/art/CoverShape.cpp -o "$out/ui_tests" -ljson-c
 "$out/ui_tests"

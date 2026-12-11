@@ -34,7 +34,9 @@ enum EventCode {
     EVENT_CONSOLES_LOADED = 1, 
     EVENT_GAMES_LOADED = 2, 
     EVENT_GAME_DETAILS_LOADED = 3, 
+    EVENT_HOME_ADDED = 4,
     EVENT_PATCH_NOTES_LOADED = 99 };
+struct HomeAdded { std::string site; std::vector<ListItem> games; };
 // =============================================================================== //
 
 MenuApplication::MenuApplication() {}
@@ -88,8 +90,16 @@ bool MenuApplication::initialize() {
     // Fixtures: the sample queue, never saved (an empty state file).
     downloads_ = std::make_unique<Downloads::Queue>(Downloads::RealHooks(), fixtures_ ? "" : Platform::AppPath("downloads/queue.json"),
                                                    Downloads::DefaultSlots());
-    if (fixtures_) downloads_->loadFixture(Platform::AppPath("fixtures/ui/queue.json"), Platform::AppPath("fixtures/ui"));
-    else downloads_->load();
+    // PLUNDER_START=home-new (first run) and home-recent (nothing downloading) leave fixtures out.
+    const char* startEnv = SDL_getenv("PLUNDER_START");
+    const std::string start = startEnv ? startEnv : "";
+    if (fixtures_ && start != "home-new" && start != "home-recent")
+        downloads_->loadFixture(Platform::AppPath("fixtures/ui/queue.json"), Platform::AppPath("fixtures/ui"));
+    else if (!fixtures_) downloads_->load();
+    // Recently opened games. Fixtures: the sample list, kept in memory only (never saved over the real one).
+    if (!fixtures_) recent_.load(Platform::AppPath("recent.json"));
+    else if (start != "home-new") recent_.load(Platform::AppPath("fixtures/ui/recent.json"), Platform::AppPath("fixtures/ui"));
+    if (fixtures_) loadFixtureGames();
     Downloads::SetApp(downloads_.get());
     downloadsNotifier_ = std::thread(&MenuApplication::notifyDownloads, this);
     buildSiteRegistry();
@@ -191,6 +201,16 @@ void MenuApplication::processEvent(const SDL_Event& e) {
             case EVENT_CONSOLES_LOADED: if (staleLoad(e)) { delete static_cast<std::vector<ListItem>*>(e.user.data1); return; } handleConsolesLoaded(static_cast<std::vector<ListItem>*>(e.user.data1)); return;
             case EVENT_GAMES_LOADED: if (staleLoad(e)) { delete static_cast<GameListData*>(e.user.data1); return; } handleGamesLoaded(static_cast<GameListData*>(e.user.data1)); return;
             case EVENT_GAME_DETAILS_LOADED: if (staleLoad(e)) { delete static_cast<DetailsWithTexture*>(e.user.data1); return; } handleGameDetailsLoaded(static_cast<DetailsWithTexture*>(e.user.data1)); return;
+            case EVENT_HOME_ADDED: {
+                // Dropped when the stack was cleared since, or Home isn't on screen (it asks again when it is).
+                auto* added = static_cast<HomeAdded*>(e.user.data1);
+                if (home_) {
+                    if (staleLoad(e) || !menuSystem->atHome()) home_->recentlyAddedDropped();
+                    else home_->setRecentlyAdded(added->site, std::move(added->games));
+                }
+                delete added;
+                return;
+            }
             case EVENT_PATCH_NOTES_LOADED: handlePatchNotesLoaded(static_cast<std::vector<std::string>*>(e.user.data1)); return;
             default: break;
         }
@@ -549,7 +569,81 @@ void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex
     screen->setSource(currentSite, detailsWithTex->gameUrl, detailsWithTex->listCoverUrl);
     screen->setListTitle(detailsWithTex->listTitle);
     menuSystem->pushScreen(screen);
+    // Home's "Continue browsing" (and its hero): the games opened lately.
+    const GameDetails& d = detailsWithTex->details;
+    ui::RecentGame g;
+    g.gameUrl = detailsWithTex->gameUrl;
+    g.title = !detailsWithTex->listTitle.empty() ? detailsWithTex->listTitle : d.title;
+    g.site = currentSite;
+    g.coverUrl = !detailsWithTex->listCoverUrl.empty() ? detailsWithTex->listCoverUrl : d.iconUrl;
+    g.consoleName = d.consoleName;
+    g.openedAt = (long long)std::time(nullptr);
+    recordRecent(g);
     delete detailsWithTex;
+}
+
+void MenuApplication::recordRecent(const ui::RecentGame& game) {
+    recent_.add(game);
+    if (!fixtures_) recent_.save(Platform::AppPath("recent.json"));
+}
+
+void MenuApplication::openGameFromHome(const ListItem& game, SDL_Texture* cover) {
+    if (fixtures_) { openFixtureGame(game.downloadUrl, cover); return; }
+    const int siteIdx = findSiteIndexById(game.site);
+    if (siteIdx < 0) return;
+    currentSiteIndex = siteIdx;              // details and downloads use this site's scraper
+    currentSite = game.site;
+    currentConsoleName = game.console;       // and this console's ROM folder
+    auto scraper = currentScraper();
+    if (scraper && scraper->opensList(game.downloadUrl)) {   // a ROM pack: its files
+        menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading files..."));
+        fetchGamesAsync(game.downloadUrl, 1, false, game.label);
+        return;
+    }
+    menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading game details..."));
+    fetchGameDetailsAsync(game, cover, game.console);
+}
+
+void MenuApplication::fetchRecentlyAddedAsync(const std::string& site, const std::string& consoleName) {
+    if (fixtures_) {   // offline: the sample games
+        if (home_) home_->setRecentlyAdded(site, fixtureItems_);
+        return;
+    }
+    const int idx = findSiteIndexById(site);
+    auto scraper = idx >= 0 ? siteRegistry[idx].scraper : nullptr;
+    if (!scraper) {   // a site that's gone: no row (and no asking again)
+        if (home_) home_->setRecentlyAdded(site, {});
+        return;
+    }
+    const unsigned gen = menuSystem->navGeneration();
+    std::thread([scraper, site, consoleName, gen]() {
+        auto* out = new HomeAdded{site, {}};
+        // The site's consoles (catalog first, as the console list does), then the one the
+        // last game was on: same label, else the same ROM folder, else the only one.
+        std::vector<ListItem> consoles;
+        if (scraper->browseFromCatalog() && !scraper->builtInConsoles()) consoles = Catalog::Consoles(site);
+        if (consoles.empty()) consoles = scraper->fetchConsoles();
+        const std::string wantName = UiUtils::StripTrailingCount(consoleName);
+        const std::string wantFolder = getFolderForScrapedConsole(consoleName);
+        const ListItem* pick = nullptr;
+        for (const auto& c : consoles)
+            if (!pick && UiUtils::StripTrailingCount(c.label) == wantName) pick = &c;
+        for (const auto& c : consoles)
+            if (!pick && !wantFolder.empty() && getFolderForScrapedConsole(c.label) == wantFolder) pick = &c;
+        if (!pick && consoles.size() == 1) pick = &consoles[0];
+        if (pick && !pick->downloadUrl.empty()) {
+            auto page = scraper->fetchGames(pick->downloadUrl, 1);
+            for (auto& g : page.first) {
+                if (out->games.size() >= ui::RecentGames::kMax) break;
+                g.site = site;
+                if (g.console.empty()) g.console = UiUtils::StripTrailingCount(pick->label);
+                out->games.push_back(std::move(g));
+            }
+        }
+        SDL_Event event; SDL_zero(event);
+        event.type = SDL_USEREVENT; event.user.code = EVENT_HOME_ADDED; event.user.data1 = out; event.user.data2 = (void*)(uintptr_t)gen;
+        SDL_PushEvent(&event);
+    }).detach();
 }
 
 void MenuApplication::handlePatchNotesLoaded(std::vector<std::string>* linesPtr) {
@@ -797,9 +891,6 @@ void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
 }
 
 void MenuApplication::setupScreens() {
-    auto carousel = std::make_shared<CarouselMenuScreen>("Home");
-    carousel->setSubtitle("Plunder  v" + std::string(PLUNDER_VERSION));
-    carousel->setShowBackHint(false);
     auto loadRomSite = [this](size_t siteIdx) {
         if (siteIdx >= siteRegistry.size()) return;
         currentSiteIndex = (int)siteIdx;
@@ -838,14 +929,11 @@ void MenuApplication::setupScreens() {
         };
         menuSystem->pushScreen(search);
     };
-    carousel->addItem("Rom Sites", "", openSites);
-    carousel->addItem("Search", "", openSearch);
-    carousel->addItem("Downloads", "images/mainmenu/downloads.png", [this]() { menuSystem->openDownloads(); });
-    carousel->addItem("Patch Notes", "", [this]() {
+    auto openPatchNotes = [this]() {
         auto patchScreen = std::make_shared<PatchNotesScreen>();
         menuSystem->pushScreen(patchScreen);
         fetchPatchNotesAsync(patchScreen);
-    });
+    };
     auto openArtwork = [this]() { menuSystem->pushScreen(std::make_shared<ArtworkScreen>()); };
     auto openSettings = [this, openArtwork]() {
         auto showThemes = [this]() {
@@ -860,8 +948,6 @@ void MenuApplication::setupScreens() {
             openArtwork
         ));
     };
-    carousel->addItem("Settings", "", openSettings);
-    carousel->addItem("Exit", "", [this]() { running = false; });
     // The Guide menu (Guide button, Esc on Home, left-edge swipe): the same destinations.
     using namespace UiUtils;
     // Indices into the list below, which the portrait tab bar also uses (Sites, Search, Downloads, Settings).
@@ -881,24 +967,31 @@ void MenuApplication::setupScreens() {
         if (sm.active <= 0) return std::string();
         return std::to_string(sm.active) + " downloading" + (sm.percent >= 0 ? " \xC2\xB7 " + std::to_string(sm.percent) + "%" : std::string());
     });
-    menuSystem->pushScreen(carousel);
+    // Home, the start screen (the bottom of the stack: the menu's Home clears back to it).
+    HomeScreen::Actions actions;
+    actions.openGame = [this](const ListItem& game, SDL_Texture* cover) { openGameFromHome(game, cover); };
+    actions.openSites = openSites;
+    actions.loadRecentlyAdded = [this](const std::string& site, const std::string& console) { fetchRecentlyAddedAsync(site, console); };
+    home_ = std::make_shared<HomeScreen>(&recent_, actions);
+    menuSystem->pushScreen(home_);
     // The Downloads screen, from the carousel, the downloads pill or a game page (never twice on top).
     menuSystem->setOpenDownloads([this]() {
         if (std::dynamic_pointer_cast<DownloadsScreen>(menuSystem->getCurrentScreen())) return;
         menuSystem->pushScreen(std::make_shared<DownloadsScreen>());
     });
-    openStartScreen(carousel);
+    openStartScreen({{"sites", openSites}, {"settings", openSettings}, {"search", openSearch}, {"patch-notes", openPatchNotes},
+                     {"downloads", [this]() { menuSystem->openDownloads(); }}});
 }
 
 // ===================== Screenshot harness ===================== //
 // PLUNDER_START=<screen> opens a screen at start. The one place to add screens that come later.
-void MenuApplication::openStartScreen(const std::shared_ptr<CarouselMenuScreen>& home) {
+void MenuApplication::openStartScreen(const std::map<std::string, std::function<void()>>& destinations) {
     const char* env = SDL_getenv("PLUNDER_START");
     const std::string start = env ? env : "home";
-    if (start == "home") return;
-    if (start == "sites") { home->activate("Rom Sites"); return; }
-    if (start == "downloads") { home->activate("Downloads"); return; }
-    if (start == "settings") { home->activate("Settings"); return; }
+    if (start == "home" || start == "home-new" || start == "home-recent") return;   // the fixtures differ (initialize)
+    if (start == "home-touch") { UiUtils::SetTouchMode(true); return; }              // as after a tap: no focus, Menu button
+    auto dest = destinations.find(start);
+    if (dest != destinations.end()) { dest->second(); return; }
     if (start == "grid") { openFixtureGames(false); return; }
     if (start == "game") { openFixtureGames(true); return; }
     if (start == "kit-grid" || start == "kit-grid-scrolled") {   // ui::Grid and ui::Row
@@ -915,8 +1008,9 @@ void MenuApplication::openStartScreen(const std::shared_ptr<CarouselMenuScreen>&
     std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
 }
 
-// The sample games of fixtures/ui/games.json as a game list; the first game's page on top if asked.
-void MenuApplication::openFixtureGames(bool openFirstGame) {
+// The sample games of fixtures/ui/games.json, once at start in fixtures mode. Their ids
+// ("fixture://pocket-quest") are the ones queue.json and recent.json use.
+void MenuApplication::loadFixtureGames() {
     const std::string dir = Platform::AppPath("fixtures/ui");
     json_object* root = json_object_from_file((dir + "/games.json").c_str());
     if (!root) { std::cerr << "Fixtures not found in " << dir << std::endl; return; }
@@ -924,8 +1018,6 @@ void MenuApplication::openFixtureGames(bool openFirstGame) {
         json_object* v = nullptr;
         return json_object_object_get_ex(o, k, &v) ? std::string(json_object_get_string(v)) : std::string();
     };
-    std::vector<ListItem> items;
-    std::vector<GameDetails> details;
     json_object* games = nullptr;
     json_object_object_get_ex(root, "games", &games);
     for (size_t i = 0; games && i < json_object_array_length(games); ++i) {
@@ -933,13 +1025,14 @@ void MenuApplication::openFixtureGames(bool openFirstGame) {
         ListItem it;
         it.label = str(g, "label");
         it.imagePath = dir + "/" + str(g, "cover");
-        it.downloadUrl = "fixture://" + std::to_string(i);
+        const std::string id = str(g, "id");
+        it.downloadUrl = "fixture://" + (id.empty() ? std::to_string(i) : id);
         it.genre = str(g, "genre");
         it.rating = str(g, "rating");
         it.size = str(g, "size");
         it.site = str(root, "site");
         it.console = it.consoleName = str(root, "console");
-        items.push_back(it);
+        fixtureItems_.push_back(it);
         GameDetails d;
         d.title = it.label;
         d.iconUrl = it.imagePath;
@@ -951,23 +1044,46 @@ void MenuApplication::openFixtureGames(bool openFirstGame) {
         d.consoleName = it.console;
         d.mappedFolder = str(root, "consoleId");
         d.downloadUrl = "https://example.invalid/" + std::to_string(i) + ".zip";
-        details.push_back(d);
+        fixtureDetails_.push_back(d);
     }
-    const std::string title = str(root, "title");
+    fixtureTitle_ = str(root, "title");
     json_object_put(root);
-    if (items.empty()) return;
-    currentSite = items[0].site;
-    currentConsoleName = items[0].console;
-    auto list = std::make_shared<ListScreen>(title, currentSite, items, renderer, [](const ListItem&) {}, nullptr, PaginationInfo());
+}
+
+// The sample games as a game list; the first game's page on top if asked.
+void MenuApplication::openFixtureGames(bool openFirstGame) {
+    if (fixtureItems_.empty()) return;
+    currentSite = fixtureItems_[0].site;
+    currentConsoleName = fixtureItems_[0].console;
+    auto list = std::make_shared<ListScreen>(fixtureTitle_, currentSite, fixtureItems_, renderer, [](const ListItem&) {}, nullptr, PaginationInfo());
     list->setTallGridMode(true);
     menuSystem->pushScreen(list);
-    if (!openFirstGame) return;
-    SDL_Texture* cover = IMG_LoadTexture(renderer, items[0].imagePath.c_str());
-    auto page = std::make_shared<GameDetailsScreen>(details[0], cover);
-    page->setPlaceholderLogo(Sites::LogoPath(currentSite));
-    page->setSource(currentSite, items[0].downloadUrl, items[0].imagePath);
-    page->setListTitle(title);
-    menuSystem->pushScreen(page);
+    if (openFirstGame) openFixtureGame(fixtureItems_[0].downloadUrl, nullptr);
+}
+
+bool MenuApplication::openFixtureGame(const std::string& url, SDL_Texture* cover) {
+    for (size_t i = 0; i < fixtureItems_.size(); ++i) {
+        if (fixtureItems_[i].downloadUrl != url) continue;
+        const ListItem& it = fixtureItems_[i];
+        currentSite = it.site;
+        currentConsoleName = it.console;
+        if (!cover) cover = IMG_LoadTexture(renderer, it.imagePath.c_str());   // kept for the app's life (screenshots only)
+        auto page = std::make_shared<GameDetailsScreen>(fixtureDetails_[i], cover);
+        page->setPlaceholderLogo(Sites::LogoPath(currentSite));
+        page->setSource(currentSite, it.downloadUrl, it.imagePath);
+        page->setListTitle(it.label);
+        menuSystem->pushScreen(page);
+        ui::RecentGame g;   // in memory only (recordRecent never saves in fixtures mode)
+        g.gameUrl = it.downloadUrl;
+        g.title = it.label;
+        g.site = it.site;
+        g.coverUrl = it.imagePath;
+        g.consoleName = it.console;
+        g.openedAt = (long long)std::time(nullptr);
+        recordRecent(g);
+        return true;
+    }
+    return false;
 }
 
 // PLUNDER_SCREENSHOT=<file.png>: after PLUNDER_SCREENSHOT_FRAMES frames (default 90) save the

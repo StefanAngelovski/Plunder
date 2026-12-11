@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "../../../catalog/include/Catalog.h"
+#include <functional>
 #include <map>
 #include <mutex>
 
@@ -7,6 +8,8 @@
 #include "../../Screen.h"
 #include "MenuScreen.h"
 #include "../../carousel/include/CarouselMenuScreen.h"
+#include "../../homeScreen/include/HomeScreen.h"
+#include "../../../ui/RecentGames.h"
 #include "../../screenListing/include/ListScreen.h"
 #include "../../loadingScreen/include/LoadingScreen.h"
 #include "../../gameDetailsScreen/include/GameDetailsScreen.h"
@@ -113,6 +116,14 @@ private:
     void handleGamesLoaded(GameListData* gameData);
     void handleGameDetailsLoaded(struct DetailsWithTexture* detailsWithTex);
     void handlePatchNotesLoaded(std::vector<std::string>* linesPtr);
+    // Home (the start screen) and the games opened lately (its hero and Continue browsing).
+    std::shared_ptr<HomeScreen> home_;
+    ui::RecentGames recent_;
+    void recordRecent(const ui::RecentGame& game);   // saved to recent.json (never in fixtures mode)
+    // A game from Home: its game page, through its own site (like a search result).
+    void openGameFromHome(const ListItem& game, SDL_Texture* cover);
+    // Home's "Recently added": the first page of `site`'s list for the console of the user's last game there.
+    void fetchRecentlyAddedAsync(const std::string& site, const std::string& consoleName);
     void updateCurrentScreenAnimations(bool& needsRedraw);
     void fetchConsolesAsync();
     void fetchGamesAsync(const std::string& baseUrl, int page, bool showLoadingScreen, const std::string& title = "");
@@ -120,8 +131,14 @@ private:
     static void fetchPatchNotesAsync(std::shared_ptr<PatchNotesScreen> patchScreen);
     void showNoInternetAndExit();
     // Screenshot harness (PLUNDER_SCREENSHOT, PLUNDER_START, PLUNDER_FIXTURES; see tools/ui/screenshots.sh).
-    void openStartScreen(const std::shared_ptr<CarouselMenuScreen>& home);
+    void openStartScreen(const std::map<std::string, std::function<void()>>& destinations);
     void openFixtureGames(bool openFirstGame);
+    // Fixtures mode: the sample games of fixtures/ui/games.json (ids "fixture://<id>", as in queue.json).
+    void loadFixtureGames();
+    bool openFixtureGame(const std::string& url, SDL_Texture* cover);   // its page; false if not a fixture game
+    std::vector<ListItem> fixtureItems_;
+    std::vector<GameDetails> fixtureDetails_;
+    std::string fixtureTitle_;
     void saveScreenshotIfDue();
     bool fixtures_ = false;
     std::string screenshotPath_;

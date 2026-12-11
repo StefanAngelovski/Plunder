@@ -5,6 +5,7 @@
   "site": "Hexrom",
   "games": [
     {
+      "id": "pocket-quest",
       "label": "Pocket Quest",
       "cover": "covers/cover1.png",
       "genre": "Adventure",
@@ -15,6 +16,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "turbo-kart",
       "label": "Turbo Kart Advance",
       "cover": "covers/cover2.png",
       "genre": "Racing",
@@ -25,6 +27,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "mecha-garden",
       "label": "Mecha Garden",
       "cover": "covers/cover3.png",
       "genre": "Platformer",
@@ -35,6 +38,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "starlight-tactics",
       "label": "Starlight Tactics",
       "cover": "covers/cover4.png",
       "genre": "Strategy",
@@ -45,6 +49,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "coral-reef-rescue",
       "label": "Coral Reef Rescue",
       "cover": "covers/cover5.png",
       "genre": "Puzzle",
@@ -55,6 +60,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "neon-brawlers",
       "label": "Neon Brawlers",
       "cover": "covers/cover6.png",
       "genre": "Fighting",
@@ -65,6 +71,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "moonlit-manor",
       "label": "Moonlit Manor",
       "cover": "covers/cover7.png",
       "genre": "Horror",
@@ -75,6 +82,7 @@
       "about": "A made-up game for screenshots. Explore, collect and race through a handful of colourful levels. This text only exists to test how long descriptions wrap on every screen size."
     },
     {
+      "id": "sky-courier",
       "label": "Sky Courier",
       "cover": "covers/cover8.png",
       "genre": "Action",

@@ -11,6 +11,8 @@
 #include "../src/ui/Effects.h"
 #include "../src/ui/Glyphs.h"
 #include "../src/ui/LayoutMath.h"
+#include "../src/ui/RecentGames.h"
+#include "../src/app/homeScreen/HomeModel.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -342,6 +344,93 @@ int main() {
         CHECK(tabs.footerH == plain.footerH + kTabBarHeight);                     // screens lay out above the bar
         CHECK(MakeLayout(SizeClass::Handheld, 1280, 720, true).tabBarH == 0);     // only portrait has one
         CHECK(MakeLayout(SizeClass::Handheld, 1280, 720, true).footerH == MakeLayout(SizeClass::Handheld, 1280, 720).footerH);
+    }
+
+    // --- Home: the hero and rows, and the recently opened games ---
+    {
+        using Downloads::Entry;
+        using Downloads::State;
+        auto entry = [](const std::string& url, State s) { Entry e; e.gameUrl = url; e.title = url; e.state = s; return e; };
+        auto recentGame = [](const std::string& url, long long at) { RecentGame g; g.gameUrl = url; g.title = url; g.site = "Hexrom"; g.openedAt = at; return g; };
+        ListItem added;
+        added.label = "New game";
+        added.downloadUrl = "https://site/new";
+
+        // An active download is the hero (over recents); paused and finished ones never are.
+        const std::vector<Entry> queue = {entry("paused", State::Paused), entry("done", State::Done), entry("queued", State::Queued),
+                                          entry("downloading", State::Downloading)};
+        const std::vector<RecentGame> recents = {recentGame("r2", 200), recentGame("r1", 100)};
+        HomeModel m = BuildHome(queue, recents, {added});
+        CHECK(m.heroKind == HomeModel::HeroKind::Download);
+        CHECK(m.heroDownload.gameUrl == "downloading");                 // downloading beats queued
+        CHECK(m.downloading.size() == 2);                               // the queued and the paused one, not the hero, not done
+        CHECK(m.downloading.size() == 2 && m.downloading[0].gameUrl == "queued" && m.downloading[1].gameUrl == "paused");   // active first
+        CHECK(m.recentlyAdded.size() == 1 && m.recentlyAdded[0].downloadUrl == "https://site/new");
+        CHECK(m.continueBrowsing.size() == 2);                          // the hero isn't a recent: all of them
+        CHECK(BuildHome({entry("q", State::Queued)}, {}, {}).heroKind == HomeModel::HeroKind::Download);
+
+        // No active download, some recents: the newest recent is the hero, the rest continue.
+        m = BuildHome({entry("paused", State::Paused), entry("done", State::Done)}, recents, {});
+        CHECK(m.heroKind == HomeModel::HeroKind::Recent);
+        CHECK(m.heroRecent.gameUrl == "r2");
+        CHECK(m.continueBrowsing.size() == 1 && m.continueBrowsing[0].gameUrl == "r1");
+        CHECK(m.downloading.size() == 1 && m.downloading[0].gameUrl == "paused");
+        CHECK(BuildHome({}, {recentGame("old", 1), recentGame("new", 9)}, {}).heroRecent.gameUrl == "new");   // newest by time
+
+        // Nothing at all: Pick a site, every row empty.
+        m = BuildHome({}, {}, {});
+        CHECK(m.heroKind == HomeModel::HeroKind::PickSite);
+        CHECK(m.downloading.empty() && m.recentlyAdded.empty() && m.continueBrowsing.empty());
+        CHECK(BuildHome({entry("done", State::Done), entry("c", State::Canceled)}, {}, {}).heroKind == HomeModel::HeroKind::PickSite);
+
+        // RecentGames: deduped by URL, newest first, at most 20, through a file and back.
+        RecentGames rg;
+        rg.add(recentGame("a", 1));
+        rg.add(recentGame("b", 2));
+        rg.add(recentGame("a", 3));                                     // opened again: moves to the front, once
+        CHECK(rg.all().size() == 2);
+        CHECK(rg.all().size() == 2 && rg.all()[0].gameUrl == "a" && rg.all()[0].openedAt == 3 && rg.all()[1].gameUrl == "b");
+        rg.add(recentGame("", 4));                                      // no URL: ignored
+        CHECK(rg.all().size() == 2);
+        for (int i = 0; i < 30; ++i) rg.add(recentGame("g" + std::to_string(i), 10 + i));
+        CHECK(rg.all().size() == RecentGames::kMax && RecentGames::kMax == 20);
+        CHECK(!rg.all().empty() && rg.all().front().gameUrl == "g29" && rg.all().back().gameUrl == "g10");   // the oldest fell off
+        RecentGame full = recentGame("https://hexrom.com/x", 1765500000);
+        full.title = "Pok\xC3\xA9mon \"Fire\" Red";
+        full.coverUrl = "https://hexrom.com/x.webp";
+        full.consoleName = "GBA ROMs (1963)";
+        rg.add(full);
+        char dir[] = "/tmp/plunder-ui-tests-XXXXXX";
+        CHECK(mkdtemp(dir) != nullptr);
+        const std::string path = std::string(dir) + "/recent.json";
+        CHECK(rg.save(path));
+        RecentGames back;
+        back.load(path);
+        CHECK(back.all().size() == rg.all().size());
+        bool same = back.all().size() == rg.all().size();
+        for (size_t i = 0; same && i < back.all().size(); ++i) {
+            const RecentGame &x = back.all()[i], &y = rg.all()[i];
+            same = x.gameUrl == y.gameUrl && x.title == y.title && x.site == y.site && x.coverUrl == y.coverUrl &&
+                   x.consoleName == y.consoleName && x.openedAt == y.openedAt;
+        }
+        CHECK(same);
+        // A file listed oldest first, with a duplicate: loaded newest first, once.
+        {
+            std::ofstream f(path);
+            f << R"({"version":1,"games":[{"gameUrl":"u1","title":"One","openedAt":5},{"gameUrl":"u2","title":"Two","openedAt":9},)"
+              << R"({"gameUrl":"u1","title":"One again","openedAt":7},{"gameUrl":"u3","coverUrl":"@DIR@/c.png","openedAt":1}]})";
+        }
+        back.load(path, "/fx");
+        CHECK(back.all().size() == 3);
+        CHECK(back.all().size() == 3 && back.all()[0].gameUrl == "u2" && back.all()[1].gameUrl == "u1" && back.all()[1].openedAt == 7);
+        CHECK(back.all().size() == 3 && back.all()[2].coverUrl == "/fx/c.png");
+        { std::ofstream f(path); f << "not json"; }
+        back.load(path);
+        CHECK(back.all().empty());                                      // broken file: empty, no crash
+        back.load(std::string(dir) + "/missing.json");
+        CHECK(back.all().empty());
+        std::remove(path.c_str());
+        rmdir(dir);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");
