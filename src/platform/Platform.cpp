@@ -1,6 +1,7 @@
 #include <atomic>
 #include "Platform.h"
 
+#include <cctype>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -207,7 +208,8 @@ std::string DefaultRomDir(const std::string& consoleId) {
 #endif
 }
 
-std::string CustomRomDir(const std::string& consoleId) {
+namespace {
+std::string storedRomDir(const std::string& consoleId) {
     std::string path;
     if (json_object* cfg = json_object_from_file(AppPath("config.json").c_str())) {
         json_object *folders = nullptr, *v = nullptr;
@@ -217,6 +219,29 @@ std::string CustomRomDir(const std::string& consoleId) {
         json_object_put(cfg);
     }
     return trimSlashes(path);
+}
+}  // namespace
+
+std::string CustomRomDir(const std::string& consoleId) {
+    std::string path = storedRomDir(consoleId);
+#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID)
+    // A console filed under its own name ("@windows", from FitGirl) has no row in ROM
+    // Folders; it uses the custom folder of the known console whose usual folder has that
+    // name (PC -> "windows").
+    if (path.empty() && consoleId.size() > 1 && consoleId[0] == '@') {
+        auto lower = [](std::string t) {
+            for (char& c : t) c = (char)std::tolower((unsigned char)c);
+            return t;
+        };
+        const std::string folder = lower(consoleId.substr(1));
+        for (const auto& known : kFolders) {
+            if (lower(RomFolder(known.first)) != folder) continue;
+            path = storedRomDir(known.first);
+            if (!path.empty()) break;
+        }
+    }
+#endif
+    return path;
 }
 
 bool SetCustomRomDir(const std::string& consoleId, const std::string& path) {
