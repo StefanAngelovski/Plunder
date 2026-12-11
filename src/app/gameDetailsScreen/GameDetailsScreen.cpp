@@ -770,8 +770,13 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
             case State::Queued: case State::Downloading: case State::Finishing:
                 menuSystem.openDownloads();
                 return;
-            case State::Paused: q->resume(queued->id); return;
-            case State::Failed: q->retry(queued->id); return;
+            case State::Paused: case State::Failed:
+                // FitGirl after a restart: no FuckingFast session yet, so its check comes first
+                // (passed -> startDownloadNow resumes/retries this entry).
+                if (!details.hostCheckUrl.empty() && !FuckingFast::HasSession()) { passHostCheck(); return; }
+                if (queued->state == State::Paused) q->resume(queued->id);
+                else q->retry(queued->id);
+                return;
             case State::Done:
                 showDownloadPopup = true;
                 downloadPopupMessage = queued->status;
@@ -803,6 +808,9 @@ void GameDetailsScreen::startDownloadNow() {
         q->retry(queued->id);
         return;
     }
+    // FitGirl's check passed for a paused/failed entry (after a restart): go on with its parts.
+    if (queued && !details.hostCheckUrl.empty() && queued->state == Downloads::State::Paused) { q->resume(queued->id); return; }
+    if (queued && !details.hostCheckUrl.empty() && queued->state == Downloads::State::Failed) { q->retry(queued->id); return; }
     userChose_ = true;   // no switching under a running download
     if (gameUrl_.empty()) gameUrl_ = details.downloadUrl;   // opened without a game page: the file names the entry
     Downloads::Entry entry = Downloads::EntryFor(details, site_, gameUrl_);
