@@ -6,6 +6,7 @@
 #include <SDL2/SDL_ttf.h>
 #include "../../Screen.h"
 #include "../../../ui/Menu.h"
+#include "../../../ui/LayoutMath.h"
 
 class MenuSystem {
 private:
@@ -16,6 +17,7 @@ private:
     std::function<void()> beforePresent_;
     float drawMs_ = 0;
     ui::GuideMenu guide_;
+    ui::NavToken nav_;   // bumped whenever the stack is cleared: older loads are stale
     void openMenuItem(int index);
 public:
     // What opens the Downloads screen (the header pill, the game page).
@@ -33,6 +35,9 @@ public:
     // A tap on something drawn last frame: the menu's items when it is open, else the screen's.
     void handleTap(int id);
     // Home = the bottom of the stack (the start screen).
+    // A background load takes navGeneration() when it starts; navStale() says the stack was cleared since.
+    unsigned navGeneration() const { return nav_.current(); }
+    bool navStale(unsigned captured) const { return nav_.stale(captured); }
     bool atHome() const { return screenStack.size() <= 1; }
     void openDownloads() { if (openDownloads_) openDownloads_(); }
     MenuSystem(SDL_Renderer* r, TTF_Font* f);

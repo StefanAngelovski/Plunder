@@ -161,6 +161,10 @@ void MenuApplication::stepFling(bool& needsRedraw) {
     needsRedraw = true;
 }
 
+bool MenuApplication::staleLoad(const SDL_Event& e) const {
+    return menuSystem->navStale((unsigned)(uintptr_t)e.user.data2);
+}
+
 void MenuApplication::notifyDownloads() {
     bool wasActive = false;
     Downloads::Notice last;
@@ -181,9 +185,10 @@ void MenuApplication::processEvent(const SDL_Event& e) {
     if (e.type == SDL_QUIT) { running = false; return; }
     if (e.type == SDL_USEREVENT) {
         switch (e.user.code) {
-            case EVENT_CONSOLES_LOADED: handleConsolesLoaded(static_cast<std::vector<ListItem>*>(e.user.data1)); return;
-            case EVENT_GAMES_LOADED: handleGamesLoaded(static_cast<GameListData*>(e.user.data1)); return;
-            case EVENT_GAME_DETAILS_LOADED: handleGameDetailsLoaded(static_cast<DetailsWithTexture*>(e.user.data1)); return;
+            // A load that began before the menu cleared the stack (data2 = its navigation generation) is dropped.
+            case EVENT_CONSOLES_LOADED: if (staleLoad(e)) { delete static_cast<std::vector<ListItem>*>(e.user.data1); return; } handleConsolesLoaded(static_cast<std::vector<ListItem>*>(e.user.data1)); return;
+            case EVENT_GAMES_LOADED: if (staleLoad(e)) { delete static_cast<GameListData*>(e.user.data1); return; } handleGamesLoaded(static_cast<GameListData*>(e.user.data1)); return;
+            case EVENT_GAME_DETAILS_LOADED: if (staleLoad(e)) { delete static_cast<DetailsWithTexture*>(e.user.data1); return; } handleGameDetailsLoaded(static_cast<DetailsWithTexture*>(e.user.data1)); return;
             case EVENT_PATCH_NOTES_LOADED: handlePatchNotesLoaded(static_cast<std::vector<std::string>*>(e.user.data1)); return;
             default: break;
         }
@@ -341,7 +346,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             touchStartTime_ = touchLastTime_ = SDL_GetTicks();
             touchHorizontal_ = false;
             touchVx_ = 0.0f;
-            touchEdge_ = ui::IsEdgeSwipe(e.button.x, e.button.x + 1000);   // started at the left edge: may open the menu
+            touchEdge_ = ui::InEdgeZone(e.button.x);   // started at the left edge: may open the menu
             return true;
         case SDL_MOUSEMOTION:
             if (touchBar_) {
@@ -350,13 +355,13 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 return true;
             }
             if (!touchDown_) return true;
-            if (menuSystem->menuOpen()) return true;   // the menu only takes taps
+            if (std::abs(e.motion.x - touchStartX_) > kTapSlop || std::abs(e.motion.y - touchStartY_) > kTapSlop) touchDragged_ = true;
+            if (menuSystem->menuOpen()) return true;   // the menu only takes taps (a drag is not one: touchDragged_ is set above)
             if (touchEdge_ && ui::IsEdgeSwipe(touchStartX_, e.motion.x)) {   // swipe in from the left edge
                 menuSystem->toggleMenu();
                 touchDown_ = touchEdge_ = false;
                 return true;
             }
-            if (std::abs(e.motion.x - touchStartX_) > kTapSlop || std::abs(e.motion.y - touchStartY_) > kTapSlop) touchDragged_ = true;
             {
                 // Finger speed (smoothed), for flicks.
                 Uint32 now = SDL_GetTicks();
@@ -574,7 +579,8 @@ void MenuApplication::openAllSites() {
     currentSiteIndex = -1;
     currentSite = kAllSites;
     menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading every game"));
-    std::thread([this]() {
+    const unsigned gen = menuSystem->navGeneration();
+    std::thread([this, gen]() {
         std::vector<ListItem> consoles;
         size_t total = 0;
         for (const auto& c : Catalog::BrowseConsoles()) {
@@ -592,13 +598,14 @@ void MenuApplication::openAllSites() {
             consoles.insert(consoles.begin(), all);
         }
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles);
+        event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles); event.user.data2 = (void*)(uintptr_t)gen;
         SDL_PushEvent(&event);
     }).detach();
 }
 
 void MenuApplication::fetchConsolesAsync() {
-    std::thread([this]() {
+    const unsigned gen = menuSystem->navGeneration();
+    std::thread([this, gen]() {
         int idx = currentSiteIndex;
         auto scraper = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].scraper : nullptr;
         std::string siteId = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].id : "";
@@ -607,14 +614,15 @@ void MenuApplication::fetchConsolesAsync() {
         if (scraper && scraper->browseFromCatalog() && !scraper->builtInConsoles()) consoles = Catalog::Consoles(siteId);
         if (consoles.empty() && scraper) consoles = scraper->fetchConsoles();
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles);
+        event.type = SDL_USEREVENT; event.user.code = EVENT_CONSOLES_LOADED; event.user.data1 = new std::vector<ListItem>(consoles); event.user.data2 = (void*)(uintptr_t)gen;
         SDL_PushEvent(&event);
     }).detach();
 }
 
 
 void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool showLoadingScreen, const std::string& title) {
-    std::thread([this, baseUrl, page, title]() {
+    const unsigned gen = menuSystem->navGeneration();
+    std::thread([this, baseUrl, page, title, gen]() {
         GameListData* gameData = new GameListData();
         std::vector<ListItem> catalogGames;
         auto site = currentScraper();
@@ -653,7 +661,7 @@ void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool
         gameData->baseUrl = baseUrl;
         gameData->consoleName = currentConsoleName; // Use member variable for persistence
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_GAMES_LOADED; event.user.data1 = gameData;
+        event.type = SDL_USEREVENT; event.user.code = EVENT_GAMES_LOADED; event.user.data1 = gameData; event.user.data2 = (void*)(uintptr_t)gen;
         SDL_PushEvent(&event);
     }).detach();
 }
@@ -662,7 +670,8 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
     std::cout << "[MenuApplication] fetchGameDetailsAsync called for game: " << game.label << std::endl;
     std::cout << "[MenuApplication] downloadUrl: " << game.downloadUrl << std::endl;
     std::cout << "[MenuApplication] consoleName: " << consoleName << std::endl;
-    std::thread([this, game, iconTexture, consoleName]() {
+    const unsigned gen = menuSystem->navGeneration();
+    std::thread([this, game, iconTexture, consoleName, gen]() {
         auto scraper = currentScraper();
         std::cout << "[MenuApplication] Current scraper available: " << (scraper != nullptr) << std::endl;
         GameDetails details = scraper ? scraper->fetchGameDetails(game.downloadUrl) : GameDetails{};
@@ -676,7 +685,7 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
             details.mappedFolder = getFolderForScrapedConsole(details.consoleName);
         }
         SDL_Event event; SDL_zero(event);
-        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl, game.imagePath, game.label};
+        event.type = SDL_USEREVENT; event.user.code = EVENT_GAME_DETAILS_LOADED; event.user.data1 = new DetailsWithTexture{details, iconTexture, game.downloadUrl, game.imagePath, game.label}; event.user.data2 = (void*)(uintptr_t)gen;
         SDL_PushEvent(&event);
     }).detach();
 }

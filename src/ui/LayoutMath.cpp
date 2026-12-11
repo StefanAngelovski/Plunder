@@ -110,8 +110,10 @@ int PageOf(int index, int itemsPerPage, int firstPage) {
 
 namespace ui {
 
+bool InEdgeZone(int x, int edge) { return x >= 0 && x <= edge; }
+
 bool IsEdgeSwipe(int startX, int x, int edge, int dist) {
-    return startX >= 0 && startX <= edge && x - startX >= dist;
+    return InEdgeZone(startX, edge) && x - startX >= dist;
 }
 
 int MenuStep(int index, int count, int delta) {

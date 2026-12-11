@@ -1,5 +1,5 @@
 #pragma once
-// The Guide menu: the app's top-level navigation, a panel sliding in from the left over
+// The Guide menu: the app's top-level navigation, a panel on the left, over
 // the current screen (opened with the controller's Guide button, Esc on Home, or a swipe
 // from the left edge). MenuSystem owns it; this class only keeps focus and draws.
 #include <functional>

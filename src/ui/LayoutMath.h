@@ -82,6 +82,17 @@ int FollowFocus(int focused, int count, int columns, float scroll, int step, int
 // A finger that went down at x = startX and is now at x (canvas units) has swiped in from
 // the left edge: it started within `edge` units of it and moved right by `dist` or more.
 bool IsEdgeSwipe(int startX, int x, int edge = 16, int dist = 60);
+// Is x (canvas units) in the strip along the left edge where a swipe may start?
+bool InEdgeZone(int x, int edge = 16);
+
+// Which navigation a background load belongs to. The stack is cleared (the Guide menu)
+// -> bump(); a load takes current() when it starts and its result is dropped if stale().
+struct NavToken {
+    unsigned gen = 0;
+    unsigned current() const { return gen; }
+    void bump() { ++gen; }
+    bool stale(unsigned captured) const { return captured != gen; }
+};
 
 // The menu's focus moved by delta (+1 down, -1 up) in a list of `count`, wrapping at the ends.
 int MenuStep(int index, int count, int delta);

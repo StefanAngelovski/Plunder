@@ -90,6 +90,7 @@ private:
     // Touch / mouse: taps hit Touch targets, drags and swipes become D-pad presses.
     bool handleTouch(const SDL_Event& e);
     void pressButton(int button);
+    bool staleLoad(const SDL_Event& e) const;   // a load that began before the stack was last cleared
     void logInput(const SDL_Event& e);   // PLUNDER_LOG_INPUT
     void updateLayoutSize();   // layout width from the window's shape
     bool touchDown_ = false;

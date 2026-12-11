@@ -312,6 +312,14 @@ int main() {
         CHECK(!IsEdgeSwipe(5, 64));                // not far enough (59 units)
         CHECK(!IsEdgeSwipe(5, -40));               // leftwards
         CHECK(!IsEdgeSwipe(-1, 100));              // outside the canvas
+        CHECK(InEdgeZone(0) && InEdgeZone(16) && !InEdgeZone(17) && !InEdgeZone(-1));
+        NavToken nav;
+        const unsigned a = nav.current();
+        CHECK(!nav.stale(a));                      // nothing cleared since the load began
+        nav.bump();                                // the menu cleared the stack
+        CHECK(nav.stale(a));                       // that load's result is dropped
+        const unsigned b = nav.current();
+        CHECK(!nav.stale(b) && nav.stale(a));      // a load begun after the clear is kept
         CHECK(MenuStep(0, 7, 1) == 1);
         CHECK(MenuStep(6, 7, 1) == 0);             // wraps down
         CHECK(MenuStep(0, 7, -1) == 6);            // wraps up

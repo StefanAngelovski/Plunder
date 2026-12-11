@@ -22,6 +22,7 @@ void MenuSystem::render() {
 void MenuSystem::openMenuItem(int index) {
     guide_.close();
     if (index < 0 || index >= (int)guide_.items().size()) return;
+    nav_.bump();   // loads still running belong to the screens being dropped
     if (screenStack.size() > 1) screenStack.resize(1);   // back to Home
     auto open = guide_.items()[index].open;   // copied: the item may rebuild the menu
     if (open) open();
