@@ -4,7 +4,7 @@
 #include "../app/Screen.h"
 
 // Every kit component in each state, for screenshots (PLUNDER_START=kit, kit-cards,
-// kit-rows, kit-dialog ...). Covers come from the fixtures (fixtures/ui/covers).
+// kit-rows, kit-dialog, kit-touch). Covers come from the fixtures (fixtures/ui/covers).
 // D-pad scrolls, Y opens the dialog, B goes back.
 class KitGallery : public Screen {
 public:

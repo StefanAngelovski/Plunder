@@ -63,13 +63,13 @@ int main() {
     CHECK(canvas(SizeClass::Compact, 720, 720, 540, 540));
     CHECK(canvas(SizeClass::Handheld, 1920, 1080, 1280, 720));
     CHECK(canvas(SizeClass::TV, 3840, 2160, 1280, 720));
-    CHECK(canvas(SizeClass::Portrait, 1080, 2400, 720, 1600));
+    CHECK(canvas(SizeClass::Portrait, 1080, 2400, 420, 933));
     CHECK(canvas(SizeClass::Handheld, 5000, 1000, 2400, 720));      // ultra-wide: width clamped
-    CHECK(canvas(SizeClass::Portrait, 1000, 5000, 720, 2400));      // ultra-tall: height clamped
+    CHECK(canvas(SizeClass::Portrait, 1000, 5000, 420, 1400));      // ultra-tall: height clamped
     CHECK(canvas(SizeClass::Handheld, 720, 720, 720, 720));         // forced Handheld on a square screen
     CHECK(std::abs(CanvasFor(SizeClass::Handheld, 1920, 1080).pxPerUnit - 1.5f) < 1e-4);
     CHECK(std::abs(CanvasFor(SizeClass::Compact, 640, 480).pxPerUnit - 480.f / 540.f) < 1e-4);
-    CHECK(std::abs(CanvasFor(SizeClass::Portrait, 1080, 2400).pxPerUnit - 1.5f) < 1e-4);
+    CHECK(std::abs(CanvasFor(SizeClass::Portrait, 1080, 2400).pxPerUnit - 1080.0f / 420.0f) < 1e-4);
 
     CHECK(MakeLayout(SizeClass::Compact, 640, 480).marginX == 24);
     CHECK(MakeLayout(SizeClass::Handheld, 1280, 720).marginX == 48);

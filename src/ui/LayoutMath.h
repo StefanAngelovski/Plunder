@@ -22,8 +22,8 @@ struct Canvas {
 };
 
 // Landscape: Compact is 540 units tall, Handheld and TV 720; the width follows the
-// screen's shape, clamped to [the height, 2400]. Portrait: 720 units wide, the
-// height follows the shape, clamped to [720, 2400]. When a clamp bites, the canvas
+// screen's shape, clamped to [the height, 2400]. Portrait: 420 units wide, the
+// height follows the shape, clamped to [420, 1400]. When a clamp bites, the canvas
 // is smaller than the screen and SDL letterboxes it.
 Canvas CanvasFor(SizeClass cls, int pxW, int pxH);
 

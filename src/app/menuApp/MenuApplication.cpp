@@ -22,6 +22,7 @@
 #include "../../ui/Effects.h"
 #include "../../ui/Glyphs.h"
 #include "../../ui/KitGallery.h"
+#include "../../ui/Components.h"
 #include <regex>
 #include <json-c/json.h>
 
@@ -247,6 +248,7 @@ void MenuApplication::updateLayoutSize() {
         ui::EffectsFrameMonitor().skipNext(60);   // the frames after a resize re-upload textures
         // Text, shapes and fonts were made at the old scale: drop them (fonts re-open at the new one).
         UiUtils::ResetScaleCaches();
+        ui::ForgetAllCopies();
         if (font) {
             font = UiUtils::GetFont(20);
             if (menuSystem) menuSystem->setFont(font);

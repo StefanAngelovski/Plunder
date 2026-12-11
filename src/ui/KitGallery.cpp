@@ -13,7 +13,7 @@
 using namespace UiUtils;
 
 namespace {
-constexpr int kOpenDialog = 50, kDialogButtons = 100;
+constexpr int kOpenDialog = 50, kBack = 60, kDialogButtons = 100;
 
 const char* className(ui::SizeClass c) {
     switch (c) {
@@ -41,6 +41,8 @@ struct Flow {
 
 KitGallery::KitGallery(const std::string& start) : startSection_(start) {
     if (startSection_ == "dialog") { dialogOpen_ = true; startSection_.clear(); }
+    // "touch": as after a tap (screenshots of the touch look: no focus, back chevron, no hints).
+    if (startSection_ == "touch") { UiUtils::SetTouchMode(true); startSection_.clear(); }
 }
 
 KitGallery::~KitGallery() {
@@ -62,6 +64,7 @@ void KitGallery::loadCovers(SDL_Renderer* renderer) {
 void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
     if (!coversLoaded_) loadCovers(r);
     auto cover = [&](int i) { return i < (int)covers_.size() ? covers_[i] : nullptr; };
+    auto key = [](int i) { return "fixtures/ui/covers/cover" + std::to_string(i + 1) + ".png"; };
     const ui::LayoutInfo& L = ui::Layout();
     const ThemeColors& t = Theme::getInstance().colors();
     const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
@@ -77,7 +80,7 @@ void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
     }
     const int off = -(int)std::lround(scroll_);
 
-    ui::Backdrop(r, cover(0));
+    ui::Backdrop(r, cover(0), key(0));
 
     // ---- Scrolled content, clipped between the header and the footer ----
     SDL_Rect clip{0, top - 6, W, bottom - top + 6};
@@ -186,12 +189,12 @@ void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
             const Cd& c = cards[i];
             const int h = cw + (c.title[0] ? textH : 0);
             ui::Card(r, SDL_Rect{M + i * (cw + gap), y + off, cw, h}, c.cover >= 0 ? cover(c.cover) : nullptr, c.title, c.sub,
-                     c.focus, -1);
+                     c.focus, -1, c.cover >= 0 ? key(c.cover) : "");
         }
         y += cw + textH + 28;
         const int ww = std::min(300, (W - 2 * M - gap) / 2), wh = ww * 9 / 16 + ui::CardTextHeight(false);
-        ui::Card(r, SDL_Rect{M, y + off, ww, wh}, cover(5), "Wide cover", "", false, -1);
-        ui::Card(r, SDL_Rect{M + ww + gap, y + off, ww, wh}, cover(6), "Wide cover, focused", "", true, -1);
+        ui::Card(r, SDL_Rect{M, y + off, ww, wh}, cover(5), "Wide cover", "", false, -1, key(5));
+        ui::Card(r, SDL_Rect{M + ww + gap, y + off, ww, wh}, cover(6), "Wide cover, focused", "", true, -1, key(6));
         y += wh + 36;
     }
 
@@ -199,13 +202,13 @@ void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
     {
         const int rw = W - 2 * M, rh = k.rowH;
         ui::ListRow(r, SDL_Rect{M, y + off, rw, rh}, cover(1), "Pokémon FireRed Version", "72% \xC2\xB7 4.1 MB/s \xC2\xB7 2 s left",
-                    {"Pause", "Cancel"}, 0, true, -1);
+                    {"Pause", "Cancel"}, 0, true, -1, key(1));
         y += rh + 10;
         ui::ListRow(r, SDL_Rect{M, y + off, rw, rh}, cover(3), "Kingdom Two Crowns", "Waiting for the host's check",
-                    {"Pass check"}, -1, true, -1);
+                    {"Pass check"}, -1, true, -1, key(3));
         y += rh + 10;
         ui::ListRow(r, SDL_Rect{M, y + off, rw, rh}, cover(2), "Hot Wheels: World Race", "Done \xC2\xB7 8 MB", {"Remove"}, -1,
-                    false, -1);
+                    false, -1, key(2));
         y += rh + 10;
         ui::ListRow(r, SDL_Rect{M, y + off, rw, rh}, nullptr, "Interface size", "Auto picks Handheld on this screen", {}, -1,
                     false, -1);
@@ -227,11 +230,14 @@ void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
     // ---- Header and footer over the content ----
     if (scroll_ > 1.0f)
         FillVerticalGradient(r, SDL_Rect{0, 0, W, top + 6}, WithAlpha(t.backgroundDark, 235), WithAlpha(t.backgroundDark, 120));
-    const std::string pill = "2 downloading \xC2\xB7 64%";
-    const int pillW = ui::PillWidth(pill, t.accentPrimary);
+    // Right of the title, under the global downloads pill: a grid-size control, as on Games
+    // (not on Portrait: too narrow next to the title).
+    const std::vector<std::string> sizes{"S", "M", "L"};
+    const bool side = L.cls != ui::SizeClass::Portrait;
+    const int segW = side ? ui::SegmentedWidth(sizes) : 0;
     const SDL_Rect hr = ui::Header(r, std::string("UI kit \xC2\xB7 ") + className(L.cls) + " \xC2\xB7 " + std::to_string(W) + "\xC3\x97" +
-                                          std::to_string(H) + " units", "Components", pillW + 16);
-    ui::Pill(r, W - M - pillW, hr.y + hr.h - k.pillH, pill, t.accentPrimary);
+                                          std::to_string(H) + " units", "Components", side ? segW + 16 : 0, kBack);
+    if (side) ui::Segmented(r, W - M - segW, hr.y + hr.h - k.segmentedH, sizes, 1, false, 0, -1);
     FillVerticalGradient(r, SDL_Rect{0, bottom - 24, W, H - bottom + 24}, WithAlpha(t.backgroundDark, 0), WithAlpha(t.backgroundDark, 235));
 
     if (dialogOpen_) {
@@ -259,8 +265,9 @@ void KitGallery::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     else if (b == BUTTON_B) menuSystem.popScreen();
 }
 
-void KitGallery::handleTap(int id, MenuSystem&) {
-    if (id == kOpenDialog) { dialogOpen_ = true; dialogFocus_ = 0; }
+void KitGallery::handleTap(int id, MenuSystem& menuSystem) {
+    if (id == kBack) menuSystem.popScreen();
+    else if (id == kOpenDialog) { dialogOpen_ = true; dialogFocus_ = 0; }
     else if (id >= kDialogButtons) dialogOpen_ = false;
 }
 

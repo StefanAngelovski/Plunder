@@ -22,7 +22,7 @@ KitMetrics metricsFor(SizeClass cls) {
     switch (cls) {
         case SizeClass::Compact: return {48, 40, 32, 34, 40, 72, 24};
         case SizeClass::TV: return {62, 48, 38, 40, 48, 90, 30};
-        case SizeClass::Portrait: return {56, 44, 34, 36, 44, 84, 26};
+        case SizeClass::Portrait: return {52, 40, 32, 34, 40, 78, 24};   // 420 units wide: ~ the HomePhone mockup's px
         default: return {52, 40, 32, 34, 40, 76, 24};
     }
 }
@@ -71,46 +71,64 @@ struct ClipScope {
 };
 
 // ===================== Texture copies (rounded covers, blurred backdrops) ===================== //
+// Each copy is known by the caller's key (a cover's URL or path) when it gives one:
+// the same key always means the same picture, so a texture freed and another made at
+// the same address can't bring back the old picture. Without a key the pointer is all
+// there is, so those copies are remade every kKeylessRefreshMs (a reused address shows
+// the old picture for at most that long). Failed copies (no render targets, out of
+// memory) are tried again after kRetryMs, not every frame.
 struct Copy {
+    std::string key;    // "" = known by the pointer only
     SDL_Texture* src;
     int w, h, radius;   // radius < 0: the blurred copy
     float scale;
-    SDL_Texture* out;
-    Uint32 used;
+    SDL_Texture* out;   // nullptr: making it failed
+    Uint32 made, used;
 };
 std::vector<Copy> g_copies;
-constexpr Uint32 kCopyTtlMs = 4000;
+constexpr Uint32 kCopyTtlMs = 4000, kKeylessRefreshMs = 2000, kRetryMs = 1000;
 constexpr size_t kMaxCopies = 160;
+
+void dropCopy(size_t i) {
+    if (g_copies[i].out) SDL_DestroyTexture(g_copies[i].out);
+    g_copies.erase(g_copies.begin() + i);
+}
 
 void prune(Uint32 now) {
     for (size_t i = 0; i < g_copies.size();) {
-        if (now - g_copies[i].used > kCopyTtlMs || g_copies.size() > kMaxCopies) {
-            if (g_copies[i].out) SDL_DestroyTexture(g_copies[i].out);
-            g_copies.erase(g_copies.begin() + i);
-        } else {
-            ++i;
-        }
+        if (now - g_copies[i].used > kCopyTtlMs || g_copies.size() > kMaxCopies) dropCopy(i);
+        else ++i;
     }
 }
 
+SDL_Texture* makeCopy(SDL_Renderer* r, SDL_Texture* src, int w, int h, int radius) {
+    return radius >= 0 ? MakeRoundedTexture(r, src, w, h, radius) : MakeBlurredTexture(r, src);
+}
+
 // The kit's copy of src: rounded to w x h (radius >= 0) or blurred (radius < 0).
-SDL_Texture* copyOf(SDL_Renderer* r, SDL_Texture* src, int w, int h, int radius) {
+SDL_Texture* copyOf(SDL_Renderer* r, SDL_Texture* src, int w, int h, int radius, const std::string& key) {
     const Uint32 now = SDL_GetTicks();
     const float scale = UiScale();
     for (auto& c : g_copies) {
-        if (c.src == src && c.w == w && c.h == h && c.radius == radius) {
-            if (c.scale != scale && radius >= 0) {   // rasterized at the old scale
-                if (c.out) SDL_DestroyTexture(c.out);
-                c.out = MakeRoundedTexture(r, src, w, h, radius);
-                c.scale = scale;
-            }
-            c.used = now;
-            return c.out;
+        if (c.key != key || c.w != w || c.h != h || c.radius != radius) continue;
+        if (key.empty() && c.src != src) continue;
+        const bool stale = c.src != src                                   // same key, a new texture
+                           || (radius >= 0 && c.scale != scale)           // rasterized at the old scale
+                           || (key.empty() && now - c.made > kKeylessRefreshMs)
+                           || (!c.out && now - c.made > kRetryMs);
+        if (stale) {
+            if (c.out) SDL_DestroyTexture(c.out);
+            c.out = makeCopy(r, src, w, h, radius);
+            c.src = src;
+            c.scale = scale;
+            c.made = now;
         }
+        c.used = now;
+        return c.out;
     }
     prune(now);
-    SDL_Texture* out = radius >= 0 ? MakeRoundedTexture(r, src, w, h, radius) : MakeBlurredTexture(r, src);
-    g_copies.push_back({src, w, h, radius, scale, out, now});
+    SDL_Texture* out = makeCopy(r, src, w, h, radius);
+    g_copies.push_back({key, src, w, h, radius, scale, out, now, now});
     return out;
 }
 
@@ -142,24 +160,24 @@ void DrawFill(SDL_Renderer* r, SDL_Texture* tex, const SDL_Rect& box, Uint8 alph
 
 void ForgetTexture(SDL_Texture* tex) {
     for (size_t i = 0; i < g_copies.size();) {
-        if (g_copies[i].src == tex) {
-            if (g_copies[i].out) SDL_DestroyTexture(g_copies[i].out);
-            g_copies.erase(g_copies.begin() + i);
-        } else {
-            ++i;
-        }
+        if (g_copies[i].src == tex) dropCopy(i);
+        else ++i;
     }
 }
 
+void ForgetAllCopies() {
+    while (!g_copies.empty()) dropCopy(g_copies.size() - 1);
+}
+
 // ===================== Backdrop and header ===================== //
-void Backdrop(SDL_Renderer* r, SDL_Texture* art) {
+void Backdrop(SDL_Renderer* r, SDL_Texture* art, const std::string& key) {
     const ThemeColors& t = T();
     const int W = SCREEN_W, H = SCREEN_H;
     const SDL_Color dark = t.backgroundDark;
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, dark.r, dark.g, dark.b, 255);
     SDL_RenderClear(r);
-    SDL_Texture* blur = art && EffectsOn() ? copyOf(r, art, 0, 0, -1) : nullptr;
+    SDL_Texture* blur = art && EffectsOn() ? copyOf(r, art, 0, 0, -1, key) : nullptr;
     if (blur) {
         DrawFill(r, blur, SDL_Rect{-40, -40, W + 80, H + 80}, 255);
         // The mockups' shade: see-through at the top, solid at the bottom.
@@ -172,23 +190,38 @@ void Backdrop(SDL_Renderer* r, SDL_Texture* art) {
     DrawGlow(r, SDL_Rect{W * 60 / 100, -H * 45 / 100, W * 55 / 100, H * 60 / 100}, 200, 220, WithAlpha(t.accentPrimary, 26));
 }
 
-SDL_Rect Header(SDL_Renderer* r, const std::string& eyebrow, const std::string& title, int rightReserve) {
+SDL_Rect Header(SDL_Renderer* r, const std::string& eyebrow, const std::string& title, int rightReserve, int backTouchId) {
     const LayoutInfo& L = Layout();
     const int M = L.marginX;
-    const int top = L.headerH * 26 / 104;
-    const int w = std::max(0, SCREEN_W - 2 * M - std::max(0, rightReserve));
+    // Portrait is too narrow to share the top line with the global downloads pill:
+    // the header starts below it.
+    const bool portrait = L.cls == SizeClass::Portrait;
+    const int top = portrait ? kOverlayPillBottom : L.headerH * 26 / 104;
+    TTF_Font* ef = Font(Style::Label);
+    TTF_Font* tf = Font(Style::Title);
+    const int eyebrowH = eyebrow.empty() ? 0 : TextHeight(ef) + 2;
+    const int titleH = TextHeight(tf) * 85 / 100;   // the visible text: the line box has room for descenders
+    // Back chevron: on Portrait, and in touch mode where the hint bar (and its B) is hidden.
+    int x = M;
+    if (backTouchId >= 0 && (portrait || TouchMode())) {
+        const int d = 40, cx = M + d / 2, cy = top + eyebrowH + titleH / 2 + 2;
+        FillCircle(r, cx, cy, d / 2, WithAlpha(hi(), 30));
+        StrokeRoundedRect(r, SDL_Rect{cx - d / 2, cy - d / 2, d, d}, d / 2, 1, WithAlpha(hi(), 40));
+        DrawIcon(r, Icon::ChevronLeft, cx, cy, 30, hi());
+        Touch::AddItem(SDL_Rect{cx - 26, cy - 26, 52, 52}, backTouchId);   // a finger-sized target
+        x = M + d + 14;
+    }
+    const int w = std::max(0, SCREEN_W - M - x - std::max(0, rightReserve));
     int y = top;
     if (!eyebrow.empty()) {
-        TTF_Font* ef = Font(Style::Label);
-        DrawText(r, ef, Ellipsize(ef, eyebrow, w), M, y, soft());
-        y += TextHeight(ef) + 2;
+        // The eyebrow line also stays clear of the global downloads pill (top right).
+        const int ew = portrait ? w : std::min(w, SCREEN_W - M - x - kOverlayPillReserve);
+        DrawText(r, ef, Ellipsize(ef, eyebrow, std::max(0, ew)), x, y, soft());
+        y += eyebrowH;
     }
-    TTF_Font* tf = Font(Style::Title);
-    DrawText(r, tf, Ellipsize(tf, title, w), M, y, hi());
-    // The title's line box has room for descenders below the baseline; the visible
-    // text ends about 85% of the way down.
-    y += TextHeight(tf) * 85 / 100;
-    return SDL_Rect{M, top, w, y - top};
+    DrawText(r, tf, Ellipsize(tf, title, w), x, y, hi());
+    y += titleH;
+    return SDL_Rect{x, top, w, y - top};
 }
 
 // ===================== Buttons ===================== //
@@ -394,7 +427,7 @@ int CardTextHeight(bool withSubtitle) {
 }
 
 SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::string& title, const std::string& subtitle,
-              bool focused, int touchId) {
+              bool focused, int touchId, const std::string& key) {
     const bool f = showFocus(focused);
     const SDL_Color accent = T().accentPrimary;
     const int strip = title.empty() ? 0 : CardTextHeight(!subtitle.empty());
@@ -404,7 +437,7 @@ SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::stri
     if (f) DrawGlow(r, c, rad, 26, WithAlpha(accent, 140));
     // Dimmed a touch unless focused (the mockups' 0.85), so the focused one stands out.
     const Uint8 alpha = f || TouchMode() ? 255 : 220;
-    SDL_Texture* rounded = cover ? copyOf(r, cover, c.w, c.h, rad) : nullptr;
+    SDL_Texture* rounded = cover ? copyOf(r, cover, c.w, c.h, rad, key) : nullptr;
     if (rounded) {
         SDL_SetTextureAlphaMod(rounded, alpha);
         SDL_RenderCopy(r, rounded, nullptr, &c);
@@ -433,7 +466,8 @@ SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::stri
 
 // ===================== List row ===================== //
 SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::string& title, const std::string& sub,
-                 const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase) {
+                 const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase,
+                 const std::string& key) {
     const bool f = showFocus(focused);
     const bool onRow = f && (focusedButton < 0 || focusedButton >= (int)buttons.size());
     const SDL_Color accent = T().accentPrimary;
@@ -455,7 +489,7 @@ SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::s
         const int s = rect.h - 2 * pad;
         const SDL_Rect ir{rect.x + pad, rect.y + pad, s, s};
         const int irad = classRadius(radius::md) - 2;
-        if (SDL_Texture* rounded = copyOf(r, icon, s, s, irad)) SDL_RenderCopy(r, rounded, nullptr, &ir);
+        if (SDL_Texture* rounded = copyOf(r, icon, s, s, irad, key)) SDL_RenderCopy(r, rounded, nullptr, &ir);
         else DrawFill(r, icon, ir, 255);
         tx = ir.x + ir.w + rect.h * 16 / 76;
     }

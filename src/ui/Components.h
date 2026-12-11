@@ -21,15 +21,33 @@ struct KitMetrics {
 };
 const KitMetrics& Kit();
 
+// --- Cached copies of the caller's textures ------------------------------------------
+// Backdrop, Card and ListRow draw a blurred or rounded copy of the texture they get,
+// cached by the kit. Pass `key` (the picture's URL or path) whenever there is one: a
+// copy is reused only for the same key, so it can never show another picture. With
+// no key the copy is known by the texture's address and remade every 2 s, so a texture
+// freed and replaced at the same address shows the old picture for up to 2 s; call
+// ForgetTexture before destroying such a texture to avoid even that.
+
 // --- Backdrop -----------------------------------------------------------------------
 // Whole screen: `art` blurred and darkened (effects on), else the theme gradient.
-void Backdrop(SDL_Renderer* renderer, SDL_Texture* art /*nullable*/);
+void Backdrop(SDL_Renderer* renderer, SDL_Texture* art /*nullable*/, const std::string& key = "");
 
 // --- Header -------------------------------------------------------------------------
+// The global downloads pill (DownloadsOverlay) sits at the top right, above y =
+// kOverlayPillBottom and up to kOverlayPillReserve units wide. The header's eyebrow
+// line keeps clear of it (on Portrait the whole header starts below it); right-side
+// controls go below it (see Header).
+constexpr int kOverlayPillReserve = 200, kOverlayPillBottom = 40;
+
 // Top left: a small eyebrow line ("FitGirl Repacks · 8,310 games") above the page
 // title. `rightReserve` units on the right stay free for the caller's pills or
-// controls; align them to the bottom of the returned rect (the title's).
-SDL_Rect Header(SDL_Renderer* renderer, const std::string& eyebrow, const std::string& title, int rightReserve);
+// controls; align them to the bottom of the returned rect (the title's), which keeps
+// them under the downloads pill. backTouchId >= 0: a back chevron before the title on
+// Portrait and in touch mode (where the hint bar and its B are hidden), a 52-unit
+// touch target registered with that id. The returned rect starts after the chevron.
+SDL_Rect Header(SDL_Renderer* renderer, const std::string& eyebrow, const std::string& title, int rightReserve = 0,
+                int backTouchId = -1);
 
 // --- Buttons ------------------------------------------------------------------------
 // Primary: accent fill and glow (the game page's Download). Secondary: glass.
@@ -66,7 +84,7 @@ void Progress(SDL_Renderer* renderer, SDL_Rect rect, float progress);
 // for the title (and subtitle) when there is one. No cover: a placeholder. Focused:
 // lifted 4 units, accent ring, glow when effects are on.
 SDL_Rect Card(SDL_Renderer* renderer, SDL_Rect box, SDL_Texture* cover, const std::string& title,
-              const std::string& subtitle, bool focused, int touchId);
+              const std::string& subtitle, bool focused, int touchId, const std::string& key = "");
 int CardTextHeight(bool withSubtitle);
 
 // --- List row -----------------------------------------------------------------------
@@ -75,7 +93,7 @@ int CardTextHeight(bool withSubtitle);
 // that button instead of the row. Touch ids: the row touchIdBase, button i touchIdBase+1+i.
 SDL_Rect ListRow(SDL_Renderer* renderer, SDL_Rect rect, SDL_Texture* icon, const std::string& title,
                  const std::string& sub, const std::vector<std::string>& buttons, int focusedButton, bool focused,
-                 int touchIdBase);
+                 int touchIdBase, const std::string& key = "");
 
 // --- Dialog -------------------------------------------------------------------------
 // Scrim over the screen, a centred panel with the title, wrapped lines and the buttons
@@ -96,9 +114,9 @@ void HintBar(SDL_Renderer* renderer, const std::vector<UiUtils::Hint>& hints);
 bool IsLight(SDL_Color c);
 // tex cropped to fill box (centred), drawn with alpha.
 void DrawFill(SDL_Renderer* renderer, SDL_Texture* tex, const SDL_Rect& box, Uint8 alpha);
-// The kit keeps rounded / blurred copies of textures it was given (Card, ListRow,
-// Backdrop). Call before destroying such a texture so a new one at the same address
-// isn't mistaken for it. (Copies unused for a few seconds are dropped anyway.)
+// Drop the kit's copies of `tex` (call before destroying a texture given without a key).
 void ForgetTexture(SDL_Texture* tex);
+// Drop every copy: after the UI scale changes (with UiUtils::ResetScaleCaches).
+void ForgetAllCopies();
 
 }  // namespace ui

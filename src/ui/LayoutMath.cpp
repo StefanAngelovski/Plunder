@@ -22,9 +22,10 @@ Canvas CanvasFor(SizeClass cls, int pxW, int pxH) {
     pxW = std::max(pxW, 1);
     pxH = std::max(pxH, 1);
     if (cls == SizeClass::Portrait) {
-        const float ppu = pxW / 720.0f;
+        // 420 wide: text on a phone reads like the HomePhone mockup (a 390 css px screen).
+        const float ppu = pxW / 420.0f;
         const int h = (int)std::lround(pxH / ppu);
-        return {720, std::max(720, std::min(h, 2400)), ppu};
+        return {420, std::max(420, std::min(h, 1400)), ppu};
     }
     const int unitsH = cls == SizeClass::Compact ? 540 : 720;
     const float ppu = pxH / (float)unitsH;
@@ -38,7 +39,7 @@ LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH) {
         case SizeClass::Compact: l.marginX = 24; l.headerH = 80; l.footerH = 48; l.gap = 12; break;
         case SizeClass::Handheld: break;
         case SizeClass::TV: l.marginX = 72; l.headerH = 120; l.footerH = 72; l.gap = 20; break;
-        case SizeClass::Portrait: l.marginX = 24; l.headerH = 96; l.footerH = 60; l.gap = 16; break;
+        case SizeClass::Portrait: l.marginX = 24; l.headerH = 112; l.footerH = 60; l.gap = 16; break;
     }
     return l;
 }
