@@ -40,6 +40,9 @@ int main() {
     CHECK(pick(640, 480) == SizeClass::Compact);
     CHECK(pick(720, 720) == SizeClass::Compact);
     CHECK(pick(1024, 768) == SizeClass::Handheld);
+    CHECK(pick(792, 720) == SizeClass::Compact);       // squarish: w <= 1.1 h (792) and short side <= 800
+    CHECK(pick(800, 720) == SizeClass::Handheld);      // just wider than that
+    CHECK(pick(1000, 900) == SizeClass::Handheld);     // short side over 800
     CHECK(pick(1280, 720) == SizeClass::Handheld);
     CHECK(pick(1920, 1080) == SizeClass::Handheld);
     CHECK(pick(3840, 2160) == SizeClass::TV);
@@ -118,12 +121,25 @@ int main() {
         CHECK(ss.str().find("\"other\"") != std::string::npos);
     }
     {
-        std::ofstream(path) << "{\"ui_size\": \"huge\", \"ui_reduce_effects\": 5, \"ui_rotation\": \"sideways\"}";
+        std::ofstream(path) << "{\"ui_size\": \"huge\", \"reduce_effects\": 5, \"rotation\": \"sideways\"}";
         Prefs p;
         CHECK(p.Load(path));
         CHECK(p.sizeOverride() == SizeOverride::Auto);
         CHECK(p.reduceEffects() == Tristate::Auto);
         CHECK(p.rotation() == Rotation::Auto);
+    }
+    {
+        // A config.json that doesn't parse is left byte-identical by Save.
+        const std::string junk = "{\"rom_folders\": {\"GBA\": ";
+        std::ofstream(path) << junk;
+        Prefs p;
+        p.setSizeOverride(SizeOverride::TV);
+        CHECK(!p.Save(path));
+        std::ifstream in(path);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        CHECK(ss.str() == junk);
+        CHECK(access((path + ".tmp").c_str(), F_OK) != 0);
     }
     unlink(path.c_str());
 

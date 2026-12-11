@@ -93,14 +93,9 @@ bool ShowDownloadStage(const std::string&) { return false; }
 void UpdateDownloadStage(const std::string&, float, const std::string&) {}
 bool DownloadStageOpen() { return false; }
 bool IsTv() { return false; }
-// Trimui and Knulli are handhelds (aarch64); a desktop build has none.
-bool HasBuiltInGamepad() {
-#if defined(__aarch64__) || defined(PLUNDER_PLATFORM_KNULLI)
-    return true;
-#else
-    return false;
-#endif
-}
+// Every non-Android build is a handheld: Trimui (the default build, no macro in Platform.cpp's
+// #else branch) or Knulli. There is no desktop build to tell apart.
+bool HasBuiltInGamepad() { return true; }
 }  // namespace Platform
 
 #endif

@@ -7,8 +7,8 @@ namespace ui {
 enum class Tristate { Auto, On, Off };
 enum class Rotation { Auto, Landscape, Portrait };
 
-// The interface preferences stored in config.json ("ui_size", "ui_reduce_effects",
-// "ui_rotation"). Unknown or missing values read as Auto.
+// The interface preferences stored in config.json ("ui_size", "reduce_effects",
+// "rotation"). Unknown or missing values read as Auto.
 class Prefs {
 public:
     // The app's preferences (loaded from AppPath("config.json") by MenuApplication).

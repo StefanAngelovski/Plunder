@@ -1,12 +1,14 @@
 #include "Prefs.h"
 #include <json-c/json.h>
+#include <cstdio>
 #include <cstring>
+#include <sys/stat.h>
 
 namespace ui {
 namespace {
 constexpr const char* kSize = "ui_size";
-constexpr const char* kReduce = "ui_reduce_effects";
-constexpr const char* kRotation = "ui_rotation";
+constexpr const char* kReduce = "reduce_effects";
+constexpr const char* kRotation = "rotation";
 
 const char* const kSizeNames[] = {"auto", "compact", "handheld", "tv"};
 const char* const kTristateNames[] = {"auto", "on", "off"};
@@ -45,15 +47,23 @@ bool Prefs::Load(const std::string& path) {
 
 bool Prefs::Save(const std::string& path) const {
     json_object* cfg = json_object_from_file(path.c_str());
-    if (!cfg || !json_object_is_type(cfg, json_type_object)) {
-        if (cfg) json_object_put(cfg);
+    if (!cfg) {
+        struct stat st;
+        if (stat(path.c_str(), &st) == 0) return false;   // exists but doesn't parse: leave it alone
         cfg = json_object_new_object();
+    } else if (!json_object_is_type(cfg, json_type_object)) {
+        json_object_put(cfg);
+        return false;
     }
     writeEnum(cfg, kSize, kSizeNames[(int)size_]);
     writeEnum(cfg, kReduce, kTristateNames[(int)reduce_]);
     writeEnum(cfg, kRotation, kRotationNames[(int)rotation_]);
-    const bool ok = json_object_to_file_ext(path.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;
+    // Write beside the file and rename, so a failed write never leaves config.json half-written.
+    const std::string tmp = path + ".tmp";
+    bool ok = json_object_to_file_ext(tmp.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;
     json_object_put(cfg);
+    if (ok) ok = std::rename(tmp.c_str(), path.c_str()) == 0;
+    if (!ok) std::remove(tmp.c_str());
     return ok;
 }
 
