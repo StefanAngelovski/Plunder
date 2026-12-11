@@ -56,12 +56,10 @@ CardSize NextCardSize(CardSize size) {
     return size == CardSize::Big ? CardSize::Medium : size == CardSize::Medium ? CardSize::Small : CardSize::Big;
 }
 
-GridLayout LayoutFor(CoverShape shape, CardSize size, int contentWidth, int gapX) {
+GridLayout LayoutForColumns(CoverShape shape, int columns, int contentWidth, int gapX) {
     const int padding = 16, strip = 58;   // 8 px inset around the cover; title strip under it
-    // Narrowest card per size: 4 / 5 / 6 columns at 1184 px (16:9), fewer on narrower screens.
-    const int minCard = size == CardSize::Big ? 270 : size == CardSize::Medium ? 215 : 175;
     GridLayout g{};
-    g.columns = std::max(2, std::min(8, (contentWidth + gapX) / (minCard + gapX)));
+    g.columns = std::max(1, columns);
     g.cardW = (contentWidth - (g.columns - 1) * gapX) / g.columns;
     const int artW = g.cardW - padding;
     if (shape == CoverShape::Wide) g.artH = (artW * 11 + 8) / 16;               // ~3:2 (180 px at 4 columns, as before)
@@ -71,7 +69,12 @@ GridLayout LayoutFor(CoverShape shape, CardSize size, int contentWidth, int gapX
     return g;
 }
 
-
+GridLayout LayoutFor(CoverShape shape, CardSize size, int contentWidth, int gapX) {
+    // Narrowest card per size: 4 / 5 / 6 columns at 1184 px (16:9), fewer on narrower screens.
+    const int minCard = size == CardSize::Big ? 270 : size == CardSize::Medium ? 215 : 175;
+    const int columns = std::max(2, std::min(8, (contentWidth + gapX) / (minCard + gapX)));
+    return LayoutForColumns(shape, columns, contentWidth, gapX);
+}
 
 void FitCover(CoverShape shape, int maxW, int maxH, int& w, int& h) {
     // height = width * num / den

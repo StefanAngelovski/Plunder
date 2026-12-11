@@ -10,6 +10,7 @@
 #include "../src/ui/Prefs.h"
 #include "../src/ui/Effects.h"
 #include "../src/ui/Glyphs.h"
+#include "../src/ui/LayoutMath.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -219,6 +220,45 @@ int main() {
         SetPadStyle(PadStyle::Xbox);
         CHECK(CurrentPadStyle() == PadStyle::Xbox);
         SetPadStyle(PadStyle::Nintendo);
+    }
+
+    {   // Grid metrics: today's 6 columns on a 16:9 handheld, per size class
+        using Art::CoverShape; using Art::CardSize;
+        CHECK(GridFor(1184, CoverShape::Portrait, CardSize::Small, SizeClass::Handheld).columns == 6);
+        CHECK(GridFor(1184, CoverShape::Portrait, CardSize::Small, SizeClass::Compact).columns == 5);
+        CHECK(GridFor(1184, CoverShape::Portrait, CardSize::Small, SizeClass::TV).columns == 7);
+        CHECK(GridFor(372, CoverShape::Wide, CardSize::Big, SizeClass::Portrait).columns == 2);
+        CHECK(GridFor(372, CoverShape::Wide, CardSize::Medium, SizeClass::Portrait).columns == 3);
+        CHECK(GridFor(372, CoverShape::Wide, CardSize::Small, SizeClass::Portrait).columns == 4);
+        CHECK(GridFor(300, CoverShape::Wide, CardSize::Big, SizeClass::Compact).columns == 2);   // never below 2
+        for (SizeClass c : {SizeClass::Compact, SizeClass::Handheld, SizeClass::TV, SizeClass::Portrait})
+            for (CoverShape sh : {CoverShape::Wide, CoverShape::Square, CoverShape::Portrait}) {
+                GridMetrics g = GridFor(c == SizeClass::Portrait ? 372 : 1184, sh, CardSize::Medium, c);
+                CHECK(g.columns * g.cardW + (g.columns - 1) * g.gap <= (c == SizeClass::Portrait ? 372 : 1184));
+                CHECK(g.cardH == g.artH + 16 + 58 && g.artH > 0 && g.cardW > 16);
+            }
+        GridMetrics sq = GridFor(1184, CoverShape::Square, CardSize::Small, SizeClass::TV);   // 7 columns: recomputed
+        CHECK(sq.artH == sq.cardW - 16);
+    }
+    {   // Focus moves
+        CHECK(MoveFocus(3, 10, 4, Dir::Right) == 3);       // row end: stays
+        CHECK(MoveFocus(1, 10, 4, Dir::Right) == 2);
+        CHECK(MoveFocus(9, 10, 4, Dir::Right) == 9);       // last item
+        CHECK(MoveFocus(4, 10, 4, Dir::Left) == 4);        // row start: stays
+        CHECK(MoveFocus(5, 10, 4, Dir::Left) == 4);
+        CHECK(MoveFocus(2, 10, 4, Dir::Up) == -1);         // leave upward
+        CHECK(MoveFocus(6, 10, 4, Dir::Up) == 2);
+        CHECK(MoveFocus(1, 10, 4, Dir::Down) == 5);
+        CHECK(MoveFocus(7, 10, 4, Dir::Down) == 9);        // partial last row: clamp to last item
+        CHECK(MoveFocus(9, 10, 4, Dir::Down) == 10);       // last row: needs next page
+        CHECK(MoveFocus(5, 8, 4, Dir::Down) == 8);         // full last row
+        CHECK(MoveFocus(0, 0, 4, Dir::Down) == 0);
+        CHECK(PageOf(25, 10, 1) == 3);
+        CHECK(PageOf(0, 10, 1) == 1);
+        CHECK(PageOf(9, 10, 1) == 1);
+        CHECK(PageOf(10, 10, 1) == 2);
+        CHECK(PageOf(5, 10, 4) == 4);
+        CHECK(PageOf(5, 0, 1) == 1);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

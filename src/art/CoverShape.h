@@ -28,6 +28,8 @@ struct GridLayout { int columns, cardW, cardH, artH; };
 // Card grid for a content area `contentWidth` wide. Each card is the cover
 // (artH tall, cardW - 16 wide) plus a 58 px title strip and padding.
 GridLayout LayoutFor(CoverShape shape, CardSize size, int contentWidth, int gapX);
+// The same card proportions for a chosen number of columns.
+GridLayout LayoutForColumns(CoverShape shape, int columns, int contentWidth, int gapX);
 
 // The largest cover box of this shape inside maxW x maxH (game page):
 // Wide 3:2, Square 1:1, Portrait 2:3 (width:height).

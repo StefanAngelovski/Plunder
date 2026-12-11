@@ -1,4 +1,5 @@
 #pragma once
+#include "../art/CoverShape.h"
 
 // Pure layout maths shared by every screen: which size class a screen is, and how
 // the app's unit canvas fits it. No SDL in here.
@@ -35,5 +36,27 @@ struct LayoutInfo {
 
 // The LayoutInfo for a class on a screen of pxW x pxH real pixels.
 LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH);
+
+// --- Card grids and focus ----------------------------------------------------------------
+
+// A grid of cards in a content area contentW units wide: gap between cards, columns per
+// row, and the card size (cover artH tall, plus the title strip and padding).
+struct GridMetrics { int columns, cardW, cardH, artH, gap; };
+
+// Art::LayoutFor's grid, then per class: Compact one column fewer (at least 2), TV one
+// more; Portrait is fixed at 2 / 3 / 4 columns for Big / Medium / Small. Cards are
+// resized for the final column count, keeping the cover proportions.
+GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, SizeClass cls);
+
+enum class Dir { Up, Down, Left, Right };
+
+// Where the focus goes from `index` in a grid of `count` items, `columns` wide. Left and
+// Right stop at the row ends; Down into a shorter last row lands on its last item.
+// Up from the first row returns -1 (leave the grid upward); Down from the last row
+// returns `count` (the next page is needed). Otherwise the new index.
+int MoveFocus(int index, int count, int columns, Dir dir);
+
+// The page number of item `index` when pages hold itemsPerPage items, the first being firstPage.
+int PageOf(int index, int itemsPerPage, int firstPage);
 
 }  // namespace ui

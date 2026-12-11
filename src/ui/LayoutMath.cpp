@@ -44,4 +44,38 @@ LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH) {
     return l;
 }
 
+GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, SizeClass cls) {
+    const int gap = (cls == SizeClass::Compact || cls == SizeClass::Portrait) ? 16 : 24;
+    int columns;
+    if (cls == SizeClass::Portrait) {
+        columns = size == Art::CardSize::Big ? 2 : size == Art::CardSize::Medium ? 3 : 4;
+    } else {
+        columns = Art::LayoutFor(shape, size, contentW, gap).columns;
+        if (cls == SizeClass::Compact) columns = std::max(2, columns - 1);
+        else if (cls == SizeClass::TV) columns += 1;
+    }
+    const Art::GridLayout g = Art::LayoutForColumns(shape, columns, contentW, gap);
+    return {g.columns, g.cardW, g.cardH, g.artH, gap};
+}
+
+int MoveFocus(int index, int count, int columns, Dir dir) {
+    if (count <= 0) return 0;
+    columns = std::max(1, columns);
+    index = std::max(0, std::min(index, count - 1));
+    switch (dir) {
+        case Dir::Left: return index % columns > 0 ? index - 1 : index;
+        case Dir::Right: return index % columns < columns - 1 && index + 1 < count ? index + 1 : index;
+        case Dir::Up: return index >= columns ? index - columns : -1;
+        case Dir::Down:
+            if (index + columns < count) return index + columns;
+            if (index / columns < (count - 1) / columns) return count - 1;   // a shorter last row
+            return count;
+    }
+    return index;
+}
+
+int PageOf(int index, int itemsPerPage, int firstPage) {
+    return firstPage + (itemsPerPage > 0 ? std::max(0, index) / itemsPerPage : 0);
+}
+
 }  // namespace ui

@@ -22,6 +22,7 @@
 #include "../../ui/Effects.h"
 #include "../../ui/Glyphs.h"
 #include "../../ui/KitGallery.h"
+#include "../../ui/KitGrid.h"
 #include "../../ui/Components.h"
 #include <regex>
 #include <json-c/json.h>
@@ -816,6 +817,10 @@ void MenuApplication::openStartScreen(const std::shared_ptr<CarouselMenuScreen>&
     if (start == "settings") { home->activate("Settings"); return; }
     if (start == "grid") { openFixtureGames(false); return; }
     if (start == "game") { openFixtureGames(true); return; }
+    if (start == "kit-grid" || start == "kit-grid-scrolled") {   // ui::Grid and ui::Row
+        menuSystem->pushScreen(std::make_shared<KitGridScreen>(start == "kit-grid-scrolled"));
+        return;
+    }
     // The UI kit gallery; "kit-<section>" scrolls to a section, "kit-dialog" opens the dialog.
     if (start == "kit" || start.rfind("kit-", 0) == 0) {
         menuSystem->pushScreen(std::make_shared<KitGallery>(start.size() > 4 ? start.substr(4) : ""));
