@@ -26,6 +26,9 @@ public:
     std::pair<std::vector<ListItem>, PaginationInfo> fetchGames(const std::string& consoleUrl, int page = 1) override;
     GameDetails fetchGameDetails(const std::string& gameUrl) override;
     std::vector<ListItem> search(const std::string& query) override;
+    // The list's own search (Y): the site's search, page by page; no search = the normal list.
+    std::pair<std::vector<ListItem>, PaginationInfo> filterGames(const std::string& consoleUrl, const std::string& search,
+                                                                 const std::vector<int>& choices, int page = 1) override;
     bool browseFromCatalog() const override { return false; }
     bool builtInConsoles() const override { return true; }
 
@@ -37,4 +40,6 @@ public:
     GameDetails parseGame(const std::string& html, const std::string& url) const;
     // The highest page number linked from a list page (1 if none).
     int parsePageCount(const std::string& html) const;
+    // https://fitgirl-repacks.site/[page/N/]?s=<query>
+    static std::string SearchUrl(const std::string& query, int page);
 };

@@ -580,6 +580,11 @@ int main() {
               "a dash not followed by a version stays");
         checkCount((size_t)fitgirl.parsePageCount(fgHome), 831, "pages");
     });
+    test("fitgirl: search urls", [&] {
+        // The list's own search (Y) runs the site's search, page by page.
+        checkEq(FitGirlScraper::SearchUrl("journey home", 1), "https://fitgirl-repacks.site/?s=journey+home", "first page");
+        checkEq(FitGirlScraper::SearchUrl("journey home", 3), "https://fitgirl-repacks.site/page/3/?s=journey+home", "later page");
+    });
     test("fitgirl: search", [&] {
         auto items = fitgirl.parseList(fixture("fitgirl/search.html"));
         check(!items.empty(), "results");

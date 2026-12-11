@@ -197,9 +197,28 @@ std::pair<std::vector<ListItem>, PaginationInfo> FitGirlScraper::fetchGames(cons
     return {parseList(html), pagination};
 }
 
+std::string FitGirlScraper::SearchUrl(const std::string& query, int page) {
+    std::string url = kBase;
+    if (page > 1) url += "page/" + std::to_string(page) + "/";
+    return url + "?s=" + Url::EncodeQuery(query);
+}
+
 std::vector<ListItem> FitGirlScraper::search(const std::string& query) {
-    std::string html = fetch(kBase + "?s=" + Url::EncodeQuery(query));
+    std::string html = fetch(SearchUrl(query, 1));
     return html.empty() ? std::vector<ListItem>{} : parseList(html);
+}
+
+std::pair<std::vector<ListItem>, PaginationInfo> FitGirlScraper::filterGames(const std::string& consoleUrl, const std::string& search,
+                                                                             const std::vector<int>& choices, int page) {
+    (void)choices;   // no filter fields
+    if (search.find_first_not_of(' ') == std::string::npos) return fetchGames(consoleUrl, page);
+    PaginationInfo pagination;
+    pagination.baseUrl = consoleUrl;
+    pagination.currentPage = page;
+    std::string html = fetch(SearchUrl(search, page));
+    if (html.empty()) return {{}, pagination};
+    pagination.totalPages = std::max(page, parsePageCount(html));
+    return {parseList(html), pagination};
 }
 
 GameDetails FitGirlScraper::fetchGameDetails(const std::string& gameUrl) {
