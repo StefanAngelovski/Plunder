@@ -118,6 +118,7 @@ int MenuApplication::findSiteIndexById(const std::string& id) const {
 void MenuApplication::run() {
     SDL_Event e;
     Uint32 lastFrame = SDL_GetTicks();
+    ui::EffectsFrameMonitor().skipNext(60);   // startup: texture uploads, font loads
     bool needsRedraw = true;
     while (running && menuSystem->isRunning()) {
         while (SDL_PollEvent(&e)) processEvent(e);
@@ -127,10 +128,8 @@ void MenuApplication::run() {
     Uint32 now = SDL_GetTicks();
     const Uint32 frameDelay = 16; // fixed ~60 FPS
     if (needsRedraw || now - lastFrame >= frameDelay) {
-            const Uint32 t0 = SDL_GetTicks();
             menuSystem->render();   // draws and presents the frame
-            // Includes any vsync wait inside the present: a 60 Hz display reads ~16 ms.
-            ui::EffectsFrameMonitor().add((float)(SDL_GetTicks() - t0));
+            ui::EffectsFrameMonitor().add(menuSystem->lastDrawMs());   // draw time only, so vsync can't trip it
             lastFrame = now;
             needsRedraw = false;
         }
@@ -237,6 +236,7 @@ void MenuApplication::updateLayoutSize() {
     UiUtils::SetScreenSize(info.canvas.unitsW, info.canvas.unitsH);
     UiUtils::SetUiScale(info.canvas.pxPerUnit);   // text and shapes at the screen's real resolution
     if (rescaled) {
+        ui::EffectsFrameMonitor().skipNext(60);   // the frames after a resize re-upload textures
         // Text, shapes and fonts were made at the old scale: drop them (fonts re-open at the new one).
         UiUtils::ResetScaleCaches();
         if (font) {

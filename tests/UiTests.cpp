@@ -165,6 +165,16 @@ int main() {
         CHECK(!m3.slow());
     }
     {
+        FrameMonitor w;      // warm-up frames are ignored
+        w.skipNext(60);
+        for (int i = 0; i < 60; ++i) w.add(400.0f);
+        for (int i = 0; i < 120; ++i) w.add(16.0f);
+        CHECK(!w.slow());
+        w.skipNext(5);
+        for (int i = 0; i < 5; ++i) w.add(400.0f);
+        CHECK(!w.slow());
+    }
+    {
         Prefs& p = Prefs::Instance();
         p.setReduceEffects(Tristate::On);
         CHECK(!EffectsOn());

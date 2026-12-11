@@ -4,17 +4,19 @@
 namespace ui {
 
 void FrameMonitor::add(float ms) {
+    if (skip_ > 0) { --skip_; return; }
     sum_ += ms - ring_[next_];
     ring_[next_] = ms;
     next_ = (next_ + 1) % kWindow;
     if (count_ < kWindow) ++count_;
-    if (count_ == kWindow && sum_ / kWindow > kSlowMs) slow_ = true;
+    if (count_ == kWindow && sum_ / kWindow > (double)kSlowMs) slow_ = true;
 }
 
 void FrameMonitor::reset() {
     for (float& f : ring_) f = 0;
     count_ = next_ = 0;
     sum_ = 0;
+    skip_ = 0;
     slow_ = false;
 }
 

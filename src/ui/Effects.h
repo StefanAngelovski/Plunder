@@ -9,12 +9,15 @@ public:
     static constexpr int kWindow = 120;
     static constexpr float kSlowMs = 25.0f;
     void add(float ms);
+    // Ignore the next n add() calls (startup and resize stalls: texture uploads).
+    void skipNext(int n) { skip_ = n; }
     bool slow() const { return slow_; }
     void reset();
 private:
     float ring_[kWindow] = {};
     int count_ = 0, next_ = 0;
-    float sum_ = 0;
+    double sum_ = 0;
+    int skip_ = 0;
     bool slow_ = false;
 };
 

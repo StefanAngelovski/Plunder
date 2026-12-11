@@ -13,9 +13,12 @@ private:
     TTF_Font* font;
     std::function<void()> openDownloads_;
     std::function<void()> beforePresent_;
+    float drawMs_ = 0;
 public:
     // What opens the Downloads screen (the header pill, the game page).
     void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }
+    // Milliseconds the last render() spent drawing (up to, not including, SDL_RenderPresent).
+    float lastDrawMs() const { return drawMs_; }
     void setBeforePresent(std::function<void()> f) { beforePresent_ = std::move(f); }
     void setFont(TTF_Font* f) { font = f; }   // fonts are re-opened when the UI scale changes
     void openDownloads() { if (openDownloads_) openDownloads_(); }

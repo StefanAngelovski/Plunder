@@ -8,10 +8,12 @@ void MenuSystem::pushScreen(std::shared_ptr<Screen> screen) { screenStack.push_b
 void MenuSystem::popScreen() { if (screenStack.size() > 1) screenStack.pop_back(); }
 void MenuSystem::replaceScreen(std::shared_ptr<Screen> screen) { if (!screenStack.empty()) screenStack.pop_back(); screenStack.push_back(screen); }
 void MenuSystem::render() {
+    const Uint32 t0 = SDL_GetTicks();
     Touch::BeginFrame();
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
     DownloadsOverlay::Draw(renderer);
     OnscreenKeyboard::EndFrame();
+    drawMs_ = (float)(SDL_GetTicks() - t0);   // drawing only: no vsync wait, no screenshot save
     if (beforePresent_) beforePresent_();   // the screenshot harness reads the finished frame here
     SDL_RenderPresent(renderer);
 }
