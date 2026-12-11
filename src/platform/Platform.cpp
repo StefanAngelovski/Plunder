@@ -528,6 +528,7 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
 }
 
 std::atomic<bool> g_openDownloads{false};
+std::atomic<bool> g_guide{false};
 
 void DownloadsChanged(int active, int percent, const std::string& text) {
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();   // attaches this thread if needed
@@ -546,6 +547,7 @@ void DownloadsChanged(int active, int percent, const std::string& text) {
 }
 
 bool TakeOpenDownloadsRequest() { return g_openDownloads.exchange(false); }
+bool TakeGuideRequest() { return g_guide.exchange(false); }
 
 void Quit() {
     std::fflush(nullptr);
@@ -582,6 +584,7 @@ bool TakeHostCheckResult(std::string&, std::string&, bool&) { return false; }
 
 void DownloadsChanged(int, int, const std::string&) {}
 bool TakeOpenDownloadsRequest() { return false; }
+bool TakeGuideRequest() { return false; }
 
 void InstallUpdate(const std::string&) {
     // launch.sh unpacks the staged zip (see UpdateChecker::writeUpdateMarker) on the next start.
@@ -606,6 +609,11 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_Plunde
 // PlunderActivity.nativeOpenDownloads (Java, UI thread): the downloads notification was tapped.
 extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeOpenDownloads(JNIEnv*, jclass) {
     Platform::g_openDownloads = true;
+}
+
+// PlunderActivity.nativeGuide (Java, UI thread): the Guide / Home button was pressed.
+extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeGuide(JNIEnv*, jclass) {
+    Platform::g_guide = true;
 }
 
 // PlunderActivity.nativeVerified (Java, UI thread): the site's cookies, or "" if closed before the check passed.

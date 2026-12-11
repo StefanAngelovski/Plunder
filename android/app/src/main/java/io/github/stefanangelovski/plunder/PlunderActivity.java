@@ -58,6 +58,9 @@ public class PlunderActivity extends SDLActivity {
 
     /** The downloads notification was tapped: show the Downloads screen. */
     private static native void nativeOpenDownloads();
+
+    /** The Guide / Home button of a controller was pressed: opens the app's menu. */
+    private static native void nativeGuide();
     static final String EXTRA_OPEN_DOWNLOADS = "openDownloads";
     private static boolean askedNotifications = false;
 
@@ -245,6 +248,17 @@ public class PlunderActivity extends SDLActivity {
                 return true;
             }
             return verifyView.dispatchKeyEvent(event);
+        }
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_MODE) {
+            // Logged so `adb logcat -s Plunder` shows whether the button reaches the app at all.
+            Log.d(TAG, "KEYCODE_BUTTON_MODE action=" + event.getAction() + " repeat=" + event.getRepeatCount()
+                    + " device=" + event.getDeviceId());
+            // SDL may not report it as a Guide button, so the press goes to native code (Platform::TakeGuideRequest)
+            // and SDL never sees it: no double press if SDL would have delivered it.
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                try { nativeGuide(); } catch (UnsatisfiedLinkError e) { Log.w(TAG, "native library not loaded yet", e); }
+            }
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }

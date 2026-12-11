@@ -107,3 +107,17 @@ int PageOf(int index, int itemsPerPage, int firstPage) {
 }
 
 }  // namespace ui
+
+namespace ui {
+
+bool IsEdgeSwipe(int startX, int x, int edge, int dist) {
+    return startX >= 0 && startX <= edge && x - startX >= dist;
+}
+
+int MenuStep(int index, int count, int delta) {
+    if (count <= 0) return 0;
+    const int i = ClampFocus(index, count);
+    return ((i + delta) % count + count) % count;
+}
+
+}  // namespace ui

@@ -77,4 +77,13 @@ float RevealScroll(float itemStart, float itemSize, float viewSize, float peek, 
 // the view is viewSize long.
 int FollowFocus(int focused, int count, int columns, float scroll, int step, int viewSize, int gap, int lift);
 
+// --- The Guide menu --------------------------------------------------------------------
+
+// A finger that went down at x = startX and is now at x (canvas units) has swiped in from
+// the left edge: it started within `edge` units of it and moved right by `dist` or more.
+bool IsEdgeSwipe(int startX, int x, int edge = 16, int dist = 60);
+
+// The menu's focus moved by delta (+1 down, -1 up) in a list of `count`, wrapping at the ends.
+int MenuStep(int index, int count, int delta);
+
 }  // namespace ui

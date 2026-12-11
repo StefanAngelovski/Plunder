@@ -1,5 +1,6 @@
 #include "include/MenuSystem.h"
 #include "../../utils/include/Touch.h"
+#include "../ControllerButtons.h"
 #include "../screenListing/include/OnscreenKeyboard.h"
 #include "../downloadsScreen/DownloadsOverlay.h"
 
@@ -12,12 +13,28 @@ void MenuSystem::render() {
     Touch::BeginFrame();
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
     DownloadsOverlay::Draw(renderer);
+    if (guide_.isOpen()) guide_.draw(renderer);
     OnscreenKeyboard::EndFrame();
     drawMs_ = (float)(SDL_GetTicks() - t0);   // drawing only: no vsync wait, no screenshot save
     if (beforePresent_) beforePresent_();   // the screenshot harness reads the finished frame here
     SDL_RenderPresent(renderer);
 }
+void MenuSystem::openMenuItem(int index) {
+    guide_.close();
+    if (index < 0 || index >= (int)guide_.items().size()) return;
+    if (screenStack.size() > 1) screenStack.resize(1);   // back to Home
+    auto open = guide_.items()[index].open;   // copied: the item may rebuild the menu
+    if (open) open();
+}
+void MenuSystem::handleTap(int id) {
+    if (guide_.isOpen()) { openMenuItem(guide_.handleTap(id)); return; }
+    if (!screenStack.empty()) screenStack.back()->handleTap(id, *this);
+}
 void MenuSystem::handleInput(const SDL_Event& e) {
+    if (guide_.isOpen()) {   // the menu takes everything while it is open
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) openMenuItem(guide_.handleButton(e.cbutton.button));
+        return;
+    }
     if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) {
         if (e.cbutton.button == DownloadsOverlay::kOpenDownloadsButton) {   // the downloads pill was tapped
             if (e.type == SDL_CONTROLLERBUTTONDOWN) openDownloads();

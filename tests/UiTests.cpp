@@ -305,6 +305,20 @@ int main() {
         CHECK(FollowFocus(19, 20, 1, 0, 150, 400, 10, 0) <= 2);             // a row view: moved to the last visible item
     }
 
+    {   // Guide menu: left-edge swipe and focus movement
+        CHECK(IsEdgeSwipe(0, 60));                 // from the very edge, 60 units right
+        CHECK(IsEdgeSwipe(16, 76));                // edge zone is 16 units
+        CHECK(!IsEdgeSwipe(17, 200));              // started too far in
+        CHECK(!IsEdgeSwipe(5, 64));                // not far enough (59 units)
+        CHECK(!IsEdgeSwipe(5, -40));               // leftwards
+        CHECK(!IsEdgeSwipe(-1, 100));              // outside the canvas
+        CHECK(MenuStep(0, 7, 1) == 1);
+        CHECK(MenuStep(6, 7, 1) == 0);             // wraps down
+        CHECK(MenuStep(0, 7, -1) == 6);            // wraps up
+        CHECK(MenuStep(3, 0, 1) == 0);             // no items
+        CHECK(MenuStep(9, 7, 1) == 0);             // stale index is clamped first
+    }
+
     if (failures == 0) std::printf("ui tests passed\n");
     return failures ? 1 : 0;
 }

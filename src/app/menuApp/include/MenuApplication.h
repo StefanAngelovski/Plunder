@@ -90,10 +90,12 @@ private:
     // Touch / mouse: taps hit Touch targets, drags and swipes become D-pad presses.
     bool handleTouch(const SDL_Event& e);
     void pressButton(int button);
+    void logInput(const SDL_Event& e);   // PLUNDER_LOG_INPUT
     void updateLayoutSize();   // layout width from the window's shape
     bool touchDown_ = false;
     bool touchDragged_ = false;
     int touchStartX_ = 0, touchStartY_ = 0, touchStepY_ = 0, touchLastX_ = 0;
+    bool touchEdge_ = false;         // the finger went down at the left edge (may open the menu)
     bool touchHorizontal_ = false;   // the current drag moves a screen sideways (dragX)
     float touchVx_ = 0.0f;           // finger speed, UI px/s
     float touchVy_ = 0.0f;           // finger speed up / down, UI px/s

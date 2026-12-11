@@ -71,6 +71,9 @@ bool DownloadStageOpen();   // false once the user closed it
 void DownloadsChanged(int active, int percent, const std::string& text);
 // The downloads notification was tapped: true once (then show the Downloads screen).
 bool TakeOpenDownloadsRequest();
+// Android: the activity saw KEYCODE_BUTTON_MODE (the controller's Guide / Home button) and
+// consumed it, as SDL may not report it as a Guide button. True once per press. Others: false.
+bool TakeGuideRequest();
 
 // The device is a TV (Android: UI_MODE_TYPE_TELEVISION); picks the TV size class. Others: false.
 bool IsTv();

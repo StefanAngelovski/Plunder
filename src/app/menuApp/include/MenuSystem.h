@@ -5,6 +5,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 #include "../../Screen.h"
+#include "../../../ui/Menu.h"
 
 class MenuSystem {
 private:
@@ -14,6 +15,8 @@ private:
     std::function<void()> openDownloads_;
     std::function<void()> beforePresent_;
     float drawMs_ = 0;
+    ui::GuideMenu guide_;
+    void openMenuItem(int index);
 public:
     // What opens the Downloads screen (the header pill, the game page).
     void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }
@@ -21,6 +24,16 @@ public:
     float lastDrawMs() const { return drawMs_; }
     void setBeforePresent(std::function<void()> f) { beforePresent_ = std::move(f); }
     void setFont(TTF_Font* f) { font = f; }   // fonts are re-opened when the UI scale changes
+    // The Guide menu (src/ui/Menu.h): over the current screen, taking all input while open.
+    // Choosing an item clears the screen stack to Home, then runs the item's open().
+    void toggleMenu() { if (guide_.isOpen()) guide_.close(); else guide_.open(); }
+    bool menuOpen() const { return guide_.isOpen(); }
+    void setMenuTargets(std::vector<ui::MenuItem> items) { guide_.setItems(std::move(items)); }
+    void setMenuStatus(std::function<std::string()> status) { guide_.setStatus(std::move(status)); }
+    // A tap on something drawn last frame: the menu's items when it is open, else the screen's.
+    void handleTap(int id);
+    // Home = the bottom of the stack (the start screen).
+    bool atHome() const { return screenStack.size() <= 1; }
     void openDownloads() { if (openDownloads_) openDownloads_(); }
     MenuSystem(SDL_Renderer* r, TTF_Font* f);
     void pushScreen(std::shared_ptr<Screen> screen);

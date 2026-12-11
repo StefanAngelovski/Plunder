@@ -18,6 +18,7 @@
 #include "../settingsScreen/include/VimmSessionScreen.h"
 #include "../settingsScreen/include/RomFoldersScreen.h"
 #include "../../ui/Layout.h"
+#include "../../ui/LayoutMath.h"
 #include "../../ui/Prefs.h"
 #include "../../ui/Effects.h"
 #include "../../ui/Glyphs.h"
@@ -127,6 +128,7 @@ void MenuApplication::run() {
     while (running && menuSystem->isRunning()) {
         while (SDL_PollEvent(&e)) processEvent(e);
         if (Platform::TakeOpenDownloadsRequest()) { menuSystem->openDownloads(); needsRedraw = true; }   // notification tapped
+        if (Platform::TakeGuideRequest()) { menuSystem->toggleMenu(); needsRedraw = true; }   // Android: the Guide / Home button
         updateCurrentScreenAnimations(needsRedraw);
         stepFling(needsRedraw);
     Uint32 now = SDL_GetTicks();
@@ -212,9 +214,20 @@ void MenuApplication::processEvent(const SDL_Event& e) {
             break;
         default: break;
     }
+    logInput(e);
     if (handleTouch(e)) return;
+    // The Guide button (Xbox / PlayStation / Home) opens and closes the menu.
+    if ((e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) && e.cbutton.button == BUTTON_GUIDE) {
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) menuSystem->toggleMenu();
+        return;
+    }
+    // Esc opens the menu on Home; elsewhere it stays Back (KeyToControllerEvent).
+    if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE && !SDL_IsTextInputActive() && !menuSystem->menuOpen() && menuSystem->atHome()) {
+        if (!e.key.repeat) menuSystem->toggleMenu();
+        return;
+    }
     // The gamepad's Back/Select button (the RP5's Back key) works as B.
-    if ((e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
+    if ((e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) && e.cbutton.button == BUTTON_BACK) {
         SDL_Event b = e;
         b.cbutton.button = BUTTON_B;
         menuSystem->handleInput(b);
@@ -224,6 +237,34 @@ void MenuApplication::processEvent(const SDL_Event& e) {
     // Keys drive the gamepad actions, except while text is typed with the system keyboard.
     if (!SDL_IsTextInputActive() && KeyToControllerEvent(e, pad)) { menuSystem->handleInput(pad); return; }
     menuSystem->handleInput(e);
+}
+
+// PLUNDER_LOG_INPUT=1 (or a file "log-input" in the app folder, for Android where env can't be set):
+// every controller, joystick and key event goes to the log (stderr; logcat tag SDL/APP on Android),
+// to see which of Guide / Mode / Select a pad sends.
+void MenuApplication::logInput(const SDL_Event& e) {
+    static const bool on = [] {
+        const char* env = SDL_getenv("PLUNDER_LOG_INPUT");
+        if (env && *env == '1') return true;
+        struct stat st;
+        return stat(Platform::AppPath("log-input").c_str(), &st) == 0;
+    }();
+    if (!on) return;
+    switch (e.type) {
+        case SDL_CONTROLLERBUTTONDOWN: case SDL_CONTROLLERBUTTONUP: {
+            const char* name = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)e.cbutton.button);
+            SDL_Log("[input] controller button %d (%s) %s", e.cbutton.button, name ? name : "?", e.type == SDL_CONTROLLERBUTTONDOWN ? "down" : "up");
+            break;
+        }
+        case SDL_JOYBUTTONDOWN: case SDL_JOYBUTTONUP:
+            SDL_Log("[input] joystick button %d %s", e.jbutton.button, e.type == SDL_JOYBUTTONDOWN ? "down" : "up");
+            break;
+        case SDL_KEYDOWN: case SDL_KEYUP:
+            SDL_Log("[input] key %s sym=%d scancode=%d %s", SDL_GetKeyName(e.key.keysym.sym), (int)e.key.keysym.sym,
+                    (int)e.key.keysym.scancode, e.type == SDL_KEYDOWN ? "down" : "up");
+            break;
+        default: break;
+    }
 }
 
 // Picks the size class for the screen (Settings override, Android TV, pixel size), sets
@@ -284,7 +325,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             // A finger on the scrollbar drags the list to that spot.
             SDL_Rect bar;
             auto screen = menuSystem->getCurrentScreen();
-            if (Touch::ScrollbarAt(e.button.x, e.button.y, bar) && screen &&
+            if (!menuSystem->menuOpen() && Touch::ScrollbarAt(e.button.x, e.button.y, bar) && screen &&
                 screen->scrollToFraction((float)(e.button.y - bar.y) / std::max(1, bar.h))) {
                 touchBar_ = true;
                 touchBarRect_ = bar;
@@ -300,6 +341,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             touchStartTime_ = touchLastTime_ = SDL_GetTicks();
             touchHorizontal_ = false;
             touchVx_ = 0.0f;
+            touchEdge_ = ui::IsEdgeSwipe(e.button.x, e.button.x + 1000);   // started at the left edge: may open the menu
             return true;
         case SDL_MOUSEMOTION:
             if (touchBar_) {
@@ -308,6 +350,12 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 return true;
             }
             if (!touchDown_) return true;
+            if (menuSystem->menuOpen()) return true;   // the menu only takes taps
+            if (touchEdge_ && ui::IsEdgeSwipe(touchStartX_, e.motion.x)) {   // swipe in from the left edge
+                menuSystem->toggleMenu();
+                touchDown_ = touchEdge_ = false;
+                return true;
+            }
             if (std::abs(e.motion.x - touchStartX_) > kTapSlop || std::abs(e.motion.y - touchStartY_) > kTapSlop) touchDragged_ = true;
             {
                 // Finger speed (smoothed), for flicks.
@@ -319,7 +367,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 touchLastTime_ = now;
             }
             // Sideways drags move screens that follow the finger (carousels).
-            if (touchDragged_ && (touchHorizontal_ || std::abs(e.motion.x - touchStartX_) > std::abs(e.motion.y - touchStartY_))) {
+            if (touchDragged_ && !touchEdge_ && (touchHorizontal_ || std::abs(e.motion.x - touchStartX_) > std::abs(e.motion.y - touchStartY_))) {
                 auto screen = menuSystem->getCurrentScreen();
                 if (screen && screen->dragX(e.motion.x - touchLastX_)) touchHorizontal_ = true;
             }
@@ -365,7 +413,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
                 Touch::Hit hit = Touch::HitTest(e.button.x, e.button.y);
                 if (hit.kind == Touch::Hit::Button) pressButton(hit.value);
                 else if (hit.kind == Touch::Hit::Item) {
-                    if (auto screen = menuSystem->getCurrentScreen()) screen->handleTap(hit.value, *menuSystem);
+                    menuSystem->handleTap(hit.value);
                 }
             } else if (std::abs(dx) > kSwipeX && std::abs(dx) > std::abs(dy)) {
                 int steps = std::max(1, std::abs(dx) / 260);   // long swipes move further
@@ -375,7 +423,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
         }
         case SDL_MOUSEWHEEL: {
             auto screen = menuSystem->getCurrentScreen();
-            if (!screen || !screen->scrollBy(e.wheel.y * 80)) pressButton(e.wheel.y > 0 ? BUTTON_DPAD_UP : BUTTON_DPAD_DOWN);
+            if (menuSystem->menuOpen() || !screen || !screen->scrollBy(e.wheel.y * 80)) pressButton(e.wheel.y > 0 ? BUTTON_DPAD_UP : BUTTON_DPAD_DOWN);
             return true;
         }
         default:
@@ -748,7 +796,7 @@ void MenuApplication::setupScreens() {
     menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading consoles from " + siteRegistry[siteIdx].id));
         fetchConsolesAsync();
     };
-    carousel->addItem("Rom Sites", "", [this, loadRomSite]() {
+    auto openSites = [this, loadRomSite]() {
         auto romSites = std::make_shared<CarouselMenuScreen>("ROM Sites");
         romSites->setSubtitle("Choose a source");
         romSites->addItem(kAllSites, "images/mainmenu/romsites.png", [this]() { openAllSites(); });
@@ -757,8 +805,8 @@ void MenuApplication::setupScreens() {
             romSites->addItem(sd.id, "", [this, loadRomSite, i]() { loadRomSite(i); });
         }
         menuSystem->pushScreen(romSites);
-    });
-    carousel->addItem("Search", "", [this]() {
+    };
+    auto openSearch = [this]() {
         // Global search across every site (catalog first, live sites on request).
         auto search = std::make_shared<ListScreen>("Search", "Global", std::vector<ListItem>{}, renderer,
                                                    [](const ListItem&) {}, nullptr, PaginationInfo());
@@ -776,14 +824,17 @@ void MenuApplication::setupScreens() {
             fetchGameDetailsAsync(game, cover, game.console);
         };
         menuSystem->pushScreen(search);
-    });
+    };
+    carousel->addItem("Rom Sites", "", openSites);
+    carousel->addItem("Search", "", openSearch);
     carousel->addItem("Downloads", "images/mainmenu/downloads.png", [this]() { menuSystem->openDownloads(); });
     carousel->addItem("Patch Notes", "", [this]() {
         auto patchScreen = std::make_shared<PatchNotesScreen>();
         menuSystem->pushScreen(patchScreen);
         fetchPatchNotesAsync(patchScreen);
     });
-    carousel->addItem("Settings", "", [this]() {
+    auto openArtwork = [this]() { menuSystem->pushScreen(std::make_shared<ArtworkScreen>()); };
+    auto openSettings = [this, openArtwork]() {
         auto showThemes = [this]() {
             menuSystem->pushScreen(std::make_shared<ThemesScreen>([this]() { menuSystem->popScreen(); }));
         };
@@ -793,10 +844,28 @@ void MenuApplication::setupScreens() {
             [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); },
             [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); },
             [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); },
-            [this]() { menuSystem->pushScreen(std::make_shared<ArtworkScreen>()); }
+            openArtwork
         ));
-    });
+    };
+    carousel->addItem("Settings", "", openSettings);
     carousel->addItem("Exit", "", [this]() { running = false; });
+    // The Guide menu (Guide button, Esc on Home, left-edge swipe): the same destinations.
+    using namespace UiUtils;
+    menuSystem->setMenuTargets({
+        {"Home", Icon::Home, nullptr, nullptr},
+        {"Rom Sites", Icon::Public, nullptr, openSites},
+        {"Search", Icon::Search, nullptr, openSearch},
+        {"Downloads", Icon::Download, [this]() { const int n = downloads_->summary().active; return n > 0 ? std::to_string(n) : std::string(); },
+         [this]() { menuSystem->openDownloads(); }},
+        {"Artwork", Icon::Photos, nullptr, openArtwork},
+        {"Settings", Icon::Settings, nullptr, openSettings},
+        {"Exit", Icon::ExitToApp, nullptr, [this]() { running = false; }},
+    });
+    menuSystem->setMenuStatus([this]() {
+        const Downloads::Summary sm = downloads_->summary();
+        if (sm.active <= 0) return std::string();
+        return std::to_string(sm.active) + " downloading" + (sm.percent >= 0 ? " \xC2\xB7 " + std::to_string(sm.percent) + "%" : std::string());
+    });
     menuSystem->pushScreen(carousel);
     // The Downloads screen, from the carousel, the downloads pill or a game page (never twice on top).
     menuSystem->setOpenDownloads([this]() {
@@ -826,7 +895,8 @@ void MenuApplication::openStartScreen(const std::shared_ptr<CarouselMenuScreen>&
         menuSystem->pushScreen(std::make_shared<KitGallery>(start.size() > 4 ? start.substr(4) : ""));
         return;
     }
-    // "menu" and "library" come with their screens; until then the start screen shows.
+    if (start == "menu") { menuSystem->toggleMenu(); return; }
+    // "library" comes with its screen; until then the start screen shows.
     std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
 }
 
