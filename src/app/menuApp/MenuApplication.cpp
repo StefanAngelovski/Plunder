@@ -17,6 +17,8 @@
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
 #include "../settingsScreen/include/VimmSessionScreen.h"
 #include "../settingsScreen/include/RomFoldersScreen.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Prefs.h"
 #include <regex>
 
 // ===================== Internal helper structs & constants ===================== //
@@ -200,17 +202,31 @@ void MenuApplication::processEvent(const SDL_Event& e) {
     menuSystem->handleInput(e);
 }
 
-// The UI is 720 units tall and as wide as the screen's shape allows, so wide
-// phones and 4:3 / square handhelds fill the screen without bars; SDL scales it.
+// Picks the size class for the screen (Settings override, Android TV, pixel size), sets
+// the canvas to fit it, and tells SDL to scale that canvas to the real output.
 void MenuApplication::updateLayoutSize() {
     if (!renderer) return;
     int w = 0, h = 0;
     if (SDL_GetRendererOutputSize(renderer, &w, &h) != 0 || w <= 0 || h <= 0) return;
-    int layoutW = (int)std::lround(UiUtils::SCREEN_H * (double)w / (double)h);
-    layoutW = std::max(720, std::min(layoutW, 2000));   // portrait / ultra-wide: clamp
-    UiUtils::SetScreenWidth(layoutW);
-    UiUtils::SetUiScale((float)h / UiUtils::SCREEN_H);   // text and shapes at the screen's real resolution
-    SDL_RenderSetLogicalSize(renderer, layoutW, UiUtils::SCREEN_H);
+    static bool prefsLoaded = false;
+    if (!prefsLoaded) { ui::Prefs::Instance().Load(Platform::AppPath("config.json")); prefsLoaded = true; }
+    static const bool isTv = Platform::IsTv();
+    const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride());
+    const ui::LayoutInfo info = ui::MakeLayout(cls, w, h);
+    const ui::LayoutInfo& old = ui::Layout();
+    const bool rescaled = old.cls != info.cls || old.canvas.pxPerUnit != info.canvas.pxPerUnit;
+    ui::SetLayout(info);
+    UiUtils::SetScreenSize(info.canvas.unitsW, info.canvas.unitsH);
+    UiUtils::SetUiScale(info.canvas.pxPerUnit);   // text and shapes at the screen's real resolution
+    if (rescaled) {
+        // Text, shapes and fonts were made at the old scale: drop them (fonts re-open at the new one).
+        UiUtils::ResetScaleCaches();
+        if (font) {
+            font = UiUtils::GetFont(20);
+            if (menuSystem) menuSystem->setFont(font);
+        }
+    }
+    SDL_RenderSetLogicalSize(renderer, info.canvas.unitsW, info.canvas.unitsH);
 }
 
 void MenuApplication::pressButton(int button) {

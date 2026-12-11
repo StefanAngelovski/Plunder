@@ -3,8 +3,6 @@
 
 namespace ui {
 namespace {
-SizeClass g_class = SizeClass::Handheld;
-
 struct Row { int size; UiUtils::Weight weight; };
 using W = UiUtils::Weight;
 
@@ -31,11 +29,8 @@ TextSpec SpecFor(Style style, SizeClass cls) {
     }
 }
 
-void SetCurrentSizeClass(SizeClass cls) { g_class = cls; }
-SizeClass CurrentSizeClass() { return g_class; }
-
 TTF_Font* Font(Style style) {
-    const TextSpec s = SpecFor(style, g_class);
+    const TextSpec s = SpecFor(style, Layout().cls);
     return UiUtils::GetFont(s.size, s.weight);
 }
 

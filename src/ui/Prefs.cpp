@@ -1,0 +1,60 @@
+#include "Prefs.h"
+#include <json-c/json.h>
+#include <cstring>
+
+namespace ui {
+namespace {
+constexpr const char* kSize = "ui_size";
+constexpr const char* kReduce = "ui_reduce_effects";
+constexpr const char* kRotation = "ui_rotation";
+
+const char* const kSizeNames[] = {"auto", "compact", "handheld", "tv"};
+const char* const kTristateNames[] = {"auto", "on", "off"};
+const char* const kRotationNames[] = {"auto", "landscape", "portrait"};
+
+// The index of the string value of `key` in names[count], or 0 (Auto) if absent or unknown.
+int readEnum(json_object* cfg, const char* key, const char* const* names, int count) {
+    json_object* v = nullptr;
+    if (!json_object_object_get_ex(cfg, key, &v) || !json_object_is_type(v, json_type_string)) return 0;
+    const char* s = json_object_get_string(v);
+    for (int i = 0; i < count; ++i) if (std::strcmp(s, names[i]) == 0) return i;
+    return 0;
+}
+
+void writeEnum(json_object* cfg, const char* key, const char* name) {
+    json_object_object_add(cfg, key, json_object_new_string(name));
+}
+}  // namespace
+
+Prefs& Prefs::Instance() {
+    static Prefs prefs;
+    return prefs;
+}
+
+bool Prefs::Load(const std::string& path) {
+    *this = Prefs();
+    json_object* cfg = json_object_from_file(path.c_str());
+    if (!cfg) return true;   // no file yet
+    if (!json_object_is_type(cfg, json_type_object)) { json_object_put(cfg); return false; }
+    size_ = (SizeOverride)readEnum(cfg, kSize, kSizeNames, 4);
+    reduce_ = (Tristate)readEnum(cfg, kReduce, kTristateNames, 3);
+    rotation_ = (Rotation)readEnum(cfg, kRotation, kRotationNames, 3);
+    json_object_put(cfg);
+    return true;
+}
+
+bool Prefs::Save(const std::string& path) const {
+    json_object* cfg = json_object_from_file(path.c_str());
+    if (!cfg || !json_object_is_type(cfg, json_type_object)) {
+        if (cfg) json_object_put(cfg);
+        cfg = json_object_new_object();
+    }
+    writeEnum(cfg, kSize, kSizeNames[(int)size_]);
+    writeEnum(cfg, kReduce, kTristateNames[(int)reduce_]);
+    writeEnum(cfg, kRotation, kRotationNames[(int)rotation_]);
+    const bool ok = json_object_to_file_ext(path.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;
+    json_object_put(cfg);
+    return ok;
+}
+
+}  // namespace ui

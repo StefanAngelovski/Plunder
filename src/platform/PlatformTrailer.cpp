@@ -1,4 +1,4 @@
-// Trailers: Android plays them in a web view over the app (PlunderActivity.playTrailer).
+// Trailers (and the device queries IsTv / HasBuiltInGamepad): Android plays them in a web view over the app (PlunderActivity.playTrailer).
 // Elsewhere there's no video playback.
 #include "Platform.h"
 
@@ -70,6 +70,18 @@ bool DownloadStageOpen() {
     });
 }
 
+bool IsTv() {
+    return callStatic("isTv", "()Z", [](JNIEnv* env, jclass cls, jmethodID id) {
+        return (bool)env->CallStaticBooleanMethod(cls, id);
+    });
+}
+
+bool HasBuiltInGamepad() {
+    return callStatic("hasBuiltInGamepad", "()Z", [](JNIEnv* env, jclass cls, jmethodID id) {
+        return (bool)env->CallStaticBooleanMethod(cls, id);
+    });
+}
+
 }  // namespace Platform
 
 #else
@@ -80,6 +92,15 @@ void PlayTrailer(const std::string&, const std::string&) {}
 bool ShowDownloadStage(const std::string&) { return false; }
 void UpdateDownloadStage(const std::string&, float, const std::string&) {}
 bool DownloadStageOpen() { return false; }
+bool IsTv() { return false; }
+// Trimui and Knulli are handhelds (aarch64); a desktop build has none.
+bool HasBuiltInGamepad() {
+#if defined(__aarch64__) || defined(PLUNDER_PLATFORM_KNULLI)
+    return true;
+#else
+    return false;
+#endif
+}
 }  // namespace Platform
 
 #endif

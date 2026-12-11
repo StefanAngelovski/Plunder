@@ -15,6 +15,7 @@ private:
 public:
     // What opens the Downloads screen (the header pill, the game page).
     void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }
+    void setFont(TTF_Font* f) { font = f; }   // fonts are re-opened when the UI scale changes
     void openDownloads() { if (openDownloads_) openDownloads_(); }
     MenuSystem(SDL_Renderer* r, TTF_Font* f);
     void pushScreen(std::shared_ptr<Screen> screen);

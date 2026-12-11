@@ -2,6 +2,9 @@ package io.github.stefanangelovski.plunder;
 
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.UiModeManager;
+import android.content.res.Configuration;
+import android.view.InputDevice;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
@@ -335,6 +338,25 @@ public class PlunderActivity extends SDLActivity {
         addContentView(verifyView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         verifyWeb.requestFocus();
         verifyWeb.loadUrl(url);
+    }
+
+    /** The device is an Android TV (UI_MODE_TYPE_TELEVISION). Called from native code (Platform::IsTv). */
+    public static boolean isTv() {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return false;
+        UiModeManager ui = (UiModeManager) activity.getSystemService(Context.UI_MODE_SERVICE);
+        return ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    /** The device has its own gamepad: a gamepad input device that isn't external (API 29+; else false). */
+    public static boolean hasBuiltInGamepad() {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d == null || d.isVirtual()) continue;
+            if ((d.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD && !d.isExternal()) return true;
+        }
+        return false;
     }
 
     /**

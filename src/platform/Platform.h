@@ -72,6 +72,12 @@ void DownloadsChanged(int active, int percent, const std::string& text);
 // The downloads notification was tapped: true once (then show the Downloads screen).
 bool TakeOpenDownloadsRequest();
 
+// The device is a TV (Android: UI_MODE_TYPE_TELEVISION); picks the TV size class. Others: false.
+bool IsTv();
+// The device has its own gamepad (Trimui, Knulli handhelds; Android: a non-external
+// SOURCE_GAMEPAD input device, API 29+). Desktop builds: false.
+bool HasBuiltInGamepad();
+
 // "Trimui", "Knulli" or "Android".
 const char* Name();
 

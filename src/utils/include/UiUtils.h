@@ -29,12 +29,16 @@ namespace UiUtils {
         SDL_Color toSDLColor() const;
     };
 
-    // Screen geometry shared by all layouts. The UI is always 720 units tall;
-    // its width follows the screen's shape (1280 on 16:9, ~1560 on 19.5:9
-    // phones, 960 on 4:3, 720 on square screens), set by SetScreenWidth.
+    // The canvas size in layout units, set by SetScreenSize from the size class
+    // (see ui::CanvasFor): 720 tall and ~1280 wide on 16:9 Handheld, 540 tall on
+    // Compact, 720 wide and tall on Portrait.
     extern int SCREEN_W;
-    constexpr int SCREEN_H = 720;
-    void SetScreenWidth(int width);
+    extern int SCREEN_H;
+    void SetScreenSize(int width, int height);
+    void SetScreenWidth(int width);   // SetScreenSize with the current height (until callers are gone)
+    // Drops everything rasterized at the old scale: fonts, text and shape textures. Call after the
+    // size class (so SetUiScale) changes; fonts re-open on the next GetFont().
+    void ResetScaleCaches();
     // A dialog's width: `preferred`, or less on narrow screens.
     int PanelWidth(int preferred);
     constexpr int MARGIN_X = 48;      // left/right page margin

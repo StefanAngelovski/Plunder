@@ -1,6 +1,6 @@
 #pragma once
 #include <SDL2/SDL_ttf.h>
-#include "LayoutMath.h"
+#include "Layout.h"
 #include "../utils/include/UiUtils.h"
 
 // The type scale: six named styles, sized and weighted per screen class.
@@ -17,11 +17,7 @@ struct TextSpec {
 // Pure: the size and weight of a style on a screen class.
 TextSpec SpecFor(Style style, SizeClass cls);
 
-// The class Font() uses (Handheld until a screen sets it).
-void SetCurrentSizeClass(SizeClass cls);
-SizeClass CurrentSizeClass();
-
-// The font for a style at the current class.
+// The font for a style at the current class (ui::Layout().cls).
 TTF_Font* Font(Style style);
 
 }  // namespace ui

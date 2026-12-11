@@ -14,7 +14,7 @@ using namespace UiUtils;
 namespace {
 constexpr int kRowH = 54, kRowGap = 6;
 constexpr int kListTop = HEADER_H + 8 + SearchBar::kHeight + 6;   // under the search field
-constexpr int kListBottom = SCREEN_H - FOOTER_H - 34;   // room for the message line
+inline int listBottom() { return SCREEN_H - FOOTER_H - 34; }   // room for the message line
 
 // Keeps the end of a long path visible: "…/Games/ROMs/GBA".
 std::string EllipsizeFront(TTF_Font* font, const std::string& text, int maxWidth) {
@@ -41,7 +41,7 @@ void RomFoldersScreen::refilter() {
 }
 
 int RomFoldersScreen::visibleRows() const {
-    const int bottom = search_.typing() ? search_.keyboardTop() - 30 : kListBottom;
+    const int bottom = search_.typing() ? search_.keyboardTop() - 30 : listBottom();
     return std::max(1, (bottom - kListTop + kRowGap) / (kRowH + kRowGap));
 }
 
@@ -241,7 +241,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
 
     if (!message_.empty()) {
         SDL_Color c = messageError_ ? SDL_Color{255, 120, 110, 255} : t.textSecondary;
-        DrawText(r, GetFont(16), Ellipsize(GetFont(16), message_, SCREEN_W - 2 * MARGIN_X), MARGIN_X, kListBottom + 6, c);
+        DrawText(r, GetFont(16), Ellipsize(GetFont(16), message_, SCREEN_W - 2 * MARGIN_X), MARGIN_X, listBottom() + 6, c);
     }
 
     if (editing_) {

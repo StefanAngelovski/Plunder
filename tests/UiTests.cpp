@@ -1,6 +1,13 @@
 // Pure UI maths tests (type scale, later layout). Built and run by tests/run.sh from the repo root.
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <unistd.h>
 #include "../src/ui/Type.h"
+#include "../src/ui/Layout.h"
+#include "../src/ui/Prefs.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -27,6 +34,99 @@ int main() {
         CHECK(SpecFor(s, SizeClass::Portrait) == h);
         CHECK(SpecFor(s, SizeClass::Compact).weight == h.weight);
     }
+
+    // --- Size classes and the canvas ---
+    auto pick = [](int w, int h, bool tv = false, SizeOverride o = SizeOverride::Auto) { return PickSizeClass(w, h, tv, o); };
+    CHECK(pick(640, 480) == SizeClass::Compact);
+    CHECK(pick(720, 720) == SizeClass::Compact);
+    CHECK(pick(1024, 768) == SizeClass::Handheld);
+    CHECK(pick(1280, 720) == SizeClass::Handheld);
+    CHECK(pick(1920, 1080) == SizeClass::Handheld);
+    CHECK(pick(3840, 2160) == SizeClass::TV);
+    CHECK(pick(1920, 1080, true) == SizeClass::TV);
+    CHECK(pick(1920, 1080, false, SizeOverride::Compact) == SizeClass::Compact);
+    CHECK(pick(640, 480, false, SizeOverride::TV) == SizeClass::TV);
+    CHECK(pick(1080, 2400) == SizeClass::Portrait);
+    CHECK(pick(1080, 2400, true, SizeOverride::Compact) == SizeClass::Portrait);
+    CHECK(pick(480, 640, false, SizeOverride::TV) == SizeClass::Portrait);
+
+    auto canvas = [](SizeClass c, int w, int h, int uw, int uh) {
+        const Canvas k = CanvasFor(c, w, h);
+        return k.unitsW == uw && k.unitsH == uh;
+    };
+    CHECK(canvas(SizeClass::Compact, 640, 480, 720, 540));
+    CHECK(canvas(SizeClass::Compact, 720, 720, 540, 540));
+    CHECK(canvas(SizeClass::Handheld, 1920, 1080, 1280, 720));
+    CHECK(canvas(SizeClass::TV, 3840, 2160, 1280, 720));
+    CHECK(canvas(SizeClass::Portrait, 1080, 2400, 720, 1600));
+    CHECK(canvas(SizeClass::Handheld, 5000, 1000, 2400, 720));      // ultra-wide: width clamped
+    CHECK(canvas(SizeClass::Portrait, 1000, 5000, 720, 2400));      // ultra-tall: height clamped
+    CHECK(canvas(SizeClass::Handheld, 720, 720, 720, 720));         // forced Handheld on a square screen
+    CHECK(std::abs(CanvasFor(SizeClass::Handheld, 1920, 1080).pxPerUnit - 1.5f) < 1e-4);
+    CHECK(std::abs(CanvasFor(SizeClass::Compact, 640, 480).pxPerUnit - 480.f / 540.f) < 1e-4);
+    CHECK(std::abs(CanvasFor(SizeClass::Portrait, 1080, 2400).pxPerUnit - 1.5f) < 1e-4);
+
+    CHECK(MakeLayout(SizeClass::Compact, 640, 480).marginX == 24);
+    CHECK(MakeLayout(SizeClass::Handheld, 1280, 720).marginX == 48);
+    CHECK(MakeLayout(SizeClass::TV, 3840, 2160).marginX == 72);
+    CHECK(MakeLayout(SizeClass::Portrait, 1080, 2400).marginX == 24);
+    CHECK(MakeLayout(SizeClass::Compact, 640, 480).canvas.unitsW == 720);
+
+    // Layout() is the single source of the current class; Font() follows it.
+    CHECK(Layout().cls == SizeClass::Handheld);
+    SetLayout(MakeLayout(SizeClass::TV, 3840, 2160));
+    CHECK(Layout().cls == SizeClass::TV);
+    CHECK(Layout().canvas.unitsW == 1280);
+
+    // --- Prefs ---
+    char tmpl[] = "/tmp/plunder_prefs_XXXXXX";
+    const int fd = mkstemp(tmpl);
+    close(fd);
+    const std::string path = tmpl;
+    {
+        Prefs p;
+        CHECK(p.Load(path + ".missing"));   // a missing file is fine: all Auto
+        CHECK(p.sizeOverride() == SizeOverride::Auto);
+        CHECK(p.reduceEffects() == Tristate::Auto);
+        CHECK(p.rotation() == Rotation::Auto);
+    }
+    {
+        std::ofstream(path) << "{\"rom_folders\": {\"GBA\": \"/x\"}, \"other\": 7}";
+        Prefs p;
+        p.setSizeOverride(SizeOverride::TV);
+        p.setReduceEffects(Tristate::On);
+        p.setRotation(Rotation::Portrait);
+        CHECK(p.Save(path));
+        Prefs q;
+        CHECK(q.Load(path));
+        CHECK(q.sizeOverride() == SizeOverride::TV);
+        CHECK(q.reduceEffects() == Tristate::On);
+        CHECK(q.rotation() == Rotation::Portrait);
+        p.setSizeOverride(SizeOverride::Compact);
+        p.setReduceEffects(Tristate::Off);
+        p.setRotation(Rotation::Landscape);
+        CHECK(p.Save(path));
+        Prefs r;
+        r.Load(path);
+        CHECK(r.sizeOverride() == SizeOverride::Compact);
+        CHECK(r.reduceEffects() == Tristate::Off);
+        CHECK(r.rotation() == Rotation::Landscape);
+        std::ifstream in(path);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        CHECK(ss.str().find("rom_folders") != std::string::npos);   // unknown keys survive a Save
+        CHECK(ss.str().find("\"other\"") != std::string::npos);
+    }
+    {
+        std::ofstream(path) << "{\"ui_size\": \"huge\", \"ui_reduce_effects\": 5, \"ui_rotation\": \"sideways\"}";
+        Prefs p;
+        CHECK(p.Load(path));
+        CHECK(p.sizeOverride() == SizeOverride::Auto);
+        CHECK(p.reduceEffects() == Tristate::Auto);
+        CHECK(p.rotation() == Rotation::Auto);
+    }
+    unlink(path.c_str());
+
     if (failures == 0) std::printf("ui tests passed\n");
     return failures ? 1 : 0;
 }

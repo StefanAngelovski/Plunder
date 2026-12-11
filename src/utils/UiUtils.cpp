@@ -13,9 +13,11 @@
 namespace UiUtils {
 
 int SCREEN_W = 1280;
+int SCREEN_H = 720;
 namespace { int g_hintsLeft = 1280; }   // left edge of the footer hints (last drawn)
 
-void SetScreenWidth(int width) { SCREEN_W = width; g_hintsLeft = width; }
+void SetScreenSize(int width, int height) { SCREEN_W = width; SCREEN_H = height; g_hintsLeft = width; }
+void SetScreenWidth(int width) { SetScreenSize(width, SCREEN_H); }
 int PanelWidth(int preferred) { return std::min(preferred, SCREEN_W - 2 * MARGIN_X); }
 
 
@@ -70,7 +72,7 @@ float fontScale(TTF_Font* f) {
 }
 }  // namespace
 
-void SetUiScale(float scale) { g_uiScale = std::max(1.0f, std::min(scale, 4.0f)); }
+void SetUiScale(float scale) { g_uiScale = std::max(0.5f, std::min(scale, 4.0f)); }
 float UiScale() { return g_uiScale; }
 
 TTF_Font* GetFont(int size, Weight weight) {
@@ -859,6 +861,16 @@ void DrawFocusRing(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL
     if (g_touchMode) return;
     int o = gap + thickness;
     StrokeRoundedRect(renderer, SDL_Rect{rect.x - o, rect.y - o, rect.w + 2 * o, rect.h + 2 * o}, radius + o, thickness, color);
+}
+
+void ResetScaleCaches() {
+    for (auto& kv : g_text) SDL_DestroyTexture(kv.second.tex);
+    g_text.clear();
+    for (auto& kv : g_shapes) SDL_DestroyTexture(kv.second.tex);
+    g_shapes.clear();
+    for (auto& kv : g_gradients) SDL_DestroyTexture(kv.second);
+    g_gradients.clear();
+    ShutdownFonts();
 }
 
 }  // namespace UiUtils
