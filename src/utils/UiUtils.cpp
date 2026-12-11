@@ -50,13 +50,13 @@ std::vector<FontEntry> g_fonts;
 float g_uiScale = 1.0f;
 const char* kFallbackFontPath = "res/arial.ttf";
 
-const char* fontFile(Weight w, bool display) {
-    if (display) return w == Weight::Bold ? "res/InterDisplay-Bold.ttf" : "res/InterDisplay-SemiBold.ttf";
+const char* fontFile(Weight w) {
     switch (w) {
-        case Weight::Medium: return "res/Inter-Medium.ttf";
-        case Weight::SemiBold: return "res/Inter-SemiBold.ttf";
-        case Weight::Bold: return "res/Inter-Bold.ttf";
-        default: return "res/Inter-Regular.ttf";
+        case Weight::Medium: return "res/PlusJakartaSans-Medium.ttf";
+        case Weight::SemiBold: return "res/PlusJakartaSans-SemiBold.ttf";
+        case Weight::Bold: return "res/PlusJakartaSans-Bold.ttf";
+        case Weight::ExtraBold: return "res/PlusJakartaSans-ExtraBold.ttf";
+        default: return "res/PlusJakartaSans-Regular.ttf";
     }
 }
 
@@ -77,9 +77,7 @@ TTF_Font* GetFont(int size, Weight weight) {
     if (size < 6) size = 6;
     for (auto& e : g_fonts) if (e.size == size && e.weight == weight && e.scale == g_uiScale) return e.font;
     const int px = (int)std::lround(size * g_uiScale);
-    // Inter Display is drawn for big headings: tighter and crisper at large sizes.
-    const bool display = size >= 28 && weight >= Weight::SemiBold;
-    TTF_Font* f = TTF_OpenFont(fontFile(weight, display), px);
+    TTF_Font* f = TTF_OpenFont(fontFile(weight), px);
     if (!f) f = TTF_OpenFont(kFallbackFontPath, px);
     if (!f) return nullptr;
     TTF_SetFontHinting(f, TTF_HINTING_LIGHT);

@@ -61,3 +61,6 @@ expect media.tsv $'tetrisanddrmario\tTetris & Dr. Mario (USA)\ts\tQqQqQqQqQqQ'
 refuse media.tsv 'Beta'
 refuse media.tsv 'kirby'
 [ $fail = 0 ] && echo "artpack checks passed" || exit 1
+
+g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/UiTests.cpp src/ui/Type.cpp -o "$out/ui_tests"
+"$out/ui_tests"

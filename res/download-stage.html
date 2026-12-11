@@ -9,17 +9,17 @@
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-@font-face { font-family: Inter; font-weight: 400; src: url(local/Inter-Regular.ttf); }
-@font-face { font-family: Inter; font-weight: 500; src: url(local/Inter-Medium.ttf); }
-@font-face { font-family: Inter; font-weight: 600; src: url(local/Inter-SemiBold.ttf); }
-@font-face { font-family: Inter; font-weight: 700; src: url(local/Inter-Bold.ttf); }
-@font-face { font-family: InterDisplay; font-weight: 700; src: url(local/InterDisplay-Bold.ttf); }
+@font-face { font-family: Jakarta; font-weight: 400; src: url(local/PlusJakartaSans-Regular.ttf); }
+@font-face { font-family: Jakarta; font-weight: 500; src: url(local/PlusJakartaSans-Medium.ttf); }
+@font-face { font-family: Jakarta; font-weight: 600; src: url(local/PlusJakartaSans-SemiBold.ttf); }
+@font-face { font-family: Jakarta; font-weight: 700; src: url(local/PlusJakartaSans-Bold.ttf); }
+@font-face { font-family: Jakarta; font-weight: 800; src: url(local/PlusJakartaSans-ExtraBold.ttf); }
 @font-face { font-family: Icons; src: url(local/MaterialIconsRound-Regular.otf); }
 
 :root { --accent: #2dd4bf; --accent-ink: #061513; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: #05080a; color: #fff;
-             font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+             font-family: Jakarta, system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
 .icon { font-family: Icons; font-weight: normal; font-style: normal; line-height: 1; letter-spacing: normal;
         text-transform: none; white-space: nowrap; direction: ltr; font-feature-settings: 'liga'; }
 
@@ -46,7 +46,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05080a; c
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 #head { grid-row: 1 / 3; display: flex; align-items: center; justify-content: center; min-width: 0; max-width: 220px; }
 #logo { max-width: 220px; max-height: 64px; object-fit: contain; display: none; filter: drop-shadow(0 4px 12px rgba(0,0,0,.5)); }
-#title { font-family: InterDisplay, Inter, sans-serif; font-weight: 700; font-size: 20px; line-height: 1.15;
+#title { font-family: Jakarta, sans-serif; font-weight: 700; font-size: 20px; line-height: 1.15;
          overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 #info { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 #eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
@@ -56,7 +56,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #05080a; c
 @keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
 #line { font-size: 14px; color: rgba(255,255,255,.72); font-variant-numeric: tabular-nums;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-#pct { grid-column: 3; grid-row: 1 / 3; font-family: InterDisplay, Inter, sans-serif; font-weight: 700; font-size: 40px; line-height: 1;
+#pct { grid-column: 3; grid-row: 1 / 3; font-family: Jakarta, sans-serif; font-weight: 700; font-size: 40px; line-height: 1;
        letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: right; }
 #pct small { font-size: 20px; opacity: .7; margin-left: 1px; }
 #bar { grid-column: 2; grid-row: 2; position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.14); overflow: hidden; }

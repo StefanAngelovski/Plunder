@@ -48,8 +48,8 @@ namespace UiUtils {
     float UiScale();
 
     // --- Fonts ---------------------------------------------------------------
-    // Inter, real weights (not synthesized bold). Large sizes use Inter Display.
-    enum class Weight { Regular, Medium, SemiBold, Bold };
+    // Plus Jakarta Sans, real weights (not synthesized bold).
+    enum class Weight { Regular, Medium, SemiBold, Bold, ExtraBold };
     TTF_Font* GetFont(int size, Weight weight);
     TTF_Font* GetFont(int size, bool bold = false);   // bold = SemiBold
     void ShutdownFonts();
