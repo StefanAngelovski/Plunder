@@ -1,9 +1,11 @@
 #include "include/FitGirlScraper.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 #include "../../net/Http.h"
 #include "../engine/Html.h"
@@ -203,9 +205,29 @@ std::string FitGirlScraper::SearchUrl(const std::string& query, int page) {
     return url + "?s=" + Url::EncodeQuery(query);
 }
 
+void FitGirlScraper::fillCovers(std::vector<ListItem>& items, const std::function<std::string(const std::string&)>& fetchPage) const {
+    std::vector<size_t> missing;
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i].imagePath.empty() && !items[i].downloadUrl.empty()) missing.push_back(i);
+    std::atomic<size_t> next{0};
+    auto work = [&] {
+        for (size_t k; (k = next++) < missing.size();) {
+            ListItem& item = items[missing[k]];
+            const std::string html = fetchPage(item.downloadUrl);
+            if (!html.empty()) item.imagePath = parseGame(html, item.downloadUrl).iconUrl;
+        }
+    };
+    std::vector<std::thread> threads;
+    for (size_t n = std::min<size_t>(4, missing.size()); n > 0; --n) threads.emplace_back(work);
+    for (auto& th : threads) th.join();
+}
+
 std::vector<ListItem> FitGirlScraper::search(const std::string& query) {
     std::string html = fetch(SearchUrl(query, 1));
-    return html.empty() ? std::vector<ListItem>{} : parseList(html);
+    if (html.empty()) return {};
+    std::vector<ListItem> items = parseList(html);
+    fillCovers(items, fetch);
+    return items;
 }
 
 std::pair<std::vector<ListItem>, PaginationInfo> FitGirlScraper::filterGames(const std::string& consoleUrl, const std::string& search,
@@ -218,7 +240,9 @@ std::pair<std::vector<ListItem>, PaginationInfo> FitGirlScraper::filterGames(con
     std::string html = fetch(SearchUrl(search, page));
     if (html.empty()) return {{}, pagination};
     pagination.totalPages = std::max(page, parsePageCount(html));
-    return {parseList(html), pagination};
+    std::vector<ListItem> items = parseList(html);
+    fillCovers(items, fetch);
+    return {items, pagination};
 }
 
 GameDetails FitGirlScraper::fetchGameDetails(const std::string& gameUrl) {

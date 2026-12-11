@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,6 +41,9 @@ public:
     GameDetails parseGame(const std::string& html, const std::string& url) const;
     // The highest page number linked from a list page (1 if none).
     int parsePageCount(const std::string& html) const;
+    // Search pages have no pictures: gives each item without a cover the one from its own
+    // post (fetchPage: the post's HTML, "" on failure), a few posts at a time.
+    void fillCovers(std::vector<ListItem>& items, const std::function<std::string(const std::string&)>& fetchPage) const;
     // https://fitgirl-repacks.site/[page/N/]?s=<query>
     static std::string SearchUrl(const std::string& query, int page);
 };

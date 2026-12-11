@@ -17,6 +17,7 @@
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
 
+#include <mutex>
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -584,6 +585,23 @@ int main() {
         // The list's own search (Y) runs the site's search, page by page.
         checkEq(FitGirlScraper::SearchUrl("journey home", 1), "https://fitgirl-repacks.site/?s=journey+home", "first page");
         checkEq(FitGirlScraper::SearchUrl("journey home", 3), "https://fitgirl-repacks.site/page/3/?s=journey+home", "later page");
+    });
+    test("fitgirl: search covers", [&] {
+        // Search pages carry no pictures: each result's cover comes from its own post.
+        std::vector<ListItem> items(2);
+        items[0].downloadUrl = fgKingdom;
+        items[1].downloadUrl = "https://fitgirl-repacks.site/has-a-cover/";
+        items[1].imagePath = "https://example.com/kept.jpg";
+        std::vector<std::string> asked;
+        std::mutex m;
+        fitgirl.fillCovers(items, [&](const std::string& url) {
+            std::lock_guard<std::mutex> l(m);
+            asked.push_back(url);
+            return url == fgKingdom ? fgHome : std::string();
+        });
+        checkEq(items[0].imagePath, "https://i6.imageban.ru/out/2025/02/24/fd66e01754c24e949e87260a8e41e55e.jpg", "cover from the post");
+        checkEq(items[1].imagePath, "https://example.com/kept.jpg", "a cover it has is kept");
+        checkCount(asked.size(), 1, "only posts without a cover are fetched");
     });
     test("fitgirl: search", [&] {
         auto items = fitgirl.parseList(fixture("fitgirl/search.html"));
