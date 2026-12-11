@@ -1,0 +1,564 @@
+#include "Components.h"
+#include <algorithm>
+#include <cmath>
+#include "Effects.h"
+#include "Layout.h"
+#include "Tokens.h"
+#include "Type.h"
+#include "../utils/include/Theme.h"
+#include "../utils/include/Touch.h"
+#include "../app/ControllerButtons.h"
+
+namespace ui {
+using namespace UiUtils;
+
+// ===================== Sizes, fonts, colours ===================== //
+namespace {
+
+const ThemeColors& T() { return Theme::getInstance().colors(); }
+
+// Handheld is the reference (the mockups' px at 1280x720); the other classes scale it.
+KitMetrics metricsFor(SizeClass cls) {
+    switch (cls) {
+        case SizeClass::Compact: return {48, 40, 32, 34, 40, 72, 24};
+        case SizeClass::TV: return {62, 48, 38, 40, 48, 90, 30};
+        case SizeClass::Portrait: return {56, 44, 34, 36, 44, 84, 26};
+        default: return {52, 40, 32, 34, 40, 76, 24};
+    }
+}
+
+// A style's size with another weight, plus `delta` units.
+TTF_Font* fontOf(Style style, Weight weight, int delta = 0) {
+    return GetFont(SpecFor(style, Layout().cls).size + delta, weight);
+}
+TTF_Font* buttonFont(int h) {
+    // Big buttons read like the game page's (19 at 56); the small row buttons like a label.
+    return h >= Kit().buttonH ? fontOf(Style::Body, Weight::SemiBold, 1) : fontOf(Style::Label, Weight::SemiBold, 1);
+}
+
+SDL_Color hi() { return T().textPrimary; }
+// Labels: soft white (textPrimary at ~68%), never grey caps.
+SDL_Color soft() { return WithAlpha(T().textPrimary, 173); }
+// Second lines (sizes, speeds, explanations): the game page's "lo".
+SDL_Color lo() { return Mix(T().textSecondary, T().textPrimary, 0.45f); }
+constexpr SDL_Color kRed{239, 93, 93, 255};
+constexpr SDL_Color kWhite{255, 255, 255, 255};
+constexpr SDL_Color kInk{14, 18, 22, 255};   // text on light fills
+
+SDL_Color onFill(SDL_Color fill) { return IsLight(fill) ? kInk : kWhite; }
+bool showFocus(bool focused) { return focused && !TouchMode(); }
+void addTouch(const SDL_Rect& r, int id) { if (id >= 0) Touch::AddItem(r, id); }
+int classRadius(int handheld) {
+    const SizeClass c = Layout().cls;
+    return c == SizeClass::TV ? handheld * 6 / 5 : handheld;
+}
+
+// Clip to `r` inside whatever clip the caller has set; restore() puts theirs back.
+struct ClipScope {
+    SDL_Renderer* r;
+    bool had;
+    SDL_Rect old{};
+    ClipScope(SDL_Renderer* rr, SDL_Rect want) : r(rr), had(SDL_RenderIsClipEnabled(rr)) {
+        if (had) {
+            SDL_RenderGetClipRect(r, &old);
+            SDL_Rect both;
+            if (!SDL_IntersectRect(&old, &want, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
+            want = both;
+        }
+        SDL_RenderSetClipRect(r, &want);
+    }
+    ~ClipScope() { SDL_RenderSetClipRect(r, had ? &old : nullptr); }
+};
+
+// ===================== Texture copies (rounded covers, blurred backdrops) ===================== //
+struct Copy {
+    SDL_Texture* src;
+    int w, h, radius;   // radius < 0: the blurred copy
+    float scale;
+    SDL_Texture* out;
+    Uint32 used;
+};
+std::vector<Copy> g_copies;
+constexpr Uint32 kCopyTtlMs = 4000;
+constexpr size_t kMaxCopies = 160;
+
+void prune(Uint32 now) {
+    for (size_t i = 0; i < g_copies.size();) {
+        if (now - g_copies[i].used > kCopyTtlMs || g_copies.size() > kMaxCopies) {
+            if (g_copies[i].out) SDL_DestroyTexture(g_copies[i].out);
+            g_copies.erase(g_copies.begin() + i);
+        } else {
+            ++i;
+        }
+    }
+}
+
+// The kit's copy of src: rounded to w x h (radius >= 0) or blurred (radius < 0).
+SDL_Texture* copyOf(SDL_Renderer* r, SDL_Texture* src, int w, int h, int radius) {
+    const Uint32 now = SDL_GetTicks();
+    const float scale = UiScale();
+    for (auto& c : g_copies) {
+        if (c.src == src && c.w == w && c.h == h && c.radius == radius) {
+            if (c.scale != scale && radius >= 0) {   // rasterized at the old scale
+                if (c.out) SDL_DestroyTexture(c.out);
+                c.out = MakeRoundedTexture(r, src, w, h, radius);
+                c.scale = scale;
+            }
+            c.used = now;
+            return c.out;
+        }
+    }
+    prune(now);
+    SDL_Texture* out = radius >= 0 ? MakeRoundedTexture(r, src, w, h, radius) : MakeBlurredTexture(r, src);
+    g_copies.push_back({src, w, h, radius, scale, out, now});
+    return out;
+}
+
+}  // namespace
+
+const KitMetrics& Kit() {
+    static KitMetrics m{};
+    static int cls = -1;
+    if (cls != (int)Layout().cls) {
+        cls = (int)Layout().cls;
+        m = metricsFor(Layout().cls);
+    }
+    return m;
+}
+
+bool IsLight(SDL_Color c) { return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 > 160; }
+
+void DrawFill(SDL_Renderer* r, SDL_Texture* tex, const SDL_Rect& box, Uint8 alpha) {
+    int tw = 0, th = 0;
+    if (!tex || SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th) != 0 || tw <= 0 || th <= 0 || box.w <= 0 || box.h <= 0) return;
+    SDL_Rect crop{0, 0, tw, th};
+    const float want = (float)box.w / box.h, have = (float)tw / th;
+    if (have > want) { crop.w = std::max(1, (int)(th * want)); crop.x = (tw - crop.w) / 2; }
+    else { crop.h = std::max(1, (int)(tw / want)); crop.y = (th - crop.h) / 2; }
+    SDL_SetTextureAlphaMod(tex, alpha);
+    SDL_RenderCopy(r, tex, &crop, &box);
+    SDL_SetTextureAlphaMod(tex, 255);
+}
+
+void ForgetTexture(SDL_Texture* tex) {
+    for (size_t i = 0; i < g_copies.size();) {
+        if (g_copies[i].src == tex) {
+            if (g_copies[i].out) SDL_DestroyTexture(g_copies[i].out);
+            g_copies.erase(g_copies.begin() + i);
+        } else {
+            ++i;
+        }
+    }
+}
+
+// ===================== Backdrop and header ===================== //
+void Backdrop(SDL_Renderer* r, SDL_Texture* art) {
+    const ThemeColors& t = T();
+    const int W = SCREEN_W, H = SCREEN_H;
+    const SDL_Color dark = t.backgroundDark;
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, dark.r, dark.g, dark.b, 255);
+    SDL_RenderClear(r);
+    SDL_Texture* blur = art && EffectsOn() ? copyOf(r, art, 0, 0, -1) : nullptr;
+    if (blur) {
+        DrawFill(r, blur, SDL_Rect{-40, -40, W + 80, H + 80}, 255);
+        // The mockups' shade: see-through at the top, solid at the bottom.
+        FillVerticalGradient(r, SDL_Rect{0, 0, W, H * 55 / 100}, WithAlpha(dark, 100), WithAlpha(dark, 210));
+        FillVerticalGradient(r, SDL_Rect{0, H * 55 / 100, W, H - H * 55 / 100}, WithAlpha(dark, 210), WithAlpha(dark, 255));
+        return;
+    }
+    // The theme's gradient, lit from the top right like the Settings mockup.
+    FillVerticalGradient(r, SDL_Rect{0, 0, W, H}, Mix(t.background, dark, 0.35f), dark);
+    DrawGlow(r, SDL_Rect{W * 60 / 100, -H * 45 / 100, W * 55 / 100, H * 60 / 100}, 200, 220, WithAlpha(t.accentPrimary, 26));
+}
+
+SDL_Rect Header(SDL_Renderer* r, const std::string& eyebrow, const std::string& title, int rightReserve) {
+    const LayoutInfo& L = Layout();
+    const int M = L.marginX;
+    const int top = L.headerH * 26 / 104;
+    const int w = std::max(0, SCREEN_W - 2 * M - std::max(0, rightReserve));
+    int y = top;
+    if (!eyebrow.empty()) {
+        TTF_Font* ef = Font(Style::Label);
+        DrawText(r, ef, Ellipsize(ef, eyebrow, w), M, y, soft());
+        y += TextHeight(ef) + 2;
+    }
+    TTF_Font* tf = Font(Style::Title);
+    DrawText(r, tf, Ellipsize(tf, title, w), M, y, hi());
+    // The title's line box has room for descenders below the baseline; the visible
+    // text ends about 85% of the way down.
+    y += TextHeight(tf) * 85 / 100;
+    return SDL_Rect{M, top, w, y - top};
+}
+
+// ===================== Buttons ===================== //
+namespace {
+SDL_Color toneOf(ButtonKind kind) { return kind == ButtonKind::Danger ? kRed : T().accentPrimary; }
+bool squareButton(ButtonKind kind, Uint32 icon, const std::string& label) {
+    return kind == ButtonKind::Icon || (label.empty() && icon);
+}
+int naturalWidth(int h, ButtonKind kind, Uint32 icon, const std::string& label) {
+    if (squareButton(kind, icon, label)) return h;
+    const int padX = h / 2 - 2;
+    const int iconW = icon ? h / 2 + h / 5 : 0;
+    return 2 * padX + iconW + TextWidth(buttonFont(h), label);
+}
+
+// Any button: h tall, w wide (0 = natural width).
+SDL_Rect drawButton(SDL_Renderer* r, int x, int y, int w, int h, ButtonKind kind, Uint32 icon, const std::string& label,
+                    bool focused, int touchId, float progress) {
+    const bool sq = squareButton(kind, icon, label);
+    if (w <= 0) w = naturalWidth(h, kind, icon, label);
+    const SDL_Rect b{x, y, w, h};
+    const int rad = h * 9 / 28;   // 18 at the game page's 56
+    const bool f = showFocus(focused);
+    const bool toned = kind == ButtonKind::Primary || kind == ButtonKind::Danger;
+    const SDL_Color tone = toneOf(kind);
+    SDL_Color fg = hi();
+    if (toned) {
+        // Primary glows a little always (the game page's Download), Danger only when focused.
+        const Uint8 glow = f ? 150 : kind == ButtonKind::Primary ? 80 : 0;
+        if (glow) DrawGlow(r, b, rad, h / 2, WithAlpha(tone, glow));
+        if (progress >= 0) {
+            FillRoundedRect(r, b, rad, WithAlpha(tone, 80));
+            if (progress > 0) {
+                ClipScope clip(r, SDL_Rect{b.x, b.y, (int)(b.w * std::min(1.0f, progress)), b.h});
+                FillRoundedRect(r, b, rad, tone);
+            }
+        } else {
+            FillRoundedRect(r, b, rad, tone);
+        }
+        StrokeRoundedRect(r, b, rad, 1, WithAlpha(kWhite, 60));
+        fg = onFill(tone);
+    } else {
+        FillRoundedRect(r, b, rad, WithAlpha(hi(), f ? 70 : 30));
+        if (progress > 0) {
+            ClipScope clip(r, SDL_Rect{b.x, b.y, (int)(b.w * std::min(1.0f, progress)), b.h});
+            FillRoundedRect(r, b, rad, WithAlpha(T().accentPrimary, 110));
+        }
+        StrokeRoundedRect(r, b, rad, 1, WithAlpha(hi(), 40));
+    }
+    if (f) DrawFocusRing(r, b, rad, hi(), 3, 4);
+    const int iconSize = h / 2;
+    if (sq) {
+        if (icon) DrawIcon(r, icon, b.x + b.w / 2, b.y + b.h / 2, iconSize, fg);
+    } else {
+        TTF_Font* bf = buttonFont(h);
+        const int gap = icon ? h / 5 : 0;
+        const int inner = (icon ? iconSize + gap : 0) + TextWidth(bf, label);
+        const int sx = b.x + std::max(h / 2 - 2, (b.w - inner) / 2);
+        if (icon) DrawIcon(r, icon, sx + iconSize / 2, b.y + b.h / 2, iconSize, fg);
+        const int tx = sx + (icon ? iconSize + gap : 0);
+        DrawText(r, bf, Ellipsize(bf, label, b.x + b.w - (h / 2 - 2) - tx), tx, b.y + (b.h - TextHeight(bf)) / 2, fg);
+    }
+    addTouch(b, touchId);
+    return b;
+}
+}  // namespace
+
+SDL_Rect Button(SDL_Renderer* r, int x, int y, ButtonKind kind, Uint32 icon, const std::string& label, bool focused,
+                int touchId, float progress) {
+    return drawButton(r, x, y, 0, Kit().buttonH, kind, icon, label, focused, touchId, progress);
+}
+
+int ButtonWidth(ButtonKind kind, Uint32 icon, const std::string& label) {
+    return naturalWidth(Kit().buttonH, kind, icon, label);
+}
+
+// ===================== Segmented ===================== //
+namespace {
+constexpr int kSegPad = 4, kSegGap = 2;
+int segOptionW(TTF_Font* f, const std::string& o, int innerH) {
+    return std::max(innerH + 4, TextWidth(f, o) + 2 * (innerH * 12 / 32));
+}
+}  // namespace
+
+int SegmentedWidth(const std::vector<std::string>& options) {
+    TTF_Font* f = Font(Style::Label);
+    const int innerH = Kit().segmentedH - 2 * kSegPad;
+    int w = 2 * kSegPad;
+    for (size_t i = 0; i < options.size(); ++i) w += segOptionW(f, options[i], innerH) + (i ? kSegGap : 0);
+    return w;
+}
+
+SDL_Rect Segmented(SDL_Renderer* r, int x, int y, const std::vector<std::string>& options, int selected, bool focused,
+                   int focusedOption, int touchIdBase) {
+    const int h = Kit().segmentedH, innerH = h - 2 * kSegPad;
+    const SDL_Rect track{x, y, SegmentedWidth(options), h};
+    const int rad = h * 12 / 40, innerRad = innerH * 9 / 32;
+    const bool f = showFocus(focused);
+    FillRoundedRect(r, track, rad, SDL_Color{0, 0, 0, 90});
+    StrokeRoundedRect(r, track, rad, 1, f ? WithAlpha(T().accentPrimary, 150) : WithAlpha(hi(), 22));
+    TTF_Font* font = Font(Style::Label);
+    TTF_Font* bold = fontOf(Style::Label, Weight::Bold);
+    int ox = x + kSegPad;
+    for (int i = 0; i < (int)options.size(); ++i) {
+        const SDL_Rect o{ox, y + kSegPad, segOptionW(font, options[i], innerH), innerH};
+        const bool on = i == selected, cursor = f && i == focusedOption;
+        if (on) FillRoundedRect(r, o, innerRad, T().accentPrimary);
+        else if (cursor) FillRoundedRect(r, o, innerRad, WithAlpha(hi(), 40));
+        if (cursor) DrawFocusRing(r, o, innerRad, hi(), 2, 2);
+        TTF_Font* tf = on ? bold : font;
+        const SDL_Color c = on ? onFill(T().accentPrimary) : Mix(T().textSecondary, hi(), 0.6f);
+        DrawText(r, tf, options[i], o.x + (o.w - TextWidth(tf, options[i])) / 2, o.y + (o.h - TextHeight(tf)) / 2, c);
+        if (touchIdBase >= 0) Touch::AddItem(o, touchIdBase + i);
+        ox += o.w + kSegGap;
+    }
+    return track;
+}
+
+// ===================== Chips, pills, progress ===================== //
+int ChipWidth(const std::string& label) {
+    const int h = Kit().chipH;
+    return TextWidth(Font(Style::Label), label) + 2 * (h * 15 / 32);
+}
+
+SDL_Rect Chip(SDL_Renderer* r, int x, int y, const std::string& label, bool selected, bool focused, int touchId) {
+    const int h = Kit().chipH;
+    const SDL_Rect c{x, y, ChipWidth(label), h};
+    const bool f = showFocus(focused);
+    const SDL_Color accent = T().accentPrimary;
+    TTF_Font* font = Font(Style::Label);
+    if (selected) {
+        FillRoundedRect(r, c, h / 2, accent);
+    } else {
+        FillRoundedRect(r, c, h / 2, WithAlpha(hi(), f ? 60 : 28));
+        StrokeRoundedRect(r, c, h / 2, 1, WithAlpha(hi(), 30));
+    }
+    if (f) DrawFocusRing(r, c, h / 2, hi(), 2, 3);
+    DrawText(r, font, label, c.x + (c.w - TextWidth(font, label)) / 2, c.y + (h - TextHeight(font)) / 2,
+             selected ? onFill(accent) : hi());
+    addTouch(c, touchId);
+    return c;
+}
+
+namespace {
+struct PillParts { int padX, dot, gap, icon; };
+PillParts pillParts() {
+    const int h = Kit().pillH;
+    return {h * 14 / 34, std::max(6, h * 8 / 34), h * 9 / 34, h * 16 / 34};
+}
+}  // namespace
+
+int PillWidth(const std::string& text, SDL_Color dot, Uint32 icon) {
+    const PillParts p = pillParts();
+    return 2 * p.padX + TextWidth(Font(Style::Label), text) + (dot.a ? p.dot + p.gap : 0) + (icon ? p.icon + 4 : 0);
+}
+
+SDL_Rect Pill(SDL_Renderer* r, int x, int y, const std::string& text, SDL_Color dot, Uint32 icon, bool focused, int touchId) {
+    const int h = Kit().pillH;
+    const PillParts p = pillParts();
+    const SDL_Rect b{x, y, PillWidth(text, dot, icon), h};
+    const bool f = showFocus(focused);
+    FillRoundedRect(r, b, h / 2, WithAlpha(hi(), f ? 56 : 20));
+    StrokeRoundedRect(r, b, h / 2, 1, WithAlpha(hi(), 28));
+    if (f) DrawFocusRing(r, b, h / 2, hi(), 2, 3);
+    int cx = b.x + p.padX;
+    const int cy = b.y + h / 2;
+    if (dot.a) {
+        const SDL_Rect d{cx, cy - p.dot / 2, p.dot, p.dot};
+        DrawGlow(r, d, p.dot / 2, p.dot, WithAlpha(dot, 170));
+        FillCircle(r, cx + p.dot / 2, cy, p.dot / 2, dot);
+        cx += p.dot + p.gap;
+    }
+    TTF_Font* font = Font(Style::Label);
+    cx += DrawText(r, font, text, cx, cy - TextHeight(font) / 2, hi());
+    if (icon) DrawIcon(r, icon, cx + 4 + p.icon / 2, cy, p.icon, hi());
+    addTouch(b, touchId);
+    return b;
+}
+
+void Progress(SDL_Renderer* r, SDL_Rect rect, float progress) {
+    const SDL_Color accent = T().accentPrimary;
+    const int rad = rect.h / 2;
+    FillRoundedRect(r, rect, rad, WithAlpha(hi(), 30));
+    SDL_Rect fill = rect;
+    if (progress < 0) {
+        const float phase = (SDL_GetTicks() % 1600) / 1600.f;
+        fill.w = std::max(rect.h, rect.w / 3);
+        const float pos = 0.5f - 0.5f * std::cos(phase * 2.f * (float)M_PI);
+        fill.x = rect.x + (int)((rect.w - fill.w) * pos);
+    } else {
+        const int w = (int)(rect.w * std::min(1.0f, progress));
+        if (w <= 0) return;
+        fill.w = std::max(w, rect.h);
+    }
+    DrawGlow(r, fill, rad, std::max(4, rect.h + 2), WithAlpha(accent, 90));
+    FillRoundedRect(r, fill, rad, accent);
+}
+
+// ===================== Card ===================== //
+int CardTextHeight(bool withSubtitle) {
+    const int titleH = TextHeight(fontOf(Style::Label, Weight::Bold, 1));
+    return 8 + titleH + (withSubtitle ? TextHeight(Font(Style::Caption)) : 0);
+}
+
+SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::string& title, const std::string& subtitle,
+              bool focused, int touchId) {
+    const bool f = showFocus(focused);
+    const SDL_Color accent = T().accentPrimary;
+    const int strip = title.empty() ? 0 : CardTextHeight(!subtitle.empty());
+    SDL_Rect c{box.x, box.y - (f ? 4 : 0), box.w, std::max(1, box.h - strip)};
+    const int rad = std::min(classRadius(radius::md), std::min(c.w, c.h) / 6);
+    DrawShadow(r, c, rad, 18, f ? 150 : 110, 8);
+    if (f) DrawGlow(r, c, rad, 26, WithAlpha(accent, 140));
+    // Dimmed a touch unless focused (the mockups' 0.85), so the focused one stands out.
+    const Uint8 alpha = f || TouchMode() ? 255 : 220;
+    SDL_Texture* rounded = cover ? copyOf(r, cover, c.w, c.h, rad) : nullptr;
+    if (rounded) {
+        SDL_SetTextureAlphaMod(rounded, alpha);
+        SDL_RenderCopy(r, rounded, nullptr, &c);
+        SDL_SetTextureAlphaMod(rounded, 255);
+    } else if (cover) {
+        DrawFill(r, cover, c, alpha);   // no render targets: square corners
+    } else {
+        FillRoundedRect(r, c, rad, WithAlpha(hi(), 22));
+        DrawIcon(r, Icon::Gamepad, c.x + c.w / 2, c.y + c.h / 2, std::max(16, std::min(c.w, c.h) / 3), WithAlpha(hi(), 90));
+    }
+    StrokeRoundedRect(r, c, rad, 1, WithAlpha(hi(), 30));
+    if (f) DrawFocusRing(r, c, rad, accent, 3, 3);
+    if (!title.empty()) {
+        TTF_Font* tf = fontOf(Style::Label, f ? Weight::Bold : Weight::SemiBold, 1);
+        int ty = c.y + c.h + 8;
+        DrawText(r, tf, Ellipsize(tf, title, box.w), box.x, ty, hi());
+        if (!subtitle.empty()) {
+            TTF_Font* sf = Font(Style::Caption);
+            ty += TextHeight(tf);
+            DrawText(r, sf, Ellipsize(sf, subtitle, box.w), box.x, ty, lo());
+        }
+    }
+    addTouch(box, touchId);
+    return SDL_Rect{box.x, c.y, box.w, box.y + box.h - c.y};
+}
+
+// ===================== List row ===================== //
+SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::string& title, const std::string& sub,
+                 const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase) {
+    const bool f = showFocus(focused);
+    const bool onRow = f && (focusedButton < 0 || focusedButton >= (int)buttons.size());
+    const SDL_Color accent = T().accentPrimary;
+    const int rad = std::min(classRadius(radius::lg), rect.h / 3);
+    if (onRow) {
+        DrawGlow(r, rect, rad, 22, WithAlpha(accent, 75));
+        FillRoundedRect(r, rect, rad, Mix(WithAlpha(T().backgroundDark, 200), WithAlpha(accent, 200), 0.12f));
+        StrokeRoundedRect(r, rect, rad, 2, WithAlpha(accent, 180));
+    } else {
+        // The cursor on one of its buttons: the row stays lifted, the button shows the ring.
+        FillRoundedRect(r, rect, rad, WithAlpha(hi(), f ? 24 : 15));
+        StrokeRoundedRect(r, rect, rad, 1, WithAlpha(hi(), f ? 40 : 20));
+    }
+    addTouch(rect, touchIdBase);
+
+    const int pad = rect.h * 10 / 76;
+    int tx = rect.x + rect.h * 18 / 76;
+    if (icon) {
+        const int s = rect.h - 2 * pad;
+        const SDL_Rect ir{rect.x + pad, rect.y + pad, s, s};
+        const int irad = classRadius(radius::md) - 2;
+        if (SDL_Texture* rounded = copyOf(r, icon, s, s, irad)) SDL_RenderCopy(r, rounded, nullptr, &ir);
+        else DrawFill(r, icon, ir, 255);
+        tx = ir.x + ir.w + rect.h * 16 / 76;
+    }
+    // Trailing buttons, right to left.
+    const int bh = std::min(Kit().smallButtonH, rect.h - 2 * pad);
+    int right = rect.x + rect.w - rect.h * 18 / 76;
+    for (int i = (int)buttons.size() - 1; i >= 0; --i) {
+        const int bw = naturalWidth(bh, ButtonKind::Secondary, 0, buttons[i]);
+        right -= bw;
+        drawButton(r, right, rect.y + (rect.h - bh) / 2, bw, bh, ButtonKind::Secondary, 0, buttons[i],
+                   f && i == focusedButton, touchIdBase >= 0 ? touchIdBase + 1 + i : -1, -1);
+        right -= 10;
+    }
+    const int textW = std::max(0, right - 6 - tx);
+    TTF_Font* tf = fontOf(Style::Body, Weight::Bold);
+    TTF_Font* sf = Font(Style::Caption);
+    const int th = TextHeight(tf), sh = sub.empty() ? 0 : TextHeight(sf) + 2;
+    int ty = rect.y + (rect.h - th - sh) / 2;
+    DrawText(r, tf, Ellipsize(tf, title, textW), tx, ty, hi());
+    if (!sub.empty()) DrawText(r, sf, Ellipsize(sf, sub, textW), tx, ty + th + 2, lo());
+    return rect;
+}
+
+// ===================== Dialog ===================== //
+SDL_Rect Dialog(SDL_Renderer* r, const std::string& title, const std::vector<std::string>& lines,
+                const std::vector<std::string>& buttons, int focused, int touchIdBase, ButtonKind firstKind) {
+    const LayoutInfo& L = Layout();
+    DrawScrim(r);
+    Touch::Block();
+    const bool compact = L.cls == SizeClass::Compact;
+    const int w = std::min(SCREEN_W - 2 * L.marginX, L.cls == SizeClass::TV ? 780 : 640);
+    const int p = compact ? 24 : 32;
+    const int textW = w - 2 * p;
+    TTF_Font* tf = Font(Style::Heading);
+    TTF_Font* bf = Font(Style::Body);
+    std::vector<std::string> titleLines = WrapText(tf, title, textW);
+    if (titleLines.size() > 2) { titleLines.resize(2); titleLines[1] = Ellipsize(tf, titleLines[1] + "\xE2\x80\xA6", textW); }
+    std::vector<std::string> body;
+    for (const auto& l : lines) for (auto& wl : WrapText(bf, l, textW)) body.push_back(wl);
+    if (body.size() > 8) body.resize(8);
+    const int titleLh = TextHeight(tf), lh = TextHeight(bf) + 6;
+
+    // Buttons in a row at the bottom right, or stacked full width when they don't fit.
+    const int bh = Kit().buttonH, gap = 12;
+    auto kindOf = [&](size_t i) { return i == 0 ? firstKind : ButtonKind::Secondary; };
+    int rowW = 0;
+    for (size_t i = 0; i < buttons.size(); ++i) rowW += std::max(bh * 2, naturalWidth(bh, kindOf(i), 0, buttons[i])) + (i ? gap : 0);
+    const bool stacked = rowW > textW;
+    const int buttonsH = buttons.empty() ? 0 : stacked ? (int)buttons.size() * (bh + gap) - gap : bh;
+
+    const int h = p + (int)titleLines.size() * titleLh + (body.empty() ? 0 : 10 + (int)body.size() * lh) +
+                  (buttons.empty() ? 0 : 28 + buttonsH) + p;
+    const SDL_Rect panel{(SCREEN_W - w) / 2, (SCREEN_H - h) / 2, w, h};
+    DrawPanel(r, panel, classRadius(radius::xl));
+    int y = panel.y + p;
+    for (const auto& l : titleLines) { DrawText(r, tf, l, panel.x + p, y, hi()); y += titleLh; }
+    if (!body.empty()) y += 10;
+    for (const auto& l : body) { DrawText(r, bf, l, panel.x + p, y, lo()); y += lh; }
+    const int by = panel.y + h - p - buttonsH;
+    if (stacked) {
+        for (size_t i = 0; i < buttons.size(); ++i)
+            drawButton(r, panel.x + p, by + (int)i * (bh + gap), textW, bh, kindOf(i), 0, buttons[i], (int)i == focused,
+                       touchIdBase >= 0 ? touchIdBase + (int)i : -1, -1);
+    } else {
+        int bx = panel.x + w - p - rowW;
+        for (size_t i = 0; i < buttons.size(); ++i) {
+            const int bw = std::max(bh * 2, naturalWidth(bh, kindOf(i), 0, buttons[i]));
+            drawButton(r, bx, by, bw, bh, kindOf(i), 0, buttons[i], (int)i == focused,
+                       touchIdBase >= 0 ? touchIdBase + (int)i : -1, -1);
+            bx += bw + gap;
+        }
+    }
+    return panel;
+}
+
+// ===================== Hint bar ===================== //
+void HintBar(SDL_Renderer* r, const std::vector<Hint>& hints) {
+    const LayoutInfo& L = Layout();
+    if (TouchMode() && L.cls != SizeClass::Portrait) return;
+    TTF_Font* f = Font(Style::Label);
+    const int d = Kit().glyph, glyphGap = d / 3, between = d * 22 / 24;
+    const int cy = SCREEN_H - L.footerH / 2;
+    int total = 0;
+    for (size_t i = 0; i < hints.size(); ++i)
+        total += HintGlyphWidth(hints[i].button, d) + glyphGap + TextWidth(f, hints[i].label) + (i + 1 < hints.size() ? between : 0);
+    // Narrow screens: only the glyphs when the labels don't fit.
+    const bool labels = total <= SCREEN_W - 2 * L.marginX - 80;
+    if (!labels) {
+        total = 0;
+        for (size_t i = 0; i < hints.size(); ++i) total += HintGlyphWidth(hints[i].button, d) + (i + 1 < hints.size() ? d * 2 / 3 : 0);
+    }
+    int x = SCREEN_W - L.marginX - total;
+    const int textH = TextHeight(f);
+    for (const auto& h : hints) {
+        const int start = x;
+        DrawHintGlyph(r, h.button, x, cy, d);
+        x += HintGlyphWidth(h.button, d);
+        if (labels) { x += glyphGap; x += DrawText(r, f, h.label, x, cy - textH / 2, soft()); }
+        const int button = h.button == "A" ? BUTTON_A : h.button == "B" ? BUTTON_B : h.button == "X" ? BUTTON_X
+                         : h.button == "Y" ? BUTTON_Y : -1;
+        if (button >= 0) Touch::AddButton(SDL_Rect{start - 10, SCREEN_H - L.footerH, x - start + 20, L.footerH}, button);
+        x += labels ? between : d * 2 / 3;
+    }
+}
+
+}  // namespace ui

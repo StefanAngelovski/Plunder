@@ -21,6 +21,7 @@
 #include "../../ui/Prefs.h"
 #include "../../ui/Effects.h"
 #include "../../ui/Glyphs.h"
+#include "../../ui/KitGallery.h"
 #include <regex>
 #include <json-c/json.h>
 
@@ -813,6 +814,11 @@ void MenuApplication::openStartScreen(const std::shared_ptr<CarouselMenuScreen>&
     if (start == "settings") { home->activate("Settings"); return; }
     if (start == "grid") { openFixtureGames(false); return; }
     if (start == "game") { openFixtureGames(true); return; }
+    // The UI kit gallery; "kit-<section>" scrolls to a section, "kit-dialog" opens the dialog.
+    if (start == "kit" || start.rfind("kit-", 0) == 0) {
+        menuSystem->pushScreen(std::make_shared<KitGallery>(start.size() > 4 ? start.substr(4) : ""));
+        return;
+    }
     // "menu" and "library" come with their screens; until then the start screen shows.
     std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
 }

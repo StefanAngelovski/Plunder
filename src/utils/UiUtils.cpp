@@ -667,16 +667,10 @@ void DrawHeader(SDL_Renderer* renderer, const std::string& title, const std::str
 }
 
 namespace {
-int hintIconWidth(const std::string& b) {
-    if (b == "A" || b == "B" || b == "X" || b == "Y" || b == "DPAD") return 28;
-    if (b == "LR") return 50;
-    if (b == "MENU") return 52;
-    return 36;  // L / R / anything else as a pill
-}
-
 // PlayStation face buttons: a shape in its colour on a dark disc, drawn with primitives.
-void drawShape(SDL_Renderer* r, Uint32 icon, int cx, int cy, SDL_Color c) {
-    const int s = 5;   // half size
+// d = the glyph's diameter (28 in the classic footer); sizes scale from that.
+void drawShape(SDL_Renderer* r, Uint32 icon, int cx, int cy, SDL_Color c, int d) {
+    const int s = 5 * d / 28;   // half size
     switch (icon) {
         case ui::kGlyphCross:
             for (int k = -1; k <= 1; ++k) {
@@ -706,31 +700,39 @@ void drawShape(SDL_Renderer* r, Uint32 icon, int cx, int cy, SDL_Color c) {
         default: break;
     }
 }
+}  // namespace
 
-void drawHintIcon(SDL_Renderer* r, const std::string& b, int x, int cy) {
+int HintGlyphWidth(const std::string& b, int d) {
+    if (b == "A" || b == "B" || b == "X" || b == "Y" || b == "DPAD") return d;
+    if (b == "LR") return 50 * d / 28;
+    if (b == "MENU") return 52 * d / 28;
+    return 36 * d / 28;  // L / R / anything else as a pill
+}
+
+void DrawHintGlyph(SDL_Renderer* r, const std::string& b, int x, int cy, int d) {
     const ThemeColors& t = T();
     const ui::Glyph g = ui::GlyphFor(ui::CurrentPadStyle(), b);
+    const int rad = d / 2;
     if (g.fill.a && g.icon != ui::kGlyphNone) {
-        FillCircle(r, x + 14, cy, 14, SDL_Color{34, 38, 48, 255});
-        drawShape(r, g.icon, x + 14, cy, g.fill);
+        FillCircle(r, x + rad, cy, rad, SDL_Color{34, 38, 48, 255});
+        drawShape(r, g.icon, x + rad, cy, g.fill, d);
         return;
     }
     if (g.fill.a) {
-        FillCircle(r, x + 14, cy, 14, g.fill);
-        RenderTextCentered(r, GetFont(15, true), g.text, x + 14, cy, Color(255, 255, 255));
+        FillCircle(r, x + rad, cy, rad, g.fill);
+        RenderTextCentered(r, GetFont(15 * d / 28, true), g.text, x + rad, cy, Color(255, 255, 255));
         return;
     }
     if (b == "DPAD") {
         SDL_Color c = t.textPrimary;
-        FillRoundedRect(r, SDL_Rect{x + 3, cy - 4, 22, 8}, 2, c);
-        FillRoundedRect(r, SDL_Rect{x + 10, cy - 11, 8, 22}, 2, c);
+        FillRoundedRect(r, SDL_Rect{x + 3 * d / 28, cy - 4 * d / 28, 22 * d / 28, 8 * d / 28}, 2, c);
+        FillRoundedRect(r, SDL_Rect{x + 10 * d / 28, cy - 11 * d / 28, 8 * d / 28, 22 * d / 28}, 2, c);
         return;
     }
-    int w = hintIconWidth(b);
-    FillRoundedRect(r, SDL_Rect{x, cy - 13, w, 26}, 8, Lighten(t.cardBackground, 0.12f));
-    RenderTextCentered(r, GetFont(14, true), g.text, x + w / 2, cy, Color(t.textPrimary));
+    int w = HintGlyphWidth(b, d);
+    FillRoundedRect(r, SDL_Rect{x, cy - 13 * d / 28, w, 26 * d / 28}, 8 * d / 28, Lighten(t.cardBackground, 0.12f));
+    RenderTextCentered(r, GetFont(14 * d / 28, true), g.text, x + w / 2, cy, Color(t.textPrimary));
 }
-}  // namespace
 
 namespace {
 // Touch screens: a round back button at the top left (instead of "B Back" in the corner).
@@ -777,22 +779,22 @@ void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& allHints) {
     const int cy = SCREEN_H - FOOTER_H / 2;
     int total = 0;
     for (size_t i = 0; i < hints.size(); ++i) {
-        total += hintIconWidth(hints[i].button) + 9 + TextWidth(f, hints[i].label);
+        total += HintGlyphWidth(hints[i].button) + 9 + TextWidth(f, hints[i].label);
         if (i + 1 < hints.size()) total += 26;
     }
     // Narrow screens: if the hints don't fit, show only their buttons.
     const bool labels = total <= SCREEN_W - 2 * MARGIN_X - 120;
     if (!labels) {
         total = 0;
-        for (size_t i = 0; i < hints.size(); ++i) total += hintIconWidth(hints[i].button) + (i + 1 < hints.size() ? 18 : 0);
+        for (size_t i = 0; i < hints.size(); ++i) total += HintGlyphWidth(hints[i].button) + (i + 1 < hints.size() ? 18 : 0);
     }
     int x = SCREEN_W - MARGIN_X - total;
     g_hintsLeft = x;
     int textH = TextHeight(f);
     for (const auto& h : hints) {
         const int start = x;
-        drawHintIcon(renderer, h.button, x, cy);
-        x += hintIconWidth(h.button) + 9;
+        DrawHintGlyph(renderer, h.button, x, cy);
+        x += HintGlyphWidth(h.button) + 9;
         if (labels) x += DrawText(renderer, f, h.label, x, cy - textH / 2, t.textSecondary);
         else x -= 9;
         // Tapping a hint presses its button (touch screens).

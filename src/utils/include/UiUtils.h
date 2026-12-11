@@ -104,7 +104,8 @@ namespace UiUtils {
                          Refresh = 0xe5d5, Gamepad = 0xea28, Calendar = 0xe935, Public = 0xe80b,
                          SdCard = 0xe623, Hub = 0xe9f4, Close = 0xe5cd, Tune = 0xe429, Search = 0xe8b6,
                          Fullscreen = 0xe5d0, Photos = 0xe413, Schedule = 0xe8b5, Downloading = 0xf001,
-                         Language = 0xe894, Movie = 0xe02c, Category = 0xe574, ChevronLeft = 0xe5cb;
+                         Language = 0xe894, Movie = 0xe02c, Category = 0xe574, ChevronLeft = 0xe5cb,
+                         ChevronRight = 0xe5cc, Info = 0xe88e, Settings = 0xe8b8;
     }
     void DrawIcon(SDL_Renderer* renderer, Uint32 codepoint, int cx, int cy, int size, SDL_Color color);
 
@@ -130,6 +131,10 @@ namespace UiUtils {
     // button: "A", "B", "X", "Y", "L", "R", "LR", "DPAD" or "MENU". Drawn in the style of ui::CurrentPadStyle().
     struct Hint { std::string button; std::string label; };
     void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& hints);
+    // One button's glyph, `d` units tall (a disc, a pill for L/R/MENU, or the d-pad), its
+    // left edge at x and centred on cy; HintGlyphWidth is how wide it is.
+    void DrawHintGlyph(SDL_Renderer* renderer, const std::string& button, int x, int cy, int d = 28);
+    int HintGlyphWidth(const std::string& button, int d = 28);
     // Small status text bottom-left of the footer (page info, loading, ...).
     void DrawFooterStatus(SDL_Renderer* renderer, const std::string& text, bool spinner = false);
 

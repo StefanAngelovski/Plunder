@@ -5,7 +5,8 @@
 #   docker run --rm -v "$PWD":/src:ro -v "$PWD/build/screens":/out plunder-demo \
 #       bash /src/tools/ui/screenshots.sh [screen...]
 #
-# Screens: home sites grid game downloads library settings menu (default: all).
+# Screens: home sites grid game downloads library settings menu (default: all); also
+#          kit, kit-controls, kit-cards, kit-rows, kit-dialog (the UI kit gallery).
 # Sizes:   set SIZES="640x480 1080x2400" to take fewer (default: the 8 below).
 # Output:  /out/<screen>-<w>x<h>.png (inside the container; with the mount above that
 # is build/screens/ in the repo). Each size runs its own Xvfb display, one app at a time.

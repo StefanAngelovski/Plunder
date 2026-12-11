@@ -20,6 +20,7 @@
 #include "../../net/Http.h"
 #include <json-c/json.h>
 #include "../../ui/Effects.h"
+#include "../../ui/Components.h"
 #include <set>
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
@@ -93,9 +94,6 @@ static void RenderDownloadPopup(SDL_Renderer* renderer, const std::string& messa
 }
 
 namespace {
-// Is the colour light (dark text reads better on it)?
-bool isLight(SDL_Color c) { return (c.r * 299 + c.g * 587 + c.b * 114) / 1000 > 160; }
-
 std::string upperAscii(std::string s) {
     for (auto& ch : s) ch = (char)std::toupper((unsigned char)ch);
     return s;
@@ -119,19 +117,6 @@ std::string leadOf(const std::string& about) {
         if (end > 120) break;
     }
     return trimmed(flat.substr(0, end));
-}
-
-// tex cropped to fill box (centre), drawn with alpha.
-void drawFill(SDL_Renderer* r, SDL_Texture* tex, const SDL_Rect& box, Uint8 alpha) {
-    int tw = 0, th = 0;
-    if (!tex || SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th) != 0 || tw <= 0 || th <= 0 || box.w <= 0 || box.h <= 0) return;
-    SDL_Rect crop{0, 0, tw, th};
-    const float want = (float)box.w / box.h, have = (float)tw / th;
-    if (have > want) { crop.w = std::max(1, (int)(th * want)); crop.x = (tw - crop.w) / 2; }
-    else { crop.h = std::max(1, (int)(tw / want)); crop.y = (th - crop.h) / 2; }
-    SDL_SetTextureAlphaMod(tex, alpha);
-    SDL_RenderCopy(r, tex, &crop, &box);
-    SDL_SetTextureAlphaMod(tex, 255);
 }
 }  // namespace
 
@@ -160,8 +145,8 @@ void GameDetailsScreen::renderBackdrop(SDL_Renderer* renderer, float scroll) {
         blurTex_ = (src && fx) ? MakeBlurredTexture(renderer, src) : nullptr;
         blurOf_ = fx ? src : nullptr;   // effects back on: blur again
     }
-    if (blurTex_) drawFill(renderer, blurTex_, SDL_Rect{-40, -40, W + 80, H + 80}, 255);
-    else if (src && fx) drawFill(renderer, src, SDL_Rect{0, 0, W, H}, 90);
+    if (blurTex_) ui::DrawFill(renderer, blurTex_, SDL_Rect{-40, -40, W + 80, H + 80}, 255);
+    else if (src && fx) ui::DrawFill(renderer, src, SDL_Rect{0, 0, W, H}, 90);
     // Effects off: just the dark fill (the overlay below tints it).
     SDL_SetRenderDrawColor(renderer, dark.r, dark.g, dark.b, 150);
     SDL_Rect all{0, 0, W, H};
@@ -171,7 +156,7 @@ void GameDetailsScreen::renderBackdrop(SDL_Renderer* renderer, float scroll) {
         const float fade = std::max(0.0f, 1.0f - scroll / 420.0f);
         if (fade > 0.0f) {
             SDL_Rect box{0, -(int)(scroll * 0.45f), W, H};
-            drawFill(renderer, heroTex_, box, (Uint8)(255 * fade));
+            ui::DrawFill(renderer, heroTex_, box, (Uint8)(255 * fade));
             FillVerticalGradient(renderer, SDL_Rect{0, box.y + H * 45 / 100, W, H * 55 / 100 + 2},
                                  WithAlpha(dark, 0), WithAlpha(dark, (Uint8)(150 * fade)));
         }
@@ -226,7 +211,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         SDL_Rect card{W - M - cardW, 80 + (470 - cardH) / 2 + off, cardW, cardH};
         DrawShadow(renderer, card, 18, 34, 170, 16);
         if (coverCard_) SDL_RenderCopy(renderer, coverCard_, nullptr, &card);
-        else drawFill(renderer, iconTexture, card, 255);
+        else ui::DrawFill(renderer, iconTexture, card, 255);
         StrokeRoundedRect(renderer, card, 18, 1, WithAlpha(hi, 40));
     }
     const int textW = cardW > 0 ? W - 2 * M - cardW - 56 : std::min(W - 2 * M, std::max(560, W * 60 / 100));
@@ -343,7 +328,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             FillRoundedRect(renderer, b, 18, WithAlpha(hi, 30));
         }
         if (focused) DrawFocusRing(renderer, b, 18, hi, 3, 4);
-        const SDL_Color fg = !available ? t.textSecondary : isLight(tone) ? SDL_Color{14, 18, 22, 255} : SDL_Color{255, 255, 255, 255};
+        const SDL_Color fg = !available ? t.textSecondary : ui::IsLight(tone) ? SDL_Color{14, 18, 22, 255} : SDL_Color{255, 255, 255, 255};
         const int inner = 28 + 10 + TextWidth(bf, primaryLabel);
         const int sx = b.x + (b.w - inner) / 2;
         DrawIcon(renderer, icon, sx + 14, b.y + b.h / 2, 28, fg);
@@ -963,7 +948,7 @@ void GameDetailsScreen::openStage() {
     const ThemeColors& t = Theme::getInstance().colors();
     char accent[8], ink[8];
     std::snprintf(accent, sizeof accent, "#%02x%02x%02x", t.accentPrimary.r, t.accentPrimary.g, t.accentPrimary.b);
-    std::snprintf(ink, sizeof ink, "%s", isLight(t.accentPrimary) ? "#0e1216" : "#ffffff");
+    std::snprintf(ink, sizeof ink, "%s", ui::IsLight(t.accentPrimary) ? "#0e1216" : "#ffffff");
     json_object* c = json_object_new_object();
     auto put = [c](const char* k, const std::string& v) { json_object_object_add(c, k, json_object_new_string(v.c_str())); };
     put("title", displayTitle());
