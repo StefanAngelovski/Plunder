@@ -20,6 +20,7 @@
 #include "../../ui/Layout.h"
 #include "../../ui/Prefs.h"
 #include "../../ui/Effects.h"
+#include "../../ui/Glyphs.h"
 #include <regex>
 #include <json-c/json.h>
 
@@ -192,13 +193,19 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_FINGERDOWN:
             UiUtils::SetTouchMode(true); break;
         case SDL_CONTROLLERBUTTONDOWN:
-            if (e.cbutton.which >= 0) UiUtils::SetTouchMode(false);   // which < 0: sent by the app itself
+            if (e.cbutton.which >= 0) {   // which < 0: sent by the app itself
+                UiUtils::SetTouchMode(false);
+                updatePadStyle(SDL_GameControllerFromInstanceID(e.cbutton.which));
+            }
             break;
         case SDL_KEYDOWN:
             if (e.key.keysym.sym != SDLK_AC_BACK) UiUtils::SetTouchMode(false);   // Android's Back gesture isn't a button
             break;
         case SDL_CONTROLLERAXISMOTION:
-            if (e.caxis.value > 12000 || e.caxis.value < -12000) UiUtils::SetTouchMode(false);
+            if (e.caxis.value > 12000 || e.caxis.value < -12000) {
+                UiUtils::SetTouchMode(false);
+                updatePadStyle(SDL_GameControllerFromInstanceID(e.caxis.which));
+            }
             break;
         default: break;
     }
@@ -681,6 +688,12 @@ void MenuApplication::cleanup() {
     Mix_CloseAudio();
 }
 
+// Keyboard and touch leave the style alone; a pad switches it to its own.
+void MenuApplication::updatePadStyle(SDL_GameController* pad) {
+    if (!pad) return;
+    ui::SetPadStyle(ui::PadStyleFor(SDL_GameControllerGetType(pad), Platform::HasBuiltInGamepad()));
+}
+
 void MenuApplication::initController() {
     controller = nullptr;
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {
@@ -689,6 +702,7 @@ void MenuApplication::initController() {
             if (controller) break;
         }
     }
+    updatePadStyle(controller);
 #if defined(PLUNDER_PLATFORM_ANDROID)
     // A phone without a controller: show touch buttons, not controller hints.
     if (!controller) UiUtils::SetTouchMode(true);
@@ -700,7 +714,7 @@ void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
     if (e.type == SDL_CONTROLLERDEVICEADDED) {
         if (!controller && SDL_IsGameController(e.cdevice.which)) {
             controller = SDL_GameControllerOpen(e.cdevice.which);
-            if (controller) UiUtils::SetTouchMode(false);
+            if (controller) { UiUtils::SetTouchMode(false); updatePadStyle(controller); }
         }
         return;
     }
@@ -711,6 +725,7 @@ void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
     controller = nullptr;
     for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i)
         if (SDL_IsGameController(i)) controller = SDL_GameControllerOpen(i);
+    updatePadStyle(controller);
 #if defined(PLUNDER_PLATFORM_ANDROID)
     if (!controller) UiUtils::SetTouchMode(true);
 #endif

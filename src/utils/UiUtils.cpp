@@ -3,6 +3,7 @@
 #include "../app/ControllerButtons.h"
 #include "include/Theme.h"
 #include "../ui/Effects.h"
+#include "../ui/Glyphs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -666,26 +667,57 @@ void DrawHeader(SDL_Renderer* renderer, const std::string& title, const std::str
 }
 
 namespace {
-SDL_Color buttonColor(const std::string& b) {
-    if (b == "A") return SDL_Color{226, 84, 80, 255};
-    if (b == "B") return SDL_Color{236, 176, 52, 255};
-    if (b == "X") return SDL_Color{80, 136, 238, 255};
-    if (b == "Y") return SDL_Color{60, 178, 112, 255};
-    return SDL_Color{0, 0, 0, 0};
-}
-
 int hintIconWidth(const std::string& b) {
     if (b == "A" || b == "B" || b == "X" || b == "Y" || b == "DPAD") return 28;
     if (b == "LR") return 50;
+    if (b == "MENU") return 52;
     return 36;  // L / R / anything else as a pill
+}
+
+// PlayStation face buttons: a shape in its colour on a dark disc, drawn with primitives.
+void drawShape(SDL_Renderer* r, Uint32 icon, int cx, int cy, SDL_Color c) {
+    const int s = 5;   // half size
+    switch (icon) {
+        case ui::kGlyphCross:
+            for (int k = -1; k <= 1; ++k) {
+                SDL_SetRenderDrawColor(r, c.r, c.g, c.b, 255);
+                SDL_RenderDrawLine(r, cx - s + k, cy - s, cx + s + k, cy + s);
+                SDL_RenderDrawLine(r, cx - s + k, cy + s, cx + s + k, cy - s);
+            }
+            break;
+        case ui::kGlyphCircle:
+            FillCircle(r, cx, cy, s + 1, c);
+            FillCircle(r, cx, cy, s - 2, SDL_Color{34, 38, 48, 255});
+            break;
+        case ui::kGlyphSquare:
+            FillRoundedRect(r, SDL_Rect{cx - s, cy - s, 2 * s, 2 * s}, 1, c);
+            FillRoundedRect(r, SDL_Rect{cx - s + 2, cy - s + 2, 2 * s - 4, 2 * s - 4}, 0, SDL_Color{34, 38, 48, 255});
+            break;
+        case ui::kGlyphTriangle: {
+            SDL_SetRenderDrawColor(r, c.r, c.g, c.b, 255);
+            const int top = cy - s - 1, bot = cy + s;
+            for (int k = 0; k < 2; ++k) {
+                SDL_RenderDrawLine(r, cx, top + k, cx - s - 1, bot);
+                SDL_RenderDrawLine(r, cx, top + k, cx + s + 1, bot);
+                SDL_RenderDrawLine(r, cx - s - 1, bot - k, cx + s + 1, bot - k);
+            }
+            break;
+        }
+        default: break;
+    }
 }
 
 void drawHintIcon(SDL_Renderer* r, const std::string& b, int x, int cy) {
     const ThemeColors& t = T();
-    SDL_Color face = buttonColor(b);
-    if (face.a) {
-        FillCircle(r, x + 14, cy, 14, face);
-        RenderTextCentered(r, GetFont(15, true), b, x + 14, cy, Color(255, 255, 255));
+    const ui::Glyph g = ui::GlyphFor(ui::CurrentPadStyle(), b);
+    if (g.fill.a && g.icon != ui::kGlyphNone) {
+        FillCircle(r, x + 14, cy, 14, SDL_Color{34, 38, 48, 255});
+        drawShape(r, g.icon, x + 14, cy, g.fill);
+        return;
+    }
+    if (g.fill.a) {
+        FillCircle(r, x + 14, cy, 14, g.fill);
+        RenderTextCentered(r, GetFont(15, true), g.text, x + 14, cy, Color(255, 255, 255));
         return;
     }
     if (b == "DPAD") {
@@ -696,7 +728,7 @@ void drawHintIcon(SDL_Renderer* r, const std::string& b, int x, int cy) {
     }
     int w = hintIconWidth(b);
     FillRoundedRect(r, SDL_Rect{x, cy - 13, w, 26}, 8, Lighten(t.cardBackground, 0.12f));
-    RenderTextCentered(r, GetFont(14, true), b == "LR" ? "L / R" : b, x + w / 2, cy, Color(t.textPrimary));
+    RenderTextCentered(r, GetFont(14, true), g.text, x + w / 2, cy, Color(t.textPrimary));
 }
 }  // namespace
 

@@ -51,6 +51,8 @@ private:
     SDL_Renderer* renderer = nullptr;
     TTF_Font* font = nullptr;
     SDL_GameController* controller = nullptr;
+    // Button hints follow the controller that sent the latest button/axis event.
+    void updatePadStyle(SDL_GameController* pad);
     MenuSystem* menuSystem = nullptr;
     bool running = false;
     std::vector<SiteDescriptor> siteRegistry;

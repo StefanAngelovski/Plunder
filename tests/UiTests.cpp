@@ -9,6 +9,7 @@
 #include "../src/ui/Layout.h"
 #include "../src/ui/Prefs.h"
 #include "../src/ui/Effects.h"
+#include "../src/ui/Glyphs.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -188,6 +189,36 @@ int main() {
         CHECK(EffectsOn());   // the user's Off wins over a slow monitor
         EffectsFrameMonitor().reset();
         p.setReduceEffects(Tristate::Auto);
+    }
+
+    {
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_PS4, false) == PadStyle::PlayStation);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_PS5, false) == PadStyle::PlayStation);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_XBOX360, false) == PadStyle::Xbox);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_XBOXONE, false) == PadStyle::Xbox);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO, false) == PadStyle::Nintendo);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_UNKNOWN, true) == PadStyle::Nintendo);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_VIRTUAL, true) == PadStyle::Nintendo);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_UNKNOWN, false) == PadStyle::Generic);
+        CHECK(PadStyleFor(SDL_CONTROLLER_TYPE_PS4, true) == PadStyle::PlayStation);   // a known type wins over built-in
+        Glyph a = GlyphFor(PadStyle::PlayStation, "A");
+        CHECK(a.icon == kGlyphCross);
+        CHECK(GlyphFor(PadStyle::PlayStation, "B").icon == kGlyphCircle);
+        CHECK(GlyphFor(PadStyle::PlayStation, "X").icon == kGlyphSquare);
+        CHECK(GlyphFor(PadStyle::PlayStation, "Y").icon == kGlyphTriangle);
+        Glyph xb = GlyphFor(PadStyle::Xbox, "B");
+        CHECK(xb.text == "B" && xb.icon == kGlyphNone && xb.fill.r > 200 && xb.fill.g < 100 && xb.fill.b < 100);
+        CHECK(GlyphFor(PadStyle::Xbox, "A").fill.g > 150 && GlyphFor(PadStyle::Xbox, "A").fill.r < 100);
+        Glyph n = GlyphFor(PadStyle::Nintendo, "A");
+        CHECK(n.text == "A" && n.fill.r == 226 && n.fill.g == 84 && n.fill.b == 80);
+        CHECK(GlyphFor(PadStyle::Generic, "Y").text == "Y");
+        CHECK(GlyphFor(PadStyle::Generic, "DPAD").fill.a == 0);
+        CHECK(GlyphFor(PadStyle::Nintendo, "LR").text == "L / R");
+        CHECK(GlyphFor(PadStyle::Nintendo, "MENU").text == "MENU");
+        CHECK(GlyphFor(PadStyle::Nintendo, "L").text == "L");
+        SetPadStyle(PadStyle::Xbox);
+        CHECK(CurrentPadStyle() == PadStyle::Xbox);
+        SetPadStyle(PadStyle::Nintendo);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

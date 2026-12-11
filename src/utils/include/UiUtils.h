@@ -127,7 +127,7 @@ namespace UiUtils {
     void DrawHeader(SDL_Renderer* renderer, const std::string& title, const std::string& subtitle = "", const std::string& rightPill = "");
 
     // Controller hint chips shown bottom-right ("A Select", "B Back", ...).
-    // button: "A", "B", "X", "Y", "L", "R", "LR", or "DPAD".
+    // button: "A", "B", "X", "Y", "L", "R", "LR", "DPAD" or "MENU". Drawn in the style of ui::CurrentPadStyle().
     struct Hint { std::string button; std::string label; };
     void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& hints);
     // Small status text bottom-left of the footer (page info, loading, ...).
