@@ -35,6 +35,8 @@ public:
     int firstVisible() const;      // the first item of the top visible row
     int itemsPerScreen() const;    // whole rows in view x columns (for PageOf)
     float scroll() const { return scroll_; }
+    int contentHeight() const;     // all rows, with the lift above and below
+    float maxScroll() const;       // 0 when everything fits
 
     std::function<void(int)> onActivate;   // A on an item
     std::function<void()> onNeedMore;      // Down from the last row: load the next page
@@ -42,8 +44,6 @@ public:
 
 private:
     int rows() const;
-    int contentHeight() const;
-    float maxScroll() const;
     void centerOn(int index);
     SDL_Rect itemRect(int index) const;    // in screen coordinates, at the current scroll
     SDL_Rect area_{0, 0, 0, 0};

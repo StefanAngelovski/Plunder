@@ -56,7 +56,12 @@ void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, i
     } else if (filterForm) {
         filterText = filterActive ? (filterSearch.find_first_not_of(' ') != std::string::npos ? "\xE2\x80\x9C" + filterSearch + "\xE2\x80\x9D" : "Filtered")
                                   : "Search & filter";
-        searchW = ui::PillWidth(filterText, filterActive ? T().accentPrimary : SDL_Color{0, 0, 0, 0}, Icon::Tune);
+        // The text fits what is left of the line: up to the segments, or (Portrait) the page pill.
+        const SDL_Color dot = filterActive ? T().accentPrimary : SDL_Color{0, 0, 0, 0};
+        const int room = portrait ? W - 2 * M - pillW : sizeX - ui::space::s4 - M;
+        const int chrome = ui::PillWidth("", dot, Icon::Tune);
+        filterText = Ellipsize(ui::Font(ui::Style::Label), filterText, std::max(0, room - chrome));
+        searchW = ui::PillWidth(filterText, dot, Icon::Tune);
     }
     const bool ownLine = search && portrait;
     const int segY = ownLine ? y + segH + L.gap / 2 : y;
@@ -188,7 +193,7 @@ void ListScreen::drawFooter(SDL_Renderer* r) {
 
     std::vector<Hint> hints;
     if (global) hints = global->hints();
-    else if (onControls_) hints = {{"A", "Choose"}, {"B", "Back"}};
+    else if (onControls_) hints = {{"A", "Choose"}, {"B", "Games"}};   // B: back down to the grid
     else {
         if (pagination.totalPages > 1) hints.push_back({"LR", "Page"});
         if (hasSearchSlot() && !TouchMode()) hints.push_back({"Y", "Search"});   // touch: tap the field
@@ -222,8 +227,8 @@ void ListScreen::render(SDL_Renderer* r, TTF_Font* font) {
                           : std::max(1, ui::GridFor(W - 2 * M, Art::CoverShape::Wide, Art::CardSize::Big, L.cls).columns - 1);
         gm = {columns, (W - 2 * M - (columns - 1) * L.gap) / columns, ui::Kit().rowH, 0, L.gap};
     }
-    SDL_Rect gridArea = area;
-    gridArea.h = std::max(area.h, gm.cardH);   // never shorter than a card
+    // Within the footer line (a card taller than the area scrolls inside it).
+    const SDL_Rect gridArea = area;
     grid_.layout(gridArea, gm, (int)items.size());
 
     // Covers for the rows in view and the next two (loaded by the threads, never here); the
@@ -238,12 +243,10 @@ void ListScreen::render(SDL_Renderer* r, TTF_Font* font) {
     grid_.render(r, [&](int i, SDL_Rect box, bool f) { drawItem(r, i, box, f, covers, gridArea); });
 
     // Scrollbar (draggable) when the list is longer than the view.
-    const int rows = (grid_.count() + gm.columns - 1) / std::max(1, gm.columns);
-    const int contentH = rows > 0 ? rows * (gm.cardH + gm.gap) - gm.gap + 2 * ui::kGridLift : 0;
-    scrollMax_ = std::max(0, contentH - gridArea.h);
-    if (scrollMax_ > 0) {
+    const float maxScroll = grid_.maxScroll();
+    if (maxScroll > 0) {
         const int x = W - M / 2;
-        DrawScrollbar(r, x, gridArea.y, gridArea.h, (float)gridArea.h / contentH, grid_.scroll() / scrollMax_);
+        DrawScrollbar(r, x, gridArea.y, gridArea.h, (float)gridArea.h / grid_.contentHeight(), grid_.scroll() / maxScroll);
         if (!modalOpen() && !(global && global->mode() == GlobalSearchController::Mode::Filters))
             Touch::AddScrollbar(SDL_Rect{x - 1, gridArea.y, M / 2, gridArea.h});
     }

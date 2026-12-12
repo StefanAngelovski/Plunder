@@ -997,6 +997,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     auto dest = destinations.find(start);
     if (dest != destinations.end()) { dest->second(); return; }
     if (start == "grid") { openFixtureGames(false); return; }
+    if (start == "grid-filtered") {   // a site filter with a long search (the pill ellipsizes)
+        openFixtureGames(false);
+        if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen())) {
+            list->showFiltered("legend of the mystical ninja and the very long subtitle");
+            list->focusControls();
+        }
+        return;
+    }
     if (start == "grid-controls") {   // focus on the controls row (search, card size, cover shape)
         openFixtureGames(false);
         if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen())) list->focusControls();

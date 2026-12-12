@@ -56,7 +56,6 @@ private:
     void resetPages();
     float stickCarry_ = 0.0f;     // sub-pixel stick scrolling left over from the last frame
     Uint32 lastStickTick = 0;
-    int scrollMax_ = 0;           // the grid's scroll range in units (set by render, for the scrollbar)
 
     // The controls row: focused (Up from the first row), and the cursor in it (GridModel slots).
     bool onControls_ = false;
@@ -153,6 +152,8 @@ public:
     SDL_Texture* getTextureAt(int idx) const { return (idx >= 0 && idx < (int)textures.size()) ? textures[idx] : nullptr; }
     // The screenshot harness: the controls row focused.
     void focusControls();
+    // The screenshot harness: the list as if the site's filter had searched for `search`.
+    void showFiltered(const std::string& search);
 
     // Allow setting the item selected callbacks after construction
     std::function<void(const ListItem&)> onItemSelected1;

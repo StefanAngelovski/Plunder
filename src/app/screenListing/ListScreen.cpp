@@ -379,7 +379,7 @@ bool ListScreen::scrollToFraction(float fraction) {
     if (modalOpen()) return false;
     if (global && global->mode() == GlobalSearchController::Mode::Filters) return false;
     fraction = std::max(0.0f, std::min(1.0f, fraction));
-    return grid_.scrollBy((int)std::lround(grid_.scroll() - fraction * scrollMax_));
+    return grid_.scrollBy((int)std::lround(grid_.scroll() - fraction * grid_.maxScroll()));
 }
 
 bool ListScreen::scrollBy(int dyPixels) {
@@ -424,6 +424,11 @@ void ListScreen::playMove() {
     if (moveSound) Mix_PlayChannel(-1, moveSound, 0);
 }
 
+void ListScreen::showFiltered(const std::string& search) {
+    filterSearch = search;
+    filterActive = (bool)filterForm;
+}
+
 void ListScreen::focusControls() {
     if (!hasControls()) return;
     onControls_ = true;
@@ -447,8 +452,8 @@ void ListScreen::openSearch() {
     else if (filterForm) filterForm->show(true);
 }
 
-// The controls row has the focus: Left / Right move along it, A chooses, Down goes back to
-// the grid. True if the event was used.
+// The controls row has the focus: Left / Right move along it, A chooses, Down or B go back
+// to the grid. True if the event was used.
 bool ListScreen::handleControls(const SDL_Event& e) {
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return false;
     using namespace GridModel;
@@ -462,6 +467,7 @@ bool ListScreen::handleControls(const SDL_Event& e) {
             return true;
         }
         case BUTTON_DPAD_DOWN:
+        case BUTTON_B:   // back to the grid (B on the grid leaves the screen)
             onControls_ = false;
             playMove();
             return true;

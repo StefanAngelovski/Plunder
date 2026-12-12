@@ -30,10 +30,10 @@ public:
     bool focused() const { return focused_ && !typing_; }
 
     void renderBar(SDL_Renderer* r, int y, const std::string& rightNote = "");
-    // The field in the UI kit's glass look, filling `f` (layout units). ring: draw the focus
+    // The field in the UI kit's glass look, filling `f` (layout units). focusRing: draw the focus
     // ring (the screen's own focus; typing always shows it). Tapping it types (Y), or brings
     // the keyboard back (A).
-    void renderField(SDL_Renderer* r, SDL_Rect f, bool ring);
+    void renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing);
     void renderKeyboard(SDL_Renderer* r);   // call last (on top); only draws while typing
 
 private:
