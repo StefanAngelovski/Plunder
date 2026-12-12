@@ -5,7 +5,7 @@
 #   docker run --rm -v "$PWD":/src:ro -v "$PWD/build/screens":/out plunder-demo \
 #       bash /src/tools/ui/screenshots.sh [screen...]
 #
-# Screens: home sites grid game downloads library settings menu (default: all); also
+# Screens: home sites consoles grid game downloads library settings menu (default: all); also
 #          home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch;
 #          kit, kit-controls, kit-cards, kit-rows, kit-dialog, kit-touch (the UI kit gallery), kit-grid, kit-grid-scrolled.
 # Sizes:   set SIZES="640x480 1080x2400" to take fewer (default: the 8 below).

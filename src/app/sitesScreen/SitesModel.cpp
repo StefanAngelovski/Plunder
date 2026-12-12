@@ -1,0 +1,75 @@
+#include "SitesModel.h"
+#include <algorithm>
+
+namespace SitesModel {
+
+std::string FormatCount(size_t n) {
+    std::string digits = std::to_string(n), out;
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return out;
+}
+
+size_t ToCount(const std::string& digits) {
+    if (digits.empty() || digits.size() > 12) return 0;
+    size_t n = 0;
+    for (char c : digits) {
+        if (c < '0' || c > '9') return 0;
+        n = n * 10 + (size_t)(c - '0');
+    }
+    return n;
+}
+
+std::string ConsolesText(size_t n) { return FormatCount(n) + (n == 1 ? " console" : " consoles"); }
+std::string GamesText(size_t n) { return FormatCount(n) + (n == 1 ? " game" : " games"); }
+
+std::string SiteLine(const std::string& siteId, size_t consoles, size_t games) {
+    if (consoles > 0) return ConsolesText(consoles) + (games > 0 ? " \xC2\xB7 " + GamesText(games) : "");
+    if (siteId == "FitGirl Repacks") return "Windows game repacks";
+    if (siteId == "Internet Archive") return "Archive.org collections";
+    return "Retro game ROMs";
+}
+
+std::string SitesEyebrow(size_t sites, size_t games) {
+    return std::to_string(sites) + (sites == 1 ? " site" : " sites") + (games > 0 ? " \xC2\xB7 " + GamesText(games) : "");
+}
+
+std::string ConsoleTileLine(const std::string& countDigits) {
+    const size_t n = ToCount(countDigits);
+    return n > 0 || countDigits == "0" ? GamesText(n) : "";
+}
+
+std::string ConsolesEyebrow(const std::string& siteId, size_t consoles) {
+    return siteId + (consoles > 0 ? " \xC2\xB7 " + ConsolesText(consoles) : "");
+}
+
+SitesMetrics SitesLayoutFor(int contentW, ui::SizeClass cls) {
+    using ui::SizeClass;
+    int columns = 3, gap = 18, cardH = 118, heroH = 150;
+    switch (cls) {
+        case SizeClass::Compact:  columns = 2; gap = 12; cardH = 84;  heroH = 104; break;
+        case SizeClass::TV:       columns = 3; gap = 22; cardH = 138; heroH = 176; break;
+        case SizeClass::Portrait: columns = 1; gap = 12; cardH = 92;  heroH = 124; break;
+        default: break;
+    }
+    const int cardW = std::max(1, (contentW - (columns - 1) * gap) / columns);
+    return {heroH, {columns, cardW, cardH, 0, gap}};
+}
+
+ui::GridMetrics ConsolesGridFor(int contentW, ui::SizeClass cls) {
+    using ui::SizeClass;
+    int minW = 280, gap = 16, tileH = 96;
+    switch (cls) {
+        case SizeClass::Compact:  minW = 250; gap = 12; tileH = 72;  break;
+        case SizeClass::TV:       minW = 340; gap = 20; tileH = 112; break;
+        case SizeClass::Portrait: minW = 10000; gap = 10; tileH = 68; break;   // one per row
+        default: break;
+    }
+    const int columns = std::max(1, std::min(5, (contentW + gap) / (minW + gap)));
+    const int tileW = std::max(1, (contentW - (columns - 1) * gap) / columns);
+    return {columns, tileW, tileH, 0, gap};
+}
+
+}  // namespace SitesModel

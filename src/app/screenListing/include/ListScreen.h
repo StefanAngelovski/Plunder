@@ -123,15 +123,10 @@ private:
     std::set<std::string> coversInFlight;   // being downloaded by a loader thread
     void queueCover(int index);
     std::map<std::string, SDL_Texture*> logoTextures;
-    bool consoleIcons_ = false;                          // console list: an icon on each card
-    std::map<std::string, SDL_Texture*> iconTextures;    // console label / "#key" -> its icon (nullptr: none)
-    SDL_Texture* consoleIcon(SDL_Renderer* renderer, const ListItem& item);
     SDL_Texture* logoFor(SDL_Renderer* renderer, const std::string& site);
-    // Search field above the list. Console lists: filters allConsoles_ into items.
-    // All Sites game lists (searchGames_): searches the catalog for the console's
+    // Search field above the list. All Sites game lists (searchGames_): searches the catalog for the console's
     // games; the browsed list (browseItems_) comes back when the field is cleared.
     std::unique_ptr<SearchBar> searchBar_;
-    std::vector<ListItem> allConsoles_;
     bool searchGames_ = false;
     std::string searchConsoleKey_;
     bool showingSearch_ = false;            // items are search results; browse list saved below
@@ -169,8 +164,6 @@ public:
     // Tall grid mode for games listing
     bool tallGridMode = false;
     void setTallGridMode(bool tall) { tallGridMode = tall; }
-    // Console list: an icon on each row and a "Search consoles" field on top.
-    void setConsoleIcons(bool on);
     // All Sites game list: a "Search games" field over the catalog ("" = every console).
     void enableGameSearch(const std::string& consoleKey);
     // Game lists of one console: installed cover packs for it replace site covers.

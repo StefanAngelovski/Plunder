@@ -113,6 +113,7 @@ private:
     Uint32 touchLastTime_ = 0;
     Uint32 touchStartTime_ = 0;
     void handleConsolesLoaded(std::vector<ListItem>* consolesPtr);
+    void openConsole(const ListItem& item);
     void handleGamesLoaded(GameListData* gameData);
     void handleGameDetailsLoaded(struct DetailsWithTexture* detailsWithTex);
     void handlePatchNotesLoaded(std::vector<std::string>* linesPtr);
@@ -133,6 +134,7 @@ private:
     // Screenshot harness (PLUNDER_SCREENSHOT, PLUNDER_START, PLUNDER_FIXTURES; see tools/ui/screenshots.sh).
     void openStartScreen(const std::map<std::string, std::function<void()>>& destinations);
     void openFixtureGames(bool openFirstGame);
+    void openFixtureConsoles();
     // Fixtures mode: the sample games of fixtures/ui/games.json (ids "fixture://<id>", as in queue.json).
     void loadFixtureGames();
     bool openFixtureGame(const std::string& url, SDL_Texture* cover);   // its page; false if not a fixture game

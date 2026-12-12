@@ -87,6 +87,11 @@ SDL_Rect Card(SDL_Renderer* renderer, SDL_Rect box, SDL_Texture* cover, const st
               const std::string& subtitle, bool focused, int touchId, const std::string& key = "");
 int CardTextHeight(bool withSubtitle);
 
+// --- Tile ---------------------------------------------------------------------------
+// A glass panel the caller fills (a site, a console): the ListRow's look, lifted 4 units
+// with the accent ring and glow when focused. Returns the drawn rect (the lifted one).
+SDL_Rect Tile(SDL_Renderer* renderer, SDL_Rect box, bool focused, int touchId);
+
 // --- List row -----------------------------------------------------------------------
 // Glass row: icon (rounded, nullable), title and a second line, trailing buttons.
 // focused: the row's highlight; focusedButton (>= 0, when focused) puts the cursor on

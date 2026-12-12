@@ -464,6 +464,25 @@ SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::stri
     return SDL_Rect{box.x, c.y, box.w, box.y + box.h - c.y};
 }
 
+// ===================== Tile ===================== //
+SDL_Rect Tile(SDL_Renderer* r, SDL_Rect box, bool focused, int touchId) {
+    const bool f = showFocus(focused);
+    const SDL_Color accent = T().accentPrimary;
+    SDL_Rect c{box.x, box.y - (f ? 4 : 0), box.w, box.h};
+    const int rad = std::min(classRadius(radius::lg), c.h / 3);
+    if (f) {
+        DrawGlow(r, c, rad, 26, WithAlpha(accent, 140));
+        FillRoundedRect(r, c, rad, Mix(WithAlpha(T().backgroundDark, 200), WithAlpha(accent, 200), 0.12f));
+        StrokeRoundedRect(r, c, rad, 1, WithAlpha(accent, 180));
+        DrawFocusRing(r, c, rad, accent, 3, 3);
+    } else {
+        FillRoundedRect(r, c, rad, WithAlpha(hi(), 18));
+        StrokeRoundedRect(r, c, rad, 1, WithAlpha(hi(), 26));
+    }
+    addTouch(box, touchId);
+    return c;
+}
+
 // ===================== List row ===================== //
 SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::string& title, const std::string& sub,
                  const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase,

@@ -16,9 +16,6 @@
 #include "../../utils/include/ImageLoader.h"
 #include "../../catalog/include/Catalog.h"
 #include "../../scraper/Sites.h"
-#include "../consolePolicies/ConsoleIcons.h"
-#include "../../utils/include/NameMatch.h"
-#include "../../model/Consoles.h"
 #include <algorithm>
 
 
@@ -67,7 +64,6 @@ ListScreen::~ListScreen() {
     for (auto texture : textures) if (texture) owned.insert(texture);
     for (auto& kv : textureByUrl) if (kv.second) owned.insert(kv.second);
     for (auto& kv : logoTextures) if (kv.second) owned.insert(kv.second);
-    for (auto& kv : iconTextures) if (kv.second) owned.insert(kv.second);
     for (auto texture : owned) SDL_DestroyTexture(texture);
     // unique_ptr modals auto-clean
 }
@@ -267,74 +263,34 @@ SDL_Texture* ListScreen::logoFor(SDL_Renderer* renderer, const std::string& site
     return tex;
 }
 
-SDL_Texture* ListScreen::consoleIcon(SDL_Renderer* renderer, const ListItem& item) {
-    const std::string cacheKey = item.consoleKey.empty() ? item.label : "#" + item.consoleKey;
-    auto it = iconTextures.find(cacheKey);
-    if (it != iconTextures.end()) return it->second;
-    SDL_Texture* tex = nullptr;
-    const std::string path = item.consoleKey.empty() ? ConsoleIconPath(item.label) : ConsoleIconPathForKey(item.consoleKey);
-    if (SDL_Surface* surface = ImageLoader::Load(path)) {
-        tex = SDL_CreateTextureFromSurface(renderer, surface);
-        SDL_FreeSurface(surface);
-        if (tex) SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-    }
-    iconTextures[cacheKey] = tex;   // misses too
-    return tex;
-}
-
-void ListScreen::setConsoleIcons(bool on) {
-    consoleIcons_ = on;
-    if (on && !searchBar_) {
-        searchBar_ = std::make_unique<SearchBar>("Search consoles");
-        allConsoles_ = items;
-    }
-}
-
 void ListScreen::enableGameSearch(const std::string& consoleKey) {
     searchBar_ = std::make_unique<SearchBar>("Search games");
     searchGames_ = true;
     searchConsoleKey_ = consoleKey;
 }
 
-// Console rows matching the search text: by name ("game boy"), initials ("snes",
-// "n64") or folder key ("gba", "psx"). Game lists: the catalog's matches, best first.
+// The catalog's matches for the search text, best first (All Sites game lists).
 void ListScreen::applySearch() {
-    const std::string& query = searchBar_->text();
-    if (searchGames_) {
-        if (!searchBar_->hasText()) {
-            if (showingSearch_) {
-                showingSearch_ = false;
-                applyNewResult(browseItems_, browsePagination_, true);
-                browseItems_.clear();
-            }
-            return;
+    if (!searchBar_->hasText()) {
+        if (showingSearch_) {
+            showingSearch_ = false;
+            applyNewResult(browseItems_, browsePagination_, true);
+            browseItems_.clear();
         }
-        if (!showingSearch_) {
-            browseItems_ = items;
-            browsePagination_ = pagination;
-            showingSearch_ = true;
-            loadingMore = false;
-        }
-        Catalog::GlobalQuery q;
-        q.text = query;
-        q.consoleKey = searchConsoleKey_;
-        std::vector<ListItem> results;
-        for (const auto& r : Catalog::GlobalSearch(q)) results.push_back(GlobalResultItem(r));
-        applyNewResult(results, PaginationInfo(), true);
         return;
     }
-    std::vector<ListItem> shown;
-    for (const auto& item : allConsoles_) {
-        std::string name, count;
-        UiUtils::SplitTrailingCount(item.label, name, count);
-        std::vector<std::string> names{name};
-        const std::string key = item.consoleKey.empty() ? getFolderForScrapedConsole(name) : item.consoleKey;
-        if (!key.empty()) names.push_back(key[0] == '@' ? key.substr(1) : key);
-        for (const auto& c : AllConsoles())   // full name too: All Sites lists "GB", sites "GBA ROMs"
-            if (c.id == key) names.push_back(c.name);
-        if (NameMatch::Matches(query, names)) shown.push_back(item);
+    if (!showingSearch_) {
+        browseItems_ = items;
+        browsePagination_ = pagination;
+        showingSearch_ = true;
+        loadingMore = false;
     }
-    applyNewResult(shown, pagination, true);
+    Catalog::GlobalQuery q;
+    q.text = searchBar_->text();
+    q.consoleKey = searchConsoleKey_;
+    std::vector<ListItem> results;
+    for (const auto& r : Catalog::GlobalSearch(q)) results.push_back(GlobalResultItem(r));
+    applyNewResult(results, PaginationInfo(), true);
 }
 
 // Opportunistic single-item texture load (used when ensuring a specific index is ready).
@@ -415,10 +371,9 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (pagination.totalPages > 1)
         pill = "Page " + std::to_string(pagination.currentPage) + " of " + std::to_string(pagination.totalPages);
     else if (searchBar_ && searchBar_->hasText())
-        pill = searchGames_ ? std::to_string(items.size()) + (items.size() == 1 ? " result" : " results")
-                            : std::to_string(items.size()) + " of " + std::to_string(allConsoles_.size()) + " consoles";
-    else if (!items.empty())
-        pill = std::to_string(items.size()) + (imageMode ? " games" : " consoles");
+        pill = std::to_string(items.size()) + (items.size() == 1 ? " result" : " results");
+    else if (!items.empty() && imageMode)
+        pill = std::to_string(items.size()) + " games";
     if (global) DrawHeader(renderer, global->title(), "All sites", global->pill());
     else DrawHeader(renderer, title, romSite, pill);
 
@@ -548,48 +503,18 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                     ty += 22;
                 }
             } else {
-                std::string name, count;
-                SplitTrailingCount(label, name, count);
-                if (!items[index].site.empty()) {
-                    // Global result (compact list while typing)
-                    TTF_Font* nf = sel ? GetFont(17, true) : GetFont(17);
-                    TTF_Font* mf = GetFont(13);
-                    TTF_Font* pf = GetFont(13, true);
-                    const int pad = 16;
-                    int pillW = PillWidth(pf, items[index].siteBadge(), 9);
-                    if (sel) FillRoundedRect(renderer, SDL_Rect{card.x + 7, card.y + 12, 4, card.h - 24}, 2, t.accentPrimary);
-                    int maxW = card.w - 2 * pad - pillW - 10;
-                    DrawText(renderer, nf, Ellipsize(nf, label, maxW), card.x + pad, card.y + 9, sel ? t.textPrimary : Mix(t.textSecondary, t.textPrimary, 0.45f));
-                    DrawText(renderer, mf, Ellipsize(mf, items[index].consoleName, maxW), card.x + pad, card.y + 33, WithAlpha(t.textSecondary, 200));
-                    DrawPill(renderer, pf, items[index].siteBadge(), card.x + card.w - pad - pillW, card.y + (card.h - 22) / 2,
-                             WithAlpha(t.textPrimary, 16), t.textSecondary, 9, 22);
-                    continue;
-                }
-                TTF_Font* nf = sel ? GetFont(18, true) : GetFont(18);
-                TTF_Font* cf = GetFont(14, true);
-                int pad = 18;
-                int countW = count.empty() ? 0 : PillWidth(cf, count, 10) + 12;
-                // accent bar on the selected row
-                if (sel) FillRoundedRect(renderer, SDL_Rect{card.x + 8, card.y + 14, 4, card.h - 28}, 2, t.accentPrimary);
-                int textX = card.x + pad;
-                if (consoleIcons_) {
-                    if (SDL_Texture* icon = consoleIcon(renderer, items[index])) {
-                        const int is = std::min(36, card.h - 20);
-                        const SDL_Color c = sel ? t.accentPrimary : Mix(t.textSecondary, t.textPrimary, 0.3f);
-                        SDL_SetTextureColorMod(icon, c.r, c.g, c.b);
-                        SDL_Rect dst{card.x + pad + 2, card.y + (card.h - is) / 2, is, is};
-                        SDL_RenderCopy(renderer, icon, nullptr, &dst);
-                    }
-                    textX += std::min(36, card.h - 20) + 14;
-                }
-                std::string shown = Ellipsize(nf, name, card.x + card.w - pad - countW - textX);
-                DrawText(renderer, nf, shown, textX, card.y + (card.h - TextHeight(nf)) / 2, sel ? t.textPrimary : Mix(t.textSecondary, t.textPrimary, 0.45f));
-                if (!count.empty()) {
-                    int pw = PillWidth(cf, count, 10);
-                    DrawPill(renderer, cf, count, card.x + card.w - pad - pw, card.y + (card.h - 24) / 2,
-                             sel ? WithAlpha(t.accentPrimary, 60) : WithAlpha(t.textPrimary, 16),
-                             sel ? t.textHighlight : t.textSecondary, 10, 24);
-                }
+                // Global result (compact list while typing)
+                TTF_Font* nf = sel ? GetFont(17, true) : GetFont(17);
+                TTF_Font* mf = GetFont(13);
+                TTF_Font* pf = GetFont(13, true);
+                const int pad = 16;
+                int pillW = PillWidth(pf, items[index].siteBadge(), 9);
+                if (sel) FillRoundedRect(renderer, SDL_Rect{card.x + 7, card.y + 12, 4, card.h - 24}, 2, t.accentPrimary);
+                int maxW = card.w - 2 * pad - pillW - 10;
+                DrawText(renderer, nf, Ellipsize(nf, label, maxW), card.x + pad, card.y + 9, sel ? t.textPrimary : Mix(t.textSecondary, t.textPrimary, 0.45f));
+                DrawText(renderer, mf, Ellipsize(mf, items[index].consoleName, maxW), card.x + pad, card.y + 33, WithAlpha(t.textSecondary, 200));
+                DrawPill(renderer, pf, items[index].siteBadge(), card.x + card.w - pad - pillW, card.y + (card.h - 22) / 2,
+                         WithAlpha(t.textPrimary, 16), t.textSecondary, 9, 22);
             }
         }
     }
@@ -601,10 +526,9 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // ---- Empty state ---------------------------------------------------------------
     if (items.empty()) {
         int cy = (contentTop + contentBottom) / 2;
-        std::string head = global ? global->emptyTitle() : searchGames_ ? "No games match"
-                         : searchBar_ ? "No consoles match" : "Nothing here";
+        std::string head = global ? global->emptyTitle() : searchGames_ ? "No games match" : "Nothing here";
         std::string sub = global ? global->emptyHint() : searchGames_ ? "Try other words, or Search on the home screen for live results."
-                        : searchBar_ ? "Try another name, like \"snes\" or \"game boy\"." : "Try another search or filter.";
+                        : "Try another search or filter.";
         if (global && global->liveRunning()) DrawSpinner(renderer, SCREEN_W / 2, cy - 58, 16, t.accentPrimary);
         RenderTextCentered(renderer, GetFont(24, true), head, SCREEN_W / 2, cy - 16, Color(t.textPrimary));
         RenderTextCentered(renderer, GetFont(18), sub, SCREEN_W / 2, cy + 18, Color(t.textSecondary));
@@ -640,7 +564,7 @@ void ListScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     if (!modalVisible && !global && !searchTyping) {
         std::vector<Hint> hints = {{"DPAD", "Navigate"}};
         if (pagination.totalPages > 1) hints.push_back({"LR", "Page"});
-        if (searchBar_ ? !TouchMode() : (filterForm && title != "Consoles")) hints.push_back({"Y", "Search"});   // touch: tap the field
+        if (searchBar_ ? !TouchMode() : (bool)filterForm) hints.push_back({"Y", "Search"});   // touch: tap the field
         hints.push_back({"A", "Open"});
         hints.push_back({"B", "Back"});
         DrawHints(renderer, hints);
@@ -787,8 +711,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     // Search & filter dialog: gets all input while open; Y opens it on game lists.
     if (filterForm && filterForm->visible()) { filterForm->handleInput(e); return; }
     if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == BUTTON_Y) {
-        bool isConsoleMenu = title == "Consoles";
-        if (!isConsoleMenu && filterForm) filterForm->show(true);
+        if (filterForm) filterForm->show(true);
         return;
     }
     int currentRow, currentCol;

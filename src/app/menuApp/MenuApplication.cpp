@@ -14,6 +14,9 @@
 #include "../../catalog/include/Catalog.h"
 #include "../globalSearch/include/GlobalSearchController.h"
 #include "../artworkScreen/include/ArtworkScreen.h"
+#include "../sitesScreen/ConsolesScreen.h"
+#include "../sitesScreen/SitesScreen.h"
+#include "../../scraper/Sites.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
 #include "../settingsScreen/include/VimmSessionScreen.h"
 #include "../settingsScreen/include/RomFoldersScreen.h"
@@ -462,30 +465,23 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
 
 void MenuApplication::handleConsolesLoaded(std::vector<ListItem>* consolesPtr) {
     if (!consolesPtr) return;
-    auto listScreen = std::make_shared<ListScreen>(
-        "Consoles", currentSite, *consolesPtr, renderer,
-        [this](const ListItem& item) {
-            std::string selectedConsoleName = item.label;
-            std::string mappedFolder = getFolderForScrapedConsole(selectedConsoleName);
-            if (!mappedFolder.empty()) {
-                printf("[ConsoleMap] Selected '%s' maps to '%s'\n", selectedConsoleName.c_str(), mappedFolder.c_str());
-            } else {
-                printf("[ConsoleMap] Selected '%s' has NO mapping\n", selectedConsoleName.c_str());
-            }
-            currentConsoleName = selectedConsoleName; // Set member variable for persistence
-            menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading games..."));
-            fetchGamesAsync(item.downloadUrl, 1, false);
-        },
-        nullptr,
-        PaginationInfo()
-    );
-    listScreen->setConsoleIcons(true);
     auto scraper = currentScraper();
-    if (currentSite == kAllSites || (scraper && scraper->browseFromCatalog() && !Catalog::Consoles(currentSite).empty()))
-        listScreen->setSourceNote(Catalog::AgeText());
+    const bool fromCatalog = currentSite == kAllSites || (scraper && scraper->browseFromCatalog() && !Catalog::Consoles(currentSite).empty());
+    auto screen = std::make_shared<ConsolesScreen>(currentSite, *consolesPtr, fromCatalog ? Catalog::AgeText() : "",
+                                                   [this](const ListItem& item) { openConsole(item); });
     menuSystem->popScreen();
-    menuSystem->pushScreen(listScreen);
+    menuSystem->pushScreen(screen);
     delete consolesPtr;
+}
+
+// A on a console: its games (the folder the downloads go to comes from the console's name).
+void MenuApplication::openConsole(const ListItem& item) {
+    const std::string mappedFolder = getFolderForScrapedConsole(item.label);
+    if (!mappedFolder.empty()) printf("[ConsoleMap] Selected '%s' maps to '%s'\n", item.label.c_str(), mappedFolder.c_str());
+    else printf("[ConsoleMap] Selected '%s' has NO mapping\n", item.label.c_str());
+    currentConsoleName = item.label;   // member variable for persistence
+    menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading games..."));
+    fetchGamesAsync(item.downloadUrl, 1, false);
 }
 
 void MenuApplication::handleGamesLoaded(GameListData* gameData) {
@@ -904,14 +900,23 @@ void MenuApplication::setupScreens() {
         fetchConsolesAsync();
     };
     auto openSites = [this, loadRomSite]() {
-        auto romSites = std::make_shared<CarouselMenuScreen>("ROM Sites");
-        romSites->setSubtitle("Choose a source");
-        romSites->addItem(kAllSites, "images/mainmenu/romsites.png", [this]() { openAllSites(); });
-        for (size_t i = 0; i < siteRegistry.size(); ++i) {
-            const auto& sd = siteRegistry[i];
-            romSites->addItem(sd.id, "", [this, loadRomSite, i]() { loadRomSite(i); });
+        SitesScreen::Info info;
+        for (const auto& sd : siteRegistry) {
+            // The catalog knows each site's consoles and their game counts (nothing is fetched here).
+            size_t games = 0;
+            const std::vector<ListItem> consoles = Catalog::Consoles(sd.id);
+            for (const auto& c : consoles) {
+                std::string name, count;
+                UiUtils::SplitTrailingCount(c.label, name, count);
+                games += SitesModel::ToCount(count);
+            }
+            info.sites.push_back({sd.id, SitesModel::SiteLine(sd.id, consoles.size(), games), Sites::LogoPath(sd.id)});
         }
-        menuSystem->pushScreen(romSites);
+        const auto all = Catalog::BrowseConsoles();
+        info.allConsoles = all.size();
+        for (const auto& c : all) info.allGames += c.games;
+        menuSystem->pushScreen(std::make_shared<SitesScreen>(
+            std::move(info), [this]() { openAllSites(); }, [loadRomSite](size_t i) { loadRomSite(i); }));
     };
     auto openSearch = [this]() {
         // Global search across every site (catalog first, live sites on request).
@@ -996,6 +1001,7 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     auto dest = destinations.find(start);
     if (dest != destinations.end()) { dest->second(); return; }
     if (start == "grid") { openFixtureGames(false); return; }
+    if (start == "consoles") { openFixtureConsoles(); return; }
     if (start == "game") { openFixtureGames(true); return; }
     if (start == "kit-grid" || start == "kit-grid-scrolled") {   // ui::Grid and ui::Row
         menuSystem->pushScreen(std::make_shared<KitGridScreen>(start == "kit-grid-scrolled"));
@@ -1051,6 +1057,25 @@ void MenuApplication::loadFixtureGames() {
     }
     fixtureTitle_ = str(root, "title");
     json_object_put(root);
+}
+
+// The sample consoles of fixtures/ui/consoles.json as the consoles page (A opens the sample games).
+void MenuApplication::openFixtureConsoles() {
+    json_object* root = json_object_from_file((Platform::AppPath("fixtures/ui") + "/consoles.json").c_str());
+    if (!root) return;
+    std::vector<ListItem> consoles;
+    json_object* arr = nullptr;
+    json_object_object_get_ex(root, "consoles", &arr);
+    for (size_t i = 0; arr && i < json_object_array_length(arr); ++i) {
+        ListItem it;
+        it.label = json_object_get_string(json_object_array_get_idx(arr, i));
+        it.downloadUrl = "fixture://console-" + std::to_string(i);
+        consoles.push_back(it);
+    }
+    json_object_put(root);
+    currentSite = "Hexrom";
+    menuSystem->pushScreen(std::make_shared<ConsolesScreen>(currentSite, consoles, "catalog updated 2 h ago",
+                                                            [this](const ListItem&) { openFixtureGames(false); }));
 }
 
 // The sample games as a game list; the first game's page on top if asked.

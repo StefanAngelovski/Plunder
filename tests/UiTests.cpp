@@ -13,6 +13,7 @@
 #include "../src/ui/LayoutMath.h"
 #include "../src/ui/RecentGames.h"
 #include "../src/app/homeScreen/HomeModel.h"
+#include "../src/app/sitesScreen/SitesModel.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -429,6 +430,37 @@ int main() {
         CHECK(back.all().empty());
         std::remove(path.c_str());
         rmdir(dir);
+    }
+
+    // --- Rom Sites and Consoles text and layout ---
+    {
+        using namespace SitesModel;
+        CHECK(FormatCount(0) == "0" && FormatCount(999) == "999" && FormatCount(1000) == "1,000");
+        CHECK(FormatCount(97684) == "97,684" && FormatCount(1234567) == "1,234,567");
+        CHECK(ToCount("2431") == 2431 && ToCount("") == 0 && ToCount("12a") == 0);
+        CHECK(ConsolesText(1) == "1 console" && ConsolesText(41) == "41 consoles");
+        CHECK(GamesText(1) == "1 game" && GamesText(2431) == "2,431 games");
+        CHECK(SiteLine("Hexrom", 41, 38210) == "41 consoles \xC2\xB7 38,210 games");
+        CHECK(SiteLine("Hexrom", 41, 0) == "41 consoles");
+        CHECK(SiteLine("FitGirl Repacks", 0, 0) == "Windows game repacks");
+        CHECK(!SiteLine("Vimm's Lair", 0, 0).empty());
+        CHECK(SitesEyebrow(6, 97684) == "6 sites \xC2\xB7 97,684 games" && SitesEyebrow(1, 0) == "1 site");
+        CHECK(ConsoleTileLine("2431") == "2,431 games" && ConsoleTileLine("") == "" && ConsoleTileLine("1") == "1 game");
+        CHECK(ConsolesEyebrow("Hexrom", 41) == "Hexrom \xC2\xB7 41 consoles" && ConsolesEyebrow("Hexrom", 0) == "Hexrom");
+        // The mockups: 4 console columns and 3 site columns on a 1280-unit handheld.
+        CHECK(ConsolesGridFor(1184, SizeClass::Handheld).columns == 4);
+        CHECK(SitesLayoutFor(1184, SizeClass::Handheld).grid.columns == 3);
+        CHECK(ConsolesGridFor(672, SizeClass::Compact).columns == 2);
+        CHECK(ConsolesGridFor(372, SizeClass::Portrait).columns == 1 && SitesLayoutFor(372, SizeClass::Portrait).grid.columns == 1);
+        const SizeClass classes[] = {SizeClass::Compact, SizeClass::Handheld, SizeClass::TV, SizeClass::Portrait};
+        for (SizeClass c : classes) {
+            for (int w : {300, 372, 672, 1136, 1184, 2000}) {
+                const GridMetrics g = ConsolesGridFor(w, c);
+                CHECK(g.columns >= 1 && g.columns <= 5 && g.columns * g.cardW + (g.columns - 1) * g.gap <= w);
+                const SitesMetrics s = SitesLayoutFor(w, c);
+                CHECK(s.grid.columns >= 1 && s.grid.columns * s.grid.cardW + (s.grid.columns - 1) * s.grid.gap <= w && s.heroH > s.grid.cardH);
+            }
+        }
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

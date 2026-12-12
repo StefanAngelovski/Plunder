@@ -6,13 +6,14 @@
 #include <string>
 #include <SDL2/SDL.h>
 #include "OnscreenKeyboard.h"
+#include "../../../utils/include/UiUtils.h"
 
 class SearchBar {
 public:
     explicit SearchBar(std::string placeholder) : placeholder_(std::move(placeholder)) {}
 
     static constexpr int kHeight = 56;   // bar + gap: shift the list down by this
-    int keyboardTop() const { return 452; }
+    int keyboardTop() const { return UiUtils::SCREEN_H - 268; }   // the keyboard (240 units) sits at the bottom: 452 on 720 tall
 
     bool typing() const { return typing_; }
     const std::string& text() const { return text_; }
