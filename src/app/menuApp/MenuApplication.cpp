@@ -999,6 +999,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     const std::string start = env ? env : "home";
     if (start == "home" || start == "home-new" || start == "home-recent") return;   // the fixtures differ (initialize)
     if (start == "home-touch") { UiUtils::SetTouchMode(true); return; }              // as after a tap: no focus, Menu button
+    // Global search with the sample results of fixtures/ui/search.json: "search" (browsing, the
+    // console chips), "search-typing" (the keyboard up), "search-filtered" (a console chosen, the
+    // focus on the chips).
+    if ((start == "search" || start == "search-typing" || start == "search-filtered") && !fixtureItems_.empty()) {
+        destinations.at("search")();
+        openFixtureSearch(start);
+        return;
+    }
     auto dest = destinations.find(start);
     if (dest != destinations.end()) { dest->second(); return; }
     if (start == "grid") { openFixtureGames(false); return; }
@@ -1089,6 +1097,43 @@ void MenuApplication::loadFixtureGames() {
     }
     fixtureTitle_ = str(root, "title");
     json_object_put(root);
+}
+
+// fixtures/ui/search.json's results in the search screen just opened (see openStartScreen).
+void MenuApplication::openFixtureSearch(const std::string& start) {
+    auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen());
+    const std::string dir = Platform::AppPath("fixtures/ui");
+    json_object* root = json_object_from_file((dir + "/search.json").c_str());
+    if (!list || !root) { if (root) json_object_put(root); return; }
+    auto str = [](json_object* o, const char* k) {
+        json_object* v = nullptr;
+        return json_object_object_get_ex(o, k, &v) ? std::string(json_object_get_string(v)) : std::string();
+    };
+    auto num = [](json_object* o, const char* k) {
+        json_object* v = nullptr;
+        return json_object_object_get_ex(o, k, &v) ? json_object_get_int(v) : 0;
+    };
+    std::vector<ListItem> results;
+    json_object* arr = nullptr;
+    json_object_object_get_ex(root, "results", &arr);
+    for (size_t i = 0; arr && i < json_object_array_length(arr); ++i) {
+        json_object* g = json_object_array_get_idx(arr, i);
+        ListItem it;
+        it.label = str(g, "label");
+        it.imagePath = dir + "/" + str(g, "cover");
+        it.downloadUrl = "fixture://search-" + std::to_string(i);
+        it.site = str(g, "site");
+        it.console = it.consoleName = str(g, "console");
+        it.size = str(g, "size");
+        it.siteCount = std::max(1, num(g, "sites"));
+        results.push_back(it);
+    }
+    const std::string query = str(root, "query");
+    const size_t sites = (size_t)std::max(0, num(root, "sites"));
+    json_object_put(root);
+    // Typing: the first letters only, as if the rest were still to come.
+    if (start == "search-typing") list->showSearchFixture(query.substr(0, 4), results, sites, true, "");
+    else list->showSearchFixture(query, results, sites, false, start == "search-filtered" ? "Game Boy Advance" : "");
 }
 
 // The sample consoles of fixtures/ui/consoles.json as the consoles page (A opens the sample games).

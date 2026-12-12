@@ -103,9 +103,11 @@ SDL_Rect Tile(SDL_Renderer* renderer, SDL_Rect box, bool focused, int touchId);
 int ListRowTextInset(int rowH);
 // focused: the row's highlight; focusedButton (>= 0, when focused) puts the cursor on
 // that button instead of the row. Touch ids: the row touchIdBase, button i touchIdBase+1+i.
+// trailingW: units kept free at the right end (before the buttons) for the caller's own
+// trailing parts (chips, pills); the text ends before them.
 SDL_Rect ListRow(SDL_Renderer* renderer, SDL_Rect rect, SDL_Texture* icon, const std::string& title,
                  const std::string& sub, const std::vector<std::string>& buttons, int focusedButton, bool focused,
-                 int touchIdBase, const std::string& key = "");
+                 int touchIdBase, const std::string& key = "", int trailingW = 0);
 
 // --- Dialog -------------------------------------------------------------------------
 // Scrim over the screen, a centred panel with the title, wrapped lines and the buttons

@@ -134,6 +134,7 @@ private:
     // Screenshot harness (PLUNDER_SCREENSHOT, PLUNDER_START, PLUNDER_FIXTURES; see tools/ui/screenshots.sh).
     void openStartScreen(const std::map<std::string, std::function<void()>>& destinations);
     void openFixtureGames(bool openFirstGame);
+    void openFixtureSearch(const std::string& start);
     void openFixtureConsoles();
     // Fixtures mode: the sample games of fixtures/ui/games.json (ids "fixture://<id>", as in queue.json).
     void loadFixtureGames();

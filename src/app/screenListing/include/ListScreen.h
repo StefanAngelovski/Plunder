@@ -77,6 +77,8 @@ private:
     SDL_Rect drawTop(SDL_Renderer* r);   // header, pill, controls row / search bar; returns the grid's area
     void drawControls(SDL_Renderer* r, int y, const std::string& pill, int& bottom);
     void drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused, bool imageMode, const SDL_Rect& area);
+    void drawResult(SDL_Renderer* r, const ListItem& it, SDL_Rect box, SDL_Texture* icon, const std::string& key,
+                    bool focused, int touchId);
     void drawFooter(SDL_Renderer* r);
     void drawEmpty(SDL_Renderer* r, const SDL_Rect& area);
     bool imageMode() const;
@@ -161,9 +163,13 @@ public:
     void handleTap(int id, MenuSystem& menuSystem) override;
     bool scrollToFraction(float fraction) override;
     bool scrollBy(int dyPixels) override;
+    bool dragX(int dxPixels) override;
 
     int getSelectedIndex() const { return grid_.focused(); }
     SDL_Texture* getTextureAt(int idx) const { return (idx >= 0 && idx < (int)textures.size()) ? textures[idx] : nullptr; }
+    // The screenshot harness: global search showing these results (GlobalSearchController::showFixture).
+    void showSearchFixture(const std::string& text, const std::vector<ListItem>& results, size_t sites, bool typing,
+                           const std::string& console);
     // The screenshot harness: the controls row focused.
     void focusControls();
     // The screenshot harness: the list as if the site's filter had searched for `search`.

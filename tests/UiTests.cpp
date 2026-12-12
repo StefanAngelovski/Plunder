@@ -17,6 +17,7 @@
 #include "../src/app/screenListing/GridModel.h"
 #include "../src/ui/InlineTrailerMath.h"
 #include "../src/app/gameDetailsScreen/GamePageLayout.h"
+#include "../src/app/globalSearch/SearchGroups.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -697,6 +698,98 @@ int main() {
             const PageLayout cp = LayoutFor(MakeLayout(SizeClass::Compact, 640, 480), 40);
             CHECK(StatsTop(cp, true, cb, 12) >= cp.buttonsY + 2 * cb + 12 + 36);   // two rows, then the status line
         }
+    }
+
+    // --- Global search: results by console, chips, rows, focus ---
+    {
+        using namespace SearchGroups;
+        auto game = [](const std::string& label, const std::string& console, const std::string& site, int sites = 1) {
+            ListItem it;
+            it.label = label;
+            it.consoleName = console;
+            it.site = site;
+            it.downloadUrl = "https://" + site + "/" + label;
+            it.siteCount = sites;
+            return it;
+        };
+        const std::vector<ListItem> items = {
+            game("FireRed", "GBA", "Hexrom", 4), game("Ranger", "NDS", "Vimm"), game("Emerald", "GBA", "Hexrom"),
+            game("Crystal", "GBC", "Romspedia"), game("Diamond", "NDS", "Hexrom"), game("Ruby", "GBA", "Vimm"),
+            game("Odd", "", "Hexrom"), game("Gold", "GBC", "Vimm"),
+        };
+        // Counts; most first, then A-Z (GBC before NDS at 2 each); no console: "Other", last.
+        const std::vector<ConsoleGroup> g = GroupByConsole(items);
+        CHECK(g.size() == 4);
+        CHECK(g.size() == 4 && (g[0] == ConsoleGroup{"GBA", 3}) && (g[1] == ConsoleGroup{"GBC", 2}) &&
+              (g[2] == ConsoleGroup{"NDS", 2}) && (g[3] == ConsoleGroup{"Other", 1}));
+        CHECK(GroupByConsole({}).empty());
+        // "Other" stays last even when it has the most.
+        const std::vector<ConsoleGroup> og = GroupByConsole({game("A", "", "x"), game("B", "", "x"), game("C", "SNES", "x")});
+        CHECK(og.size() == 2 && og[0].name == "SNES" && og[1].name == "Other" && og[1].count == 2);
+        // The site's own label when there is no unified name.
+        ListItem labelled = game("Z", "", "x");
+        labelled.console = "Nintendo 64";
+        CHECK(ConsoleOf(labelled) == "Nintendo 64");
+        CHECK(ConsoleOf(game("Z", "", "x")) == "Other");
+
+        // Chips: All consoles, then the groups.
+        const std::vector<Chip> c = Chips(g, "");
+        CHECK(c.size() == 5 && c[0].console.empty() && c[0].label == "All consoles");
+        CHECK(c.size() == 5 && c[1].console == "GBA" && c[1].label == "GBA \xC2\xB7 3" && c[4].label == "Other \xC2\xB7 1");
+        CHECK(ChipIndex(c, "") == 0 && ChipIndex(c, "NDS") == 3 && ChipIndex(c, "PSP") == 0);
+        // A chosen console the results lost keeps its chip (0, at the end).
+        const std::vector<Chip> kept = Chips(g, "PSP");
+        CHECK(kept.size() == 6 && kept[5].console == "PSP" && kept[5].label == "PSP \xC2\xB7 0" && ChipIndex(kept, "PSP") == 5);
+        CHECK(Chips({}, "").size() == 1);
+        // Filtering by a chip keeps the order.
+        const std::vector<ListItem> gba = OfConsole(items, "GBA");
+        CHECK(gba.size() == 3 && gba[0].label == "FireRed" && gba[1].label == "Emerald" && gba[2].label == "Ruby");
+        CHECK(OfConsole(items, "").size() == items.size());
+        CHECK(OfConsole(items, "Other").size() == 1 && OfConsole(items, "PSP").empty());
+
+        // Focus stays on the same game when results stream in or a chip changes.
+        const std::vector<ListItem> more = {game("Sapphire", "GBA", "Vimm"), items[0], items[1], items[2]};
+        CHECK(RefocusIndex(items, 2, more) == 3);            // Emerald moved down by one
+        CHECK(RefocusIndex(items, 2, gba) == 1);             // the GBA chip: Emerald is second
+        CHECK(RefocusIndex(items, 3, gba) == 0);             // Crystal isn't a GBA game: the first
+        CHECK(RefocusIndex(items, 0, {}) == 0);
+        CHECK(RefocusIndex({}, 0, items) == 0);
+        CHECK(RefocusIndex(items, 99, items) == 0);          // a stale index: the first
+        // Same title on another site is another listing.
+        CHECK(RefocusIndex({game("X", "GBA", "Hexrom")}, 0, {game("X", "GBA", "Vimm"), game("X", "GBA", "Hexrom")}) == 1);
+
+        // Row text.
+        ListItem fr = items[0];
+        fr.size = "8 MB";
+        CHECK(SitesText(fr) == "On 4 sites");
+        CHECK(SitesText(items[1]) == "Vimm");
+        CHECK(RowSub(fr, false) == "GBA");
+        CHECK(RowSub(fr, true) == "GBA \xC2\xB7 On 4 sites \xC2\xB7 8 MB");
+        CHECK(RowSub(items[1], true) == "NDS \xC2\xB7 Vimm");
+        CHECK(RowSub(game("Odd", "", "Hexrom"), false) == "Other");
+        CHECK(CountText(18, 6) == "18 games \xC2\xB7 6 sites");
+        CHECK(CountText(1, 1) == "1 game \xC2\xB7 1 site");
+        CHECK(CountText(1200, 3) == "1,200 games \xC2\xB7 3 sites");
+        CHECK(CountText(0, 0).empty());
+        CHECK(ProgressText(3, 7) == "Searching 3 of 7 sites\xE2\x80\xA6");
+        CHECK(ProgressText(0, 1) == "Searching 0 of 1 site\xE2\x80\xA6");
+        CHECK(FailedText({}).empty());
+        CHECK(FailedText({"Romspedia"}) == "Romspedia didn't answer");
+        CHECK(FailedText({"Romspedia", "Vimm"}) == "Romspedia and Vimm didn't answer");
+        CHECK(FailedText({"A", "B", "C"}) == "3 sites didn't answer");
+
+        // The chip row scrolls the least that shows the focused chip with a peek of its neighbours.
+        const std::vector<int> w = {100, 80, 80, 80, 80};   // 4 gaps of 10: 460 wide
+        CHECK(ChipsWidth(w, 10) == 460);
+        CHECK(ChipsWidth({}, 10) == 0);
+        CHECK(ChipScroll(w, 10, 0, 300, 20, 0) == 0);        // in view already
+        CHECK(ChipScroll(w, 10, 2, 300, 20, 0) == 0);        // 200..280 +20 peek = 300: just fits
+        CHECK(ChipScroll(w, 10, 3, 300, 20, 0) == 90);       // 290..370 +20: scroll to 390-300
+        CHECK(ChipScroll(w, 10, 4, 300, 20, 90) == 160);     // the last: to the end (max 160)
+        CHECK(ChipScroll(w, 10, 1, 300, 20, 160) == 90);     // back left: 110-20
+        CHECK(ChipScroll(w, 10, 0, 300, 20, 160) == 0);
+        CHECK(ChipScroll(w, 10, 4, 600, 20, 0) == 0);        // everything fits: never scrolls
+        CHECK(ChipScroll(w, 10, 9, 300, 20, 50) == 50);      // no such chip: stays
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

@@ -24,9 +24,10 @@ bool ListScreen::manySites() const {
     return !items.empty() && !items[0].site.empty() && items[0].site != romSite;
 }
 
-// Covers while browsing; compact rows while a keyboard is up (global search, the search field).
+// Covers while browsing; compact rows while a keyboard is up (the search field). Global search
+// always shows rows (cover, title, console, size, sites).
 bool ListScreen::imageMode() const {
-    if (global) return !global->compact();
+    if (global) return false;
     return tallGridMode && !(searchBar_ && searchBar_->typing());
 }
 
@@ -83,8 +84,7 @@ SDL_Rect ListScreen::drawTop(SDL_Renderer* r) {
     std::string eyebrow, head, pill;
     if (global) {
         eyebrow = "All sites";
-        head = global->title();
-        pill = global->pill();
+        head = global->title();   // the result count is in the search field
     } else {
         eyebrow = romSite;
         head = title;
@@ -104,9 +104,16 @@ SDL_Rect ListScreen::drawTop(SDL_Renderer* r) {
     }
     int top;
     if (global) {
+        // The field, then the console chips (their focus ring fits in the band's inset).
         const int y = bottom + L.gap / 2;
         global->renderBar(r, y);
-        top = y + GlobalSearchController::kBarHeight - 8 + L.gap;
+        top = y + global->barHeight() + L.gap / 2;
+        if (global->showChips()) {
+            const int inset = ui::space::s1;
+            global->renderChips(r, SDL_Rect{M - inset, top, W - 2 * M + 2 * inset, global->chipsHeight()});
+            top += global->chipsHeight();
+        }
+        top += L.gap / 2;
     } else {
         drawControls(r, bottom + L.gap * 3 / 4, pillInControls ? pill : std::string(), top);
         top += L.gap;
@@ -119,7 +126,7 @@ SDL_Rect ListScreen::drawTop(SDL_Renderer* r) {
 
 void ListScreen::drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused, bool covers, const SDL_Rect& area) {
     const ListItem& it = items[index];
-    const bool elsewhere = (global && global->barFocused()) || onControls_ || (searchBar_ && searchBar_->typing());
+    const bool elsewhere = (global && (global->barFocused() || global->compact())) || onControls_ || (searchBar_ && searchBar_->typing());
     focused = focused && !elsewhere;
     // Only cards mostly in view take taps (not the ones half under the header or the footer).
     const int cy = box.y + box.h / 2;
@@ -129,10 +136,6 @@ void ListScreen::drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused
     const bool withSub = manySites();
     const std::string sub = !withSub ? "" : it.site.empty() ? " " : it.consoleName + "  \xC2\xB7  " + it.siteBadge();
     SDL_Texture* tex = index < (int)textures.size() ? textures[index] : nullptr;
-    if (!covers) {
-        ui::ListRow(r, box, tex, label, withSub ? sub : it.consoleName, {}, -1, focused, touchId, it.imagePath);
-        return;
-    }
     SDL_Texture* logo = nullptr;
     if (!tex) {   // no cover at all, or none to be had: the site's logo says so
         bool noCover = it.imagePath.empty();
@@ -142,8 +145,40 @@ void ListScreen::drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused
         }
         if (noCover) logo = logoFor(r, it.site.empty() ? romSite : it.site);
     }
+    if (global) {
+        drawResult(r, it, box, tex ? tex : logo, tex ? it.imagePath : it.site, focused, touchId);
+        return;
+    }
+    if (!covers) {
+        ui::ListRow(r, box, tex, label, withSub ? sub : it.consoleName, {}, -1, focused, touchId, it.imagePath);
+        return;
+    }
     ui::Card(r, box, tex, label, sub, focused, touchId, it.imagePath, logo);
     if (focused) trailerFrame(r, index, box, !sub.empty(), area);
+}
+
+// A global search result: cover, title, console; at the right its size (a chip) and the sites
+// that have it (a pill). Compact rows while typing, and Portrait, say it all on the second line.
+void ListScreen::drawResult(SDL_Renderer* r, const ListItem& it, SDL_Rect box, SDL_Texture* icon, const std::string& key,
+                            bool focused, int touchId) {
+    const std::string label = it.label.empty() ? "(No title)" : it.label;
+    const std::string sites = SearchGroups::SitesText(it);
+    const int gap = ui::space::s2;
+    const int sizeW = it.size.empty() ? 0 : ui::ChipWidth(it.size);
+    const int sitesW = sites.empty() ? 0 : ui::PillWidth(sites);
+    const int trailing = sizeW + sitesW + (sizeW && sitesW ? gap : 0);
+    const bool inLine = global->compact() || ui::Layout().cls == ui::SizeClass::Portrait || trailing > box.w / 3;
+    if (inLine) {
+        ui::ListRow(r, box, icon, label, SearchGroups::RowSub(it, true), {}, -1, focused, touchId, key);
+        return;
+    }
+    const SDL_Rect row = ui::ListRow(r, box, icon, label, SearchGroups::RowSub(it, false), {}, -1, focused, touchId, key, trailing);
+    int x = row.x + row.w - ui::ListRowTextInset(row.h) - trailing;
+    if (sizeW) {
+        ui::Chip(r, x, row.y + (row.h - ui::Kit().chipH) / 2, it.size);
+        x += sizeW + gap;
+    }
+    if (sitesW) ui::Pill(r, x, row.y + (row.h - ui::Kit().pillH) / 2, sites);
 }
 
 void ListScreen::drawEmpty(SDL_Renderer* r, const SDL_Rect& area) {
@@ -164,7 +199,8 @@ void ListScreen::drawEmpty(SDL_Renderer* r, const SDL_Rect& area) {
 // Portrait the hints take the line; a spinner shows a page loading.
 void ListScreen::drawFooter(SDL_Renderer* r) {
     if (modalOpen() || (searchBar_ && searchBar_->typing())) return;   // the keyboard / dialog draws its own
-    if (global && (global->compact() || global->mode() == GlobalSearchController::Mode::Filters)) return;
+    if (global && global->mode() == GlobalSearchController::Mode::Filters) return;   // the sheet draws its own
+    if (global && global->compact()) { ui::HintBar(r, global->hints()); return; }   // under the keyboard
     const ui::LayoutInfo& L = ui::Layout();
     const bool portrait = L.cls == ui::SizeClass::Portrait;
     const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
@@ -172,7 +208,8 @@ void ListScreen::drawFooter(SDL_Renderer* r) {
     std::string status;
     bool spinner = false;
     if (global) {
-        status = position.empty() ? global->footerStatus() : position + "  \xC2\xB7  " + global->footerStatus();
+        const std::string where = global->footerStatus();
+        status = position.empty() ? where : where.empty() ? position : position + "  \xC2\xB7  " + where;
         spinner = global->liveRunning();
     } else if (loadingMore) {
         status = "Loading more\xE2\x80\xA6";
@@ -223,9 +260,11 @@ void ListScreen::render(SDL_Renderer* r, TTF_Font* font) {
         const Art::CoverShape shape = Art::CurrentCoverShape();
         const bool withSub = manySites();
         gm = GridModel::CardMetrics(ui::GridFor(W - 2 * M, shape, Art::CurrentCardSize(), L.cls), shape, ui::CardTextHeight(withSub));
+    } else if (global && !global->compact()) {   // global search: one result a row
+        gm = {1, W - 2 * M, ui::Kit().rowH, 0, ui::space::s3};
     } else {   // rows of results above the keyboard
         const int columns = L.cls == ui::SizeClass::Portrait ? 1
-                          : std::max(1, ui::GridFor(W - 2 * M, Art::CoverShape::Wide, Art::CardSize::Big, L.cls).columns - 1);
+                          : std::max(2, ui::GridFor(W - 2 * M, Art::CoverShape::Wide, Art::CardSize::Big, L.cls).columns - 1);
         gm = {columns, (W - 2 * M - (columns - 1) * L.gap) / columns, ui::Kit().rowH, 0, L.gap};
     }
     // Within the footer line (a card taller than the area scrolls inside it).
@@ -233,9 +272,10 @@ void ListScreen::render(SDL_Renderer* r, TTF_Font* font) {
     grid_.layout(gridArea, gm, (int)items.size());
 
     // Covers for the rows in view and the next two (loaded by the threads, never here); the
-    // next page while two screens of rows are still left below.
+    // next page while two screens of rows are still left below. firstVisible() is the first
+    // row whole in view: the one above it may show in part (a short area, e.g. over a keyboard).
     const int first = grid_.firstVisible(), perScreen = grid_.itemsPerScreen();
-    for (int i = first; i < first + perScreen + 3 * gm.columns && i < (int)items.size(); ++i)
+    for (int i = std::max(0, first - gm.columns); i < first + perScreen + 3 * gm.columns && i < (int)items.size(); ++i)
         if (!textures[i]) queueCover(i);
     if (!loadingMore && onPageChange && pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages &&
         (int)items.size() - (first + perScreen) < 2 * perScreen)

@@ -28,8 +28,12 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
 {
     consoleUrl = paginationInfo.baseUrl;
     if (romSite == "Global") {
+        // New results (a key typed, a chip chosen, a site answering a live search): the focus
+        // stays on the same game when it is still there.
         global = std::make_unique<GlobalSearchController>([this](const std::vector<ListItem>& results) {
+            const int keep = SearchGroups::RefocusIndex(items, grid_.focused(), results);
             applyNewResult(results, PaginationInfo(), true);
+            if (keep > 0) grid_.setFocused(keep);
         });
     } else if ((scraper = Sites::Create(romSite))) {
         filterForm = std::make_unique<FilterForm>(scraper->filterFields(),
@@ -47,10 +51,10 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
         if (pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages && onPageChange && !loadingMore)
             requestPage(pagination.currentPage + 1);
     };
-    // Up from the first row: global search's bar, else the controls row.
+    // Up from the first row: global search's chips (or field), else the controls row.
     grid_.onLeaveUp = [this]() {
         playMove();
-        if (global) { global->focusBar(); return; }
+        if (global) { global->focusUp(); return; }
         onControls_ = true;
         controlsCursor_ = GridModel::EntryCursor(hasSearchSlot(), Art::CurrentCardSize());
     };
@@ -382,6 +386,12 @@ bool ListScreen::scrollToFraction(float fraction) {
     return grid_.scrollBy((int)std::lround(grid_.scroll() - fraction * grid_.maxScroll()));
 }
 
+// A sideways drag: global search's chip row, when it is wider than the screen.
+bool ListScreen::dragX(int dxPixels) {
+    if (modalOpen()) return false;
+    return global && global->dragChips(dxPixels);
+}
+
 bool ListScreen::scrollBy(int dyPixels) {
     if (modalOpen()) return false;
     // Filter panel up: drags step through its dropdown (D-pad), not the grid behind.
@@ -427,6 +437,11 @@ void ListScreen::playMove() {
 void ListScreen::showFiltered(const std::string& search) {
     filterSearch = search;
     filterActive = (bool)filterForm;
+}
+
+void ListScreen::showSearchFixture(const std::string& text, const std::vector<ListItem>& results, size_t sites, bool typing,
+                                   const std::string& console) {
+    if (global) global->showFixture(text, results, sites, typing, console);
 }
 
 void ListScreen::focusControls() {

@@ -506,7 +506,7 @@ int ListRowTextInset(int rowH) { return rowH * 18 / 76; }
 
 SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::string& title, const std::string& sub,
                  const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase,
-                 const std::string& key) {
+                 const std::string& key, int trailingW) {
     const bool f = showFocus(focused);
     const bool onRow = f && (focusedButton < 0 || focusedButton >= (int)buttons.size());
     const SDL_Color accent = T().accentPrimary;
@@ -542,6 +542,7 @@ SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::s
                    f && i == focusedButton, touchIdBase >= 0 ? touchIdBase + 1 + i : -1, -1);
         right -= 10;
     }
+    if (trailingW > 0) right -= trailingW + (buttons.empty() ? 0 : 10);
     const int textW = std::max(0, right - 6 - tx);
     TTF_Font* tf = fontOf(Style::Body, Weight::Bold);
     TTF_Font* sf = Font(Style::Caption);
