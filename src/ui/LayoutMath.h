@@ -50,8 +50,9 @@ LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar = false);
 // row, and the card size (cover artH tall, plus the title strip and padding).
 struct GridMetrics { int columns, cardW, cardH, artH, gap; };
 
-// Art::LayoutFor's grid, then per class: Compact one column fewer (at least 2), TV one
-// more; Portrait is fixed at 2 / 3 / 4 columns for Big / Medium / Small. Cards are
+// Art::LayoutFor's grid, then per class: Compact with the narrowest card widths x 3/4 (its
+// canvas is 540 units tall, not 720), TV one more column; Portrait is fixed at 2 / 3 / 4
+// columns for Big / Medium / Small. Cards are
 // resized for the final column count, keeping the cover proportions.
 GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, SizeClass cls);
 

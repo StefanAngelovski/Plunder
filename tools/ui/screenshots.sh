@@ -6,9 +6,11 @@
 #       bash /src/tools/ui/screenshots.sh [screen...]
 #
 # Screens: home sites consoles grid game downloads library settings menu (default: all); also
-#          home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch;
+#          grid-controls (the game grid, focus on its controls row), home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch;
 #          kit, kit-controls, kit-cards, kit-rows, kit-dialog, kit-touch (the UI kit gallery), kit-grid, kit-grid-scrolled.
 # Sizes:   set SIZES="640x480 1080x2400" to take fewer (default: the 8 below).
+# Grid:    PLUNDER_COVER_SHAPE=wide|square|portrait and PLUNDER_CARD_SIZE=small|medium|big (docker -e)
+#          set the game grid's cover shape and card size for the run (never saved).
 # Output:  /out/<screen>-<w>x<h>.png (inside the container; with the mount above that
 # is build/screens/ in the repo). Each size runs its own Xvfb display, one app at a time.
 set -u

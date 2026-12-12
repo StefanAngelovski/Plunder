@@ -3,6 +3,8 @@
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
 #include "../ControllerButtons.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 
 using namespace UiUtils;
 
@@ -72,6 +74,27 @@ void SearchBar::renderBar(SDL_Renderer* r, int y, const std::string& rightNote) 
                      empty ? WithAlpha(t.textSecondary, 160) : t.textPrimary);
     if (typing_ && (SDL_GetTicks() / 500) % 2 == 0)
         FillRoundedRect(r, SDL_Rect{textX + (empty ? 0 : w) + 2, bar.y + 12, 2, bar.h - 24}, 0, t.accentPrimary);
+}
+
+void SearchBar::renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing) {
+    const ThemeColors& t = Theme::getInstance().colors();
+    const SDL_Color lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
+    const bool ring = typing_ || (focusRing && !TouchMode());
+    const int rad = ui::radius::md;
+    if (ring) DrawGlow(r, f, rad, 18, WithAlpha(t.accentPrimary, 90));
+    FillRoundedRect(r, f, rad, WithAlpha(t.textPrimary, ring ? 30 : 20));
+    StrokeRoundedRect(r, f, rad, 1, WithAlpha(t.textPrimary, 32));
+    if (ring) DrawFocusRing(r, f, rad, t.accentPrimary, 3, 3);
+    Touch::AddButton(f, typing_ ? BUTTON_A : BUTTON_Y);
+    const int pad = f.h * 14 / 46;
+    DrawIcon(r, Icon::Search, f.x + pad + f.h * 9 / 46, f.y + f.h / 2, f.h * 22 / 46, ring ? t.accentPrimary : lo);
+    TTF_Font* tf = ui::Font(ui::Style::Body);
+    const int tx = f.x + pad + f.h * 18 / 46 + 10, maxW = f.x + f.w - pad - tx;
+    const bool empty = text_.empty();
+    const int ty = f.y + (f.h - TextHeight(tf)) / 2;
+    const int w = DrawText(r, tf, Ellipsize(tf, empty ? placeholder_ : text_, maxW), tx, ty, empty ? lo : t.textPrimary);
+    if (typing_ && (SDL_GetTicks() / 500) % 2 == 0)
+        FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + f.h / 5, 2, f.h - 2 * (f.h / 5)}, 0, t.accentPrimary);
 }
 
 void SearchBar::renderKeyboard(SDL_Renderer* r) {

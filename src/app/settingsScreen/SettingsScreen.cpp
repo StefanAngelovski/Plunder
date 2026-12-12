@@ -1,6 +1,5 @@
 #include "include/SettingsScreen.h"
 #include "../../art/ArtPacks.h"
-#include "../../art/CoverShape.h"
 #include "../../Version.h"
 #include "../../utils/include/Theme.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
@@ -53,14 +52,7 @@ void SettingsScreen::updateCheckboxLabel() {
     addItem("Artwork", "images/settingsmenu/artwork.png", [this]() {
         if (onArtworkCallback) onArtworkCallback();
     });
-    // Card shape for game covers (one art download, cropped to fit)
-    addItem("Cover Shape", "images/settingsmenu/covershape.png", [this]() {
-        Art::SetCurrentCoverShape(Art::NextCoverShape(Art::CurrentCoverShape()));
-    });
-    // How many game cards fit in a row
-    addItem("Card Size", "images/settingsmenu/cardsize.png", [this]() {
-        Art::SetCurrentCardSize(Art::NextCardSize(Art::CurrentCardSize()));
-    });
+    // Cover shape and card size are chosen on the game grid itself (its controls row).
     // Add Clear Cache button
     addItem("Clear Cache", "images/settingsmenu/clearcache.png", [this]() {
         std::cerr << "[DEBUG] Clear Cache pressed!" << std::endl;
@@ -230,17 +222,6 @@ CarouselItemDecor SettingsScreen::decorate(int i) {
     } else if (label == "Artwork") {
         const size_t n = Art::Packs().Installed().size();
         d.sublabel = n ? std::to_string(n) + (n == 1 ? " cover pack installed" : " cover packs installed") : "Download box art per console";
-    } else if (label == "Cover Shape") {
-        const Art::CoverShape shape = Art::CurrentCoverShape();
-        d.badge = Art::CoverShapeName(shape);
-        d.badgeOn = shape != Art::CoverShape::Wide;
-        d.sublabel = shape == Art::CoverShape::Wide ? "Wide game cards" : shape == Art::CoverShape::Square ? "Square game cards" : "Tall game cards, like boxes";
-    } else if (label == "Card Size") {
-        const Art::CardSize size = Art::CurrentCardSize();
-        d.badge = Art::CardSizeName(size);
-        d.badgeOn = true;
-        const int columns = Art::LayoutFor(Art::CurrentCoverShape(), size, UiUtils::SCREEN_W - 2 * UiUtils::MARGIN_X, 24).columns;
-        d.sublabel = std::to_string(columns) + " game cards per row";
     } else if (label == "Clear Cache") {
         d.sublabel = "Remove cached cover images";
         if (cacheClearedFlash) {

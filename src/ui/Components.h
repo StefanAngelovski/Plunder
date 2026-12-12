@@ -82,9 +82,11 @@ void Progress(SDL_Renderer* renderer, SDL_Rect rect, float progress);
 // --- Card ---------------------------------------------------------------------------
 // box is the whole card: the cover fills it, above a strip of CardTextHeight() units
 // for the title (and subtitle) when there is one. No cover: a placeholder. Focused:
-// lifted 4 units, accent ring, glow when effects are on.
+// lifted 4 units, accent ring, glow when effects are on. noCoverLogo: drawn whole and
+// faded in the placeholder instead of the gamepad (a site's logo for "no cover art").
 SDL_Rect Card(SDL_Renderer* renderer, SDL_Rect box, SDL_Texture* cover, const std::string& title,
-              const std::string& subtitle, bool focused, int touchId, const std::string& key = "");
+              const std::string& subtitle, bool focused, int touchId, const std::string& key = "",
+              SDL_Texture* noCoverLogo = nullptr);
 int CardTextHeight(bool withSubtitle);
 
 // --- Tile ---------------------------------------------------------------------------

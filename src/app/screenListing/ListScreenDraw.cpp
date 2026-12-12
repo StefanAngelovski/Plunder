@@ -1,0 +1,256 @@
+// ListScreenDraw.cpp: drawing the game list (ListScreen) on the UI kit. The header with the
+// page pill, the controls row (search, card size, cover shape), the grid of cards, the footer.
+// Everything is laid out above ui::Layout().footerH (the hints, and the portrait tab bar).
+#include <algorithm>
+#include "include/ListScreen.h"
+#include "GridModel.h"
+#include "../../art/CoverShape.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
+#include "../../utils/include/Theme.h"
+#include "../../utils/include/Touch.h"
+
+using namespace UiUtils;
+
+namespace {
+const ThemeColors& T() { return Theme::getInstance().colors(); }
+SDL_Color lo() { return Mix(T().textSecondary, T().textPrimary, 0.45f); }
+}  // namespace
+
+// Results from many sites (global search, All Sites): their cards say which console and site.
+bool ListScreen::manySites() const {
+    return !items.empty() && !items[0].site.empty() && items[0].site != romSite;
+}
+
+// Covers while browsing; compact rows while a keyboard is up (global search, the search field).
+bool ListScreen::imageMode() const {
+    if (global) return !global->compact();
+    return tallGridMode && !(searchBar_ && searchBar_->typing());
+}
+
+// The controls row at y: the search field (or the Search & filter button) on the left, the
+// card size and cover shape on the right. On Portrait the search slot takes a line of its own,
+// with the page pill (pill) at its right end. bottom: where the row ends.
+void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, int& bottom) {
+    using namespace GridModel;
+    const ui::LayoutInfo& L = ui::Layout();
+    const bool portrait = L.cls == ui::SizeClass::Portrait;
+    const bool narrow = portrait || L.cls == ui::SizeClass::Compact;
+    const int W = SCREEN_W, M = L.marginX, segH = ui::Kit().segmentedH;
+    const bool search = hasSearchSlot();
+    const Slot slot = SlotAt(controlsCursor_, search);
+    const bool on = onControls_ && !(searchBar_ && searchBar_->typing());
+    const std::vector<std::string>& sizes = SizeLabels();
+    const std::vector<std::string>& shapes = ShapeLabels(narrow);
+    const int shapeW = ui::SegmentedWidth(shapes), sizeW = ui::SegmentedWidth(sizes);
+    const int shapeX = W - M - shapeW, sizeX = shapeX - ui::space::s3 - sizeW;
+
+    // The search slot: its width, and whether it needs a line of its own (Portrait).
+    const int pillW = pill.empty() ? 0 : ui::PillWidth(pill) + ui::space::s3;
+    std::string filterText;
+    int searchW = 0;
+    if (searchBar_) {
+        searchW = portrait ? W - 2 * M - pillW : std::min(sizeX - ui::space::s4 - M, std::max(ui::Kit().buttonH * 6, (W - 2 * M) * 35 / 100));
+    } else if (filterForm) {
+        filterText = filterActive ? (filterSearch.find_first_not_of(' ') != std::string::npos ? "\xE2\x80\x9C" + filterSearch + "\xE2\x80\x9D" : "Filtered")
+                                  : "Search & filter";
+        searchW = ui::PillWidth(filterText, filterActive ? T().accentPrimary : SDL_Color{0, 0, 0, 0}, Icon::Tune);
+    }
+    const bool ownLine = search && portrait;
+    const int segY = ownLine ? y + segH + L.gap / 2 : y;
+    if (ownLine && pillW) ui::Pill(r, W - M - pillW + ui::space::s3, y + (segH - ui::Kit().pillH) / 2, pill);
+    if (searchBar_) {
+        searchBar_->renderField(r, SDL_Rect{M, y, searchW, segH}, on && slot.part == Part::Search);
+    } else if (filterForm) {
+        ui::Pill(r, M, y + (segH - ui::Kit().pillH) / 2, filterText, filterActive ? T().accentPrimary : SDL_Color{0, 0, 0, 0},
+                 Icon::Tune, on && slot.part == Part::Search, kTapFilter);
+    }
+    ui::Segmented(r, sizeX, segY, sizes, SizeOption(Art::CurrentCardSize()), on && slot.part == Part::Size, slot.option, kTapSize);
+    ui::Segmented(r, shapeX, segY, shapes, ShapeOption(Art::CurrentCoverShape()), on && slot.part == Part::Shape, slot.option, kTapShape);
+    bottom = segY + segH;
+}
+
+SDL_Rect ListScreen::drawTop(SDL_Renderer* r) {
+    const ui::LayoutInfo& L = ui::Layout();
+    const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
+    std::string eyebrow, head, pill;
+    if (global) {
+        eyebrow = "All sites";
+        head = global->title();
+        pill = global->pill();
+    } else {
+        eyebrow = romSite;
+        head = title;
+        pill = GridModel::PagePill(grid_.focused(), perPage_, firstPage_, pagination.totalPages, items.size(),
+                                   searchBar_ && searchBar_->hasText());
+    }
+    // The pill sits at the right of the title line, below the global downloads pill; on Portrait,
+    // where the title needs the width, at the right of the search line.
+    const bool pillInControls = !global && ui::Layout().cls == ui::SizeClass::Portrait && hasSearchSlot();
+    const int pillW = pill.empty() || pillInControls ? 0 : ui::PillWidth(pill);
+    const SDL_Rect hr = ui::Header(r, eyebrow, head, pillW ? pillW + ui::space::s4 : 0, kTapBack);
+    int bottom = hr.y + hr.h;
+    if (pillW) {
+        const int py = std::max(hr.y + hr.h - ui::Kit().pillH, ui::kOverlayPillBottom + ui::space::s1);
+        ui::Pill(r, W - M - pillW, py, pill);
+        bottom = std::max(bottom, py + ui::Kit().pillH);
+    }
+    int top;
+    if (global) {
+        const int y = bottom + L.gap / 2;
+        global->renderBar(r, y);
+        top = y + GlobalSearchController::kBarHeight - 8 + L.gap;
+    } else {
+        drawControls(r, bottom + L.gap * 3 / 4, pillInControls ? pill : std::string(), top);
+        top += L.gap;
+    }
+    const int end = (global && global->compact()) ? global->keyboardTop() - L.gap
+                  : (searchBar_ && searchBar_->typing()) ? searchBar_->keyboardTop() - L.gap
+                  : H - L.footerH;
+    return SDL_Rect{M - ui::kGridLift, top, W - 2 * M + 2 * ui::kGridLift, std::max(1, end - top)};
+}
+
+void ListScreen::drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused, bool covers, const SDL_Rect& area) {
+    const ListItem& it = items[index];
+    const bool elsewhere = (global && global->barFocused()) || onControls_ || (searchBar_ && searchBar_->typing());
+    focused = focused && !elsewhere;
+    // Only cards mostly in view take taps (not the ones half under the header or the footer).
+    const int cy = box.y + box.h / 2;
+    const int touchId = !modalOpen() && cy > area.y && cy < area.y + area.h ? index : -1;
+    const std::string label = it.label.empty() ? "(No title)" : it.label;
+    // Results from many sites: "Console · Site" under the title (on every card, so they line up).
+    const bool withSub = manySites();
+    const std::string sub = !withSub ? "" : it.site.empty() ? " " : it.consoleName + "  \xC2\xB7  " + it.siteBadge();
+    SDL_Texture* tex = index < (int)textures.size() ? textures[index] : nullptr;
+    if (!covers) {
+        ui::ListRow(r, box, tex, label, withSub ? sub : it.consoleName, {}, -1, focused, touchId, it.imagePath);
+        return;
+    }
+    SDL_Texture* logo = nullptr;
+    if (!tex) {   // no cover at all, or none to be had: the site's logo says so
+        bool noCover = it.imagePath.empty();
+        if (!noCover) {
+            std::lock_guard<std::mutex> lock(downloadMutex);
+            noCover = failedImages.count(it.imagePath) > 0;
+        }
+        if (noCover) logo = logoFor(r, it.site.empty() ? romSite : it.site);
+    }
+    ui::Card(r, box, tex, label, sub, focused, touchId, it.imagePath, logo);
+}
+
+void ListScreen::drawEmpty(SDL_Renderer* r, const SDL_Rect& area) {
+    const ui::LayoutInfo& L = ui::Layout();
+    const int W = SCREEN_W, M = L.marginX, cy = area.y + area.h / 2;
+    const std::string head = global ? global->emptyTitle() : searchGames_ ? "No games match" : "Nothing here";
+    const std::string sub = global ? global->emptyHint()
+                          : searchGames_ ? "Try other words, or Search on the home screen for live results."
+                          : "Try another search or filter.";
+    TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size, Weight::Bold);
+    TTF_Font* bf = ui::Font(ui::Style::Body);
+    if (global && global->liveRunning()) DrawSpinner(r, W / 2, cy - TextHeight(hf) * 2, TextHeight(bf) / 2, T().accentPrimary);
+    RenderTextCentered(r, hf, Ellipsize(hf, head, W - 2 * M), W / 2, cy - TextHeight(hf) / 2, Color(T().textPrimary));
+    RenderTextCentered(r, bf, Ellipsize(bf, sub, W - 2 * M), W / 2, cy + TextHeight(bf), Color(lo()));
+}
+
+// The footer: what is focused and where the list comes from (left), the hints (right). On
+// Portrait the hints take the line; a spinner shows a page loading.
+void ListScreen::drawFooter(SDL_Renderer* r) {
+    if (modalOpen() || (searchBar_ && searchBar_->typing())) return;   // the keyboard / dialog draws its own
+    if (global && (global->compact() || global->mode() == GlobalSearchController::Mode::Filters)) return;
+    const ui::LayoutInfo& L = ui::Layout();
+    const bool portrait = L.cls == ui::SizeClass::Portrait;
+    const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
+    const std::string position = items.empty() ? "" : std::to_string(grid_.focused() + 1) + " / " + std::to_string(items.size());
+    std::string status;
+    bool spinner = false;
+    if (global) {
+        status = position.empty() ? global->footerStatus() : position + "  \xC2\xB7  " + global->footerStatus();
+        spinner = global->liveRunning();
+    } else if (loadingMore) {
+        status = "Loading more\xE2\x80\xA6";
+        spinner = true;
+    } else {
+        status = position;
+        if (!position.empty() && !sourceNote.empty() && !filterActive) status += "  \xC2\xB7  " + sourceNote;   // filter results come from the site
+    }
+    TTF_Font* lf = ui::Font(ui::Style::Label);
+    const int cy = H - L.tabBarH - (L.footerH - L.tabBarH) / 2;
+    int x = M;
+    if (spinner) {
+        const int rad = TextHeight(lf) / 3;
+        DrawSpinner(r, x + rad, cy, rad, T().accentPrimary);
+        x += 2 * rad + ui::space::s2;
+    }
+    if (!portrait && !status.empty())
+        DrawText(r, lf, Ellipsize(lf, status, (W - 2 * M) / 2 - (x - M)), x, cy - TextHeight(lf) / 2, WithAlpha(T().textPrimary, 173));
+
+    std::vector<Hint> hints;
+    if (global) hints = global->hints();
+    else if (onControls_) hints = {{"A", "Choose"}, {"B", "Back"}};
+    else {
+        if (pagination.totalPages > 1) hints.push_back({"LR", "Page"});
+        if (hasSearchSlot() && !TouchMode()) hints.push_back({"Y", "Search"});   // touch: tap the field
+        hints.push_back({"A", "Open"});
+        hints.push_back({"B", "Back"});
+    }
+    ui::HintBar(r, hints);
+}
+
+void ListScreen::render(SDL_Renderer* r, TTF_Font* font) {
+    (void)font;
+    updateTextures(r);
+    if (global) global->update();
+    const ui::LayoutInfo& L = ui::Layout();
+    const int W = SCREEN_W, M = L.marginX;
+
+    // The focused game's cover, blurred, behind everything (the mockups).
+    const int focus = items.empty() ? -1 : std::min(grid_.focused(), (int)items.size() - 1);
+    SDL_Texture* backdrop = focus >= 0 && focus < (int)textures.size() ? textures[focus] : nullptr;
+    ui::Backdrop(r, backdrop, backdrop ? items[focus].imagePath : "");
+
+    const SDL_Rect area = drawTop(r);
+    const bool covers = imageMode();
+    ui::GridMetrics gm;
+    if (covers) {
+        const Art::CoverShape shape = Art::CurrentCoverShape();
+        const bool withSub = manySites();
+        gm = GridModel::CardMetrics(ui::GridFor(W - 2 * M, shape, Art::CurrentCardSize(), L.cls), shape, ui::CardTextHeight(withSub));
+    } else {   // rows of results above the keyboard
+        const int columns = L.cls == ui::SizeClass::Portrait ? 1
+                          : std::max(1, ui::GridFor(W - 2 * M, Art::CoverShape::Wide, Art::CardSize::Big, L.cls).columns - 1);
+        gm = {columns, (W - 2 * M - (columns - 1) * L.gap) / columns, ui::Kit().rowH, 0, L.gap};
+    }
+    SDL_Rect gridArea = area;
+    gridArea.h = std::max(area.h, gm.cardH);   // never shorter than a card
+    grid_.layout(gridArea, gm, (int)items.size());
+
+    // Covers for the rows in view and the next two (loaded by the threads, never here); the
+    // next page while two screens of rows are still left below.
+    const int first = grid_.firstVisible(), perScreen = grid_.itemsPerScreen();
+    for (int i = first; i < first + perScreen + 3 * gm.columns && i < (int)items.size(); ++i)
+        if (!textures[i]) queueCover(i);
+    if (!loadingMore && onPageChange && pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages &&
+        (int)items.size() - (first + perScreen) < 2 * perScreen)
+        requestPage(pagination.currentPage + 1);
+
+    grid_.render(r, [&](int i, SDL_Rect box, bool f) { drawItem(r, i, box, f, covers, gridArea); });
+
+    // Scrollbar (draggable) when the list is longer than the view.
+    const int rows = (grid_.count() + gm.columns - 1) / std::max(1, gm.columns);
+    const int contentH = rows > 0 ? rows * (gm.cardH + gm.gap) - gm.gap + 2 * ui::kGridLift : 0;
+    scrollMax_ = std::max(0, contentH - gridArea.h);
+    if (scrollMax_ > 0) {
+        const int x = W - M / 2;
+        DrawScrollbar(r, x, gridArea.y, gridArea.h, (float)gridArea.h / contentH, grid_.scroll() / scrollMax_);
+        if (!modalOpen() && !(global && global->mode() == GlobalSearchController::Mode::Filters))
+            Touch::AddScrollbar(SDL_Rect{x - 1, gridArea.y, M / 2, gridArea.h});
+    }
+
+    if (items.empty()) drawEmpty(r, area);
+    drawFooter(r);
+    if (global) global->renderOverlay(r);
+    if (searchBar_) searchBar_->renderKeyboard(r);
+    if (modalOpen()) filterForm->render(r);
+}

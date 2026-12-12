@@ -55,9 +55,11 @@ GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, Siz
     if (cls == SizeClass::Portrait) {
         columns = size == Art::CardSize::Big ? 2 : size == Art::CardSize::Medium ? 3 : 4;
     } else {
-        columns = Art::LayoutFor(shape, size, contentW, gap).columns;
-        if (cls == SizeClass::Compact) columns = std::max(2, columns - 1);
-        else if (cls == SizeClass::TV) columns += 1;
+        // Compact: the canvas is 540 units tall (Handheld 720), so the narrowest cards shrink by
+        // 3/4 with it: cards take as much of the screen as on a handheld.
+        const int widthFor = cls == SizeClass::Compact ? contentW * 4 / 3 : contentW;
+        columns = Art::LayoutFor(shape, size, widthFor, gap).columns;
+        if (cls == SizeClass::TV) columns += 1;
     }
     const Art::GridLayout g = Art::LayoutForColumns(shape, columns, contentW, gap);
     return {g.columns, g.cardW, g.cardH, g.artH, gap};

@@ -10,6 +10,8 @@ enum class CoverShape { Wide = 0, Square = 1, Portrait = 2 };
 CoverShape LoadCoverShape(const std::string& path);   // missing or unknown -> Wide
 bool SaveCoverShape(const std::string& path, CoverShape shape);
 const char* CoverShapeName(CoverShape shape);         // "Wide", "Square", "Portrait"
+// The settings file's words ("wide", "square", "portrait", any case); false if not one of them.
+bool ParseCoverShape(const std::string& word, CoverShape& shape);
 CoverShape NextCoverShape(CoverShape shape);          // Wide -> Square -> Portrait -> Wide
 
 // How big game cards are (Settings -> Card Size). On a 16:9 screen: Big = 4
@@ -22,6 +24,8 @@ CardSize DefaultCardSize(CoverShape shape);
 CardSize LoadCardSize(const std::string& path, CoverShape shape);
 bool SaveCardSize(const std::string& path, CardSize size);
 const char* CardSizeName(CardSize size);              // "Small", "Medium", "Big"
+// "small", "medium", "big" (any case); false if not one of them.
+bool ParseCardSize(const std::string& word, CardSize& size);
 CardSize NextCardSize(CardSize size);                 // Big -> Medium -> Small -> Big
 
 struct GridLayout { int columns, cardW, cardH, artH; };
@@ -35,7 +39,9 @@ GridLayout LayoutForColumns(CoverShape shape, int columns, int contentWidth, int
 // Wide 3:2, Square 1:1, Portrait 2:3 (width:height).
 void FitCover(CoverShape shape, int maxW, int maxH, int& w, int& h);
 
-// The app's setting (ArtPacksApp.cpp): loaded at startup, saved when changed.
+// The app's setting (ArtPacksApp.cpp): loaded at startup, saved when changed. The
+// environment's PLUNDER_COVER_SHAPE / PLUNDER_CARD_SIZE (the file's words) override the files
+// for a run (the screenshot harness); a setting given that way is never saved.
 CoverShape CurrentCoverShape();
 void SetCurrentCoverShape(CoverShape shape);
 CardSize CurrentCardSize();

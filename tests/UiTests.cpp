@@ -14,6 +14,7 @@
 #include "../src/ui/RecentGames.h"
 #include "../src/app/homeScreen/HomeModel.h"
 #include "../src/app/sitesScreen/SitesModel.h"
+#include "../src/app/screenListing/GridModel.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -228,7 +229,15 @@ int main() {
     {   // Grid metrics: today's 6 columns on a 16:9 handheld, per size class
         using Art::CoverShape; using Art::CardSize;
         CHECK(GridFor(1184, CoverShape::Portrait, CardSize::Small, SizeClass::Handheld).columns == 6);
-        CHECK(GridFor(1184, CoverShape::Portrait, CardSize::Small, SizeClass::Compact).columns == 5);
+        // Compact (Ruling R21): no "one column fewer". Its canvas is 540 units tall, not 720, so the
+        // cards' narrowest widths shrink with it (x 3/4): cards as big on the screen as on a handheld.
+        // 640x480 (672 units of content): 4 / 3 / 3 columns; a 960x544 16:9 screen (907): 6 / 5 / 4, as on Handheld.
+        CHECK(GridFor(672, CoverShape::Wide, CardSize::Small, SizeClass::Compact).columns == 4);
+        CHECK(GridFor(672, CoverShape::Wide, CardSize::Medium, SizeClass::Compact).columns == 3);
+        CHECK(GridFor(672, CoverShape::Portrait, CardSize::Big, SizeClass::Compact).columns == 3);
+        CHECK(GridFor(907, CoverShape::Square, CardSize::Small, SizeClass::Compact).columns == 6);
+        CHECK(GridFor(907, CoverShape::Square, CardSize::Medium, SizeClass::Compact).columns == 5);
+        CHECK(GridFor(907, CoverShape::Square, CardSize::Big, SizeClass::Compact).columns == 4);
         CHECK(GridFor(1184, CoverShape::Portrait, CardSize::Small, SizeClass::TV).columns == 7);
         CHECK(GridFor(372, CoverShape::Wide, CardSize::Big, SizeClass::Portrait).columns == 2);
         CHECK(GridFor(372, CoverShape::Wide, CardSize::Medium, SizeClass::Portrait).columns == 3);
@@ -485,6 +494,67 @@ int main() {
                 CHECK(s.grid.columns >= 1 && s.grid.columns * s.grid.cardW + (s.grid.columns - 1) * s.grid.gap <= w && s.heroH > s.grid.cardH);
             }
         }
+    }
+
+    // --- The game grid: controls row, page pill, page jumps, card size ---
+    {
+        using namespace GridModel;
+        using Art::CardSize; using Art::CoverShape;
+        // The row: [Search] S M L Portrait Square Wide
+        CHECK(SlotCount(true) == 7 && SlotCount(false) == 6);
+        CHECK(SlotAt(0, true).part == Part::Search);
+        CHECK(SlotAt(1, true).part == Part::Size && SlotAt(1, true).option == 0);
+        CHECK(SlotAt(0, false).part == Part::Size && SlotAt(0, false).option == 0);
+        CHECK(SlotAt(5, false).part == Part::Shape && SlotAt(5, false).option == 2);
+        CHECK(SlotAt(6, true).part == Part::Shape && SlotAt(6, true).option == 2);
+        CHECK(SlotAt(99, false).part == Part::Shape && SlotAt(99, false).option == 2);   // clamped
+        CHECK(SlotAt(-3, true).part == Part::Search);
+        CHECK(CursorOf(Part::Shape, 1, true) == 5 && CursorOf(Part::Shape, 1, false) == 4);
+        CHECK(CursorOf(Part::Size, 2, true) == 3 && CursorOf(Part::Search, 0, true) == 0);
+        CHECK(CursorOf(Part::Search, 0, false) == 0);   // no search slot: the first slot
+        // Up from the grid: onto the search field, else onto the chosen size.
+        CHECK(EntryCursor(true, CardSize::Big) == 0);
+        CHECK(EntryCursor(false, CardSize::Medium) == 1 && EntryCursor(false, CardSize::Big) == 2);
+        CHECK(StepCursor(0, -1, true) == 0 && StepCursor(0, 1, true) == 1);
+        CHECK(StepCursor(6, 1, true) == 6 && StepCursor(5, 1, false) == 5 && StepCursor(5, -1, false) == 4);
+        // Option order: S M L, Portrait Square Wide; round trips.
+        CHECK(SizeAt(0) == CardSize::Small && SizeAt(1) == CardSize::Medium && SizeAt(2) == CardSize::Big);
+        CHECK(ShapeAt(0) == CoverShape::Portrait && ShapeAt(1) == CoverShape::Square && ShapeAt(2) == CoverShape::Wide);
+        for (int i = 0; i < kOptions; ++i) CHECK(SizeOption(SizeAt(i)) == i && ShapeOption(ShapeAt(i)) == i);
+        CHECK(SizeLabels().size() == 3 && SizeLabels()[0] == "S" && SizeLabels()[2] == "L");
+        CHECK(ShapeLabels(false)[0] == "Portrait" && ShapeLabels(false)[2] == "Wide" && ShapeLabels(true).size() == 3);
+        CHECK(ShapeLabels(true)[0].size() < ShapeLabels(false)[0].size());
+        // The page pill: the focused item's page.
+        CHECK(PagePill(0, 40, 1, 38, 40, false) == "Page 1 of 38");
+        CHECK(PagePill(39, 40, 1, 38, 120, false) == "Page 1 of 38");
+        CHECK(PagePill(85, 40, 1, 38, 120, false) == "Page 3 of 38");
+        CHECK(PagePill(10, 40, 5, 38, 40, false) == "Page 5 of 38");       // the list starts on page 5 (L loaded it)
+        CHECK(PagePill(500, 40, 1, 3, 600, false) == "Page 3 of 3");       // never past the last page
+        CHECK(PagePill(7, 0, 2, 9, 8, false) == "Page 2 of 9");            // page size unknown: the first page
+        CHECK(PagePill(0, 20, 1, 1, 2431, false) == "2,431 games");
+        CHECK(PagePill(0, 20, 1, 1, 1, false) == "1 game");
+        CHECK(PagePill(0, 0, 1, 1, 12, true) == "12 results" && PagePill(0, 0, 1, 1, 1, true) == "1 result");
+        CHECK(PagePill(0, 0, 1, 1, 0, false) == "");
+        // L / R jumps.
+        CHECK(PageJump(5, 40, 120, 1) == 40 && PageJump(45, 40, 120, 1) == 80);
+        CHECK(PageJump(85, 40, 120, 1) == 120);   // the next page is not loaded
+        CHECK(PageJump(85, 40, 120, -1) == 40 && PageJump(40, 40, 120, -1) == 0);
+        CHECK(PageJump(5, 40, 120, -1) == -1);    // already on the first loaded page
+        CHECK(PageJump(5, 0, 120, 1) == 5);       // page size unknown: stays
+        // A card: the grid's width and columns, as tall as the cover's shape plus the title strip.
+        const ui::GridMetrics g{4, 200, 999, 999, 24};
+        const ui::GridMetrics w = CardMetrics(g, CoverShape::Wide, 30);
+        CHECK(w.columns == 4 && w.cardW == 200 && w.gap == 24 && w.artH == 137 && w.cardH == 167);
+        CHECK(CardMetrics(g, CoverShape::Square, 30).artH == 200 && CardMetrics(g, CoverShape::Square, 30).cardH == 230);
+        CHECK(CardMetrics(g, CoverShape::Portrait, 0).artH == 300 && CardMetrics(g, CoverShape::Portrait, 0).cardH == 300);
+        // The settings' words (files and the harness's environment overrides).
+        CoverShape sh = CoverShape::Wide;
+        CHECK(Art::ParseCoverShape("square", sh) && sh == CoverShape::Square);
+        CHECK(Art::ParseCoverShape("Portrait", sh) && sh == CoverShape::Portrait);
+        CHECK(!Art::ParseCoverShape("round", sh) && sh == CoverShape::Portrait);
+        CardSize cs = CardSize::Big;
+        CHECK(Art::ParseCardSize("SMALL", cs) && cs == CardSize::Small);
+        CHECK(!Art::ParseCardSize("", cs) && cs == CardSize::Small);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

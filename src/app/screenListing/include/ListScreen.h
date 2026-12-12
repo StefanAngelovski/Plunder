@@ -34,7 +34,12 @@
 #include "../../ControllerButtons.h"
 #include "../../loadingScreen/include/LoadingScreen.h"
 #include "../../../model/GameDetails.h"
+#include "../../../ui/Grid.h"
 
+// A list of games (a console's games on a site, All Sites, a ROM pack's files, global search
+// results): a ui::Grid of ui::Card covers under a ui::Header with a page pill, and above the grid
+// a controls row (Up from the first row): the search field (or the Search & filter button), the
+// card size (S M L) and the cover shape (Portrait Square Wide). Drawing: ListScreenDraw.cpp.
 class ListScreen : public Screen {
 public:
     SDL_Renderer* renderer;
@@ -42,45 +47,43 @@ private:
     std::string title;
     std::vector<ListItem> items;
     std::vector<SDL_Texture*> textures;
-    int selectedIndex = 0;
-    // Vertical scroll, in rows: the top of the view (fractional while scrolling).
-    // D-pad moves ease scrollPos to scrollTarget (selection centred); the stick
-    // and finger drags move scrollPos directly and keep the selection in view.
-    float scrollPos = 0.0f;
-    float scrollTarget = 0.0f;
-    float maxScroll = 0.0f;      // last row fully visible (set by render)
-    float rowStepPx = 1.0f;      // one row in pixels (set by render)
-    float visibleRowsF = 1.0f;   // rows that fit in the view (set by render)
-    Uint32 lastScrollTick = 0, lastStickTick = 0;
-    void centerOnSelection();
-    void keepSelectionVisible();
-    void scrollRows(float rows);
+    ui::Grid grid_;
     PaginationInfo pagination;
     std::function<void(int)> onPageChange;
+    // The list's pages: the site page its first item is on, and how many items a page holds
+    // (the first page's count), for the page pill and L / R.
+    int firstPage_ = 1, perPage_ = 0;
+    void resetPages();
+    float stickCarry_ = 0.0f;     // sub-pixel stick scrolling left over from the last frame
+    Uint32 lastStickTick = 0;
+    int scrollMax_ = 0;           // the grid's scroll range in units (set by render, for the scrollbar)
 
-    static constexpr int GRID_COLUMNS = 3;
-    static constexpr int TILE_WIDTH = 240; // smaller for more grid cells
-    static constexpr int TILE_HEIGHT = 120; // smaller for more rows
-    static constexpr int TILE_PADDING = 16; // less padding
-    static constexpr int TILE_VERTICAL_SPACING = 12; // less vertical space
-    static constexpr int VISIBLE_ROWS = 5;
-    static constexpr int ICON_SIZE = 120;
-    static constexpr int GAME_ICON_SIZE = 180; // Larger icon for games
+    // The controls row: focused (Up from the first row), and the cursor in it (GridModel slots).
+    bool onControls_ = false;
+    int controlsCursor_ = 0;
+    bool hasControls() const { return !global; }
+    bool hasSearchSlot() const { return (bool)searchBar_ || (bool)filterForm; }
+    bool handleControls(const SDL_Event& e);
+    void chooseSize(int option);
+    void chooseShape(int option);
+    void openSearch();            // the search field types, or the Search & filter dialog opens
+    void playMove();
+
+    // Touch ids (cards are 0..n-1; FilterForm and GlobalSearchController have their own ranges).
+    static constexpr int kTapControls = 3000000, kTapBack = kTapControls, kTapFilter = kTapControls + 1,
+                         kTapSize = kTapControls + 10, kTapShape = kTapControls + 20;
+
+    // Drawing (ListScreenDraw.cpp).
+    SDL_Rect drawTop(SDL_Renderer* r);   // header, pill, controls row / search bar; returns the grid's area
+    void drawControls(SDL_Renderer* r, int y, const std::string& pill, int& bottom);
+    void drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused, bool imageMode, const SDL_Rect& area);
+    void drawFooter(SDL_Renderer* r);
+    void drawEmpty(SDL_Renderer* r, const SDL_Rect& area);
+    bool imageMode() const;
+    bool manySites() const;
+    bool modalOpen() const { return filterForm && filterForm->visible(); }
 
     void loadTexture(SDL_Renderer* renderer, int index);
-
-    // Updated grid helpers as inline to avoid linker errors
-    inline void getGridPosition(int index, int gridColumns, int& row, int& col) {
-        row = index / gridColumns;
-        col = index % gridColumns;
-    }
-    inline int getIndexFromGrid(int row, int col, int gridColumns) {
-        int index = row * gridColumns + col;
-        return (index < items.size()) ? index : -1;
-    }
-    inline int getTotalRows(int gridColumns) {
-        return (items.size() + gridColumns - 1) / gridColumns;
-    }
 
     // Multithreaded image loading
     std::map<int, std::string> pendingDownloads; // index -> image URL
@@ -96,9 +99,6 @@ private:
     void updateTextures(SDL_Renderer* renderer);
     std::vector<std::thread> loaderThreads;
     void queueInitialDownloads();
-
-    int currentGridColumns = GRID_COLUMNS;
-    int currentVisibleRows = VISIBLE_ROWS;
 
     bool loadingMore = false;
 
@@ -124,7 +124,7 @@ private:
     void queueCover(int index);
     std::map<std::string, SDL_Texture*> logoTextures;
     SDL_Texture* logoFor(SDL_Renderer* renderer, const std::string& site);
-    // Search field above the list. All Sites game lists (searchGames_): searches the catalog for the console's
+    // Search field in the controls row. All Sites game lists (searchGames_): searches the catalog for the console's
     // games; the browsed list (browseItems_) comes back when the field is cleared.
     std::unique_ptr<SearchBar> searchBar_;
     bool searchGames_ = false;
@@ -132,11 +132,8 @@ private:
     bool showingSearch_ = false;            // items are search results; browse list saved below
     std::vector<ListItem> browseItems_;
     PaginationInfo browsePagination_;
+    int browseFirstPage_ = 1, browsePerPage_ = 0;
     void applySearch();
-
-    // --- On-screen keyboard integration ---
-    bool showOnscreenKeyboard = false;
-    OnscreenKeyboard onscreenKeyboard;
 
 public:
     // Overload: support both callback signatures
@@ -152,10 +149,10 @@ public:
     bool scrollToFraction(float fraction) override;
     bool scrollBy(int dyPixels) override;
 
-    // Add a getter for the selected texture
-    SDL_Texture* getSelectedTexture() const { return (selectedIndex >= 0 && selectedIndex < textures.size()) ? textures[selectedIndex] : nullptr; }
-    int getSelectedIndex() const { return selectedIndex; }
-    SDL_Texture* getTextureAt(int idx) const { return (idx >= 0 && idx < textures.size()) ? textures[idx] : nullptr; }
+    int getSelectedIndex() const { return grid_.focused(); }
+    SDL_Texture* getTextureAt(int idx) const { return (idx >= 0 && idx < (int)textures.size()) ? textures[idx] : nullptr; }
+    // The screenshot harness: the controls row focused.
+    void focusControls();
 
     // Allow setting the item selected callbacks after construction
     std::function<void(const ListItem&)> onItemSelected1;
@@ -179,12 +176,6 @@ public:
 
     // Shown in the footer, e.g. "catalog updated 3 h ago".
     void setSourceNote(const std::string& note) { sourceNote = note; }
-
-    // Add a helper to determine if this is a game listing screen
-    bool isGameListingScreen() const {
-        // Heuristic: if the title contains "ROMs" or "Games", treat as game listing
-        return title.find("ROM") != std::string::npos || title.find("Game") != std::string::npos;
-    }
 
     PaginationInfo const& getPagination() const { return pagination; }
     

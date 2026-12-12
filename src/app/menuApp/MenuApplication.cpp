@@ -997,6 +997,11 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     auto dest = destinations.find(start);
     if (dest != destinations.end()) { dest->second(); return; }
     if (start == "grid") { openFixtureGames(false); return; }
+    if (start == "grid-controls") {   // focus on the controls row (search, card size, cover shape)
+        openFixtureGames(false);
+        if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen())) list->focusControls();
+        return;
+    }
     if (start == "consoles") { openFixtureConsoles(); return; }
     if (start == "game") { openFixtureGames(true); return; }
     if (start == "kit-grid" || start == "kit-grid-scrolled") {   // ui::Grid and ui::Row
@@ -1079,7 +1084,12 @@ void MenuApplication::openFixtureGames(bool openFirstGame) {
     if (fixtureItems_.empty()) return;
     currentSite = fixtureItems_[0].site;
     currentConsoleName = fixtureItems_[0].console;
-    auto list = std::make_shared<ListScreen>(fixtureTitle_, currentSite, fixtureItems_, renderer, [](const ListItem&) {}, nullptr, PaginationInfo());
+    // A long list on page 1 of 38, as a site gives it: the sample games five times over.
+    std::vector<ListItem> games;
+    for (int copy = 0; copy < 5; ++copy) games.insert(games.end(), fixtureItems_.begin(), fixtureItems_.end());
+    PaginationInfo pages;
+    pages.totalPages = 38;
+    auto list = std::make_shared<ListScreen>(fixtureTitle_, currentSite, games, renderer, [](const ListItem&) {}, nullptr, pages);
     list->setTallGridMode(true);
     menuSystem->pushScreen(list);
     if (openFirstGame) openFixtureGame(fixtureItems_[0].downloadUrl, nullptr);

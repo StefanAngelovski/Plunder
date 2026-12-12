@@ -70,28 +70,6 @@ void ConsolesScreen::open(int index) {
     if (index >= 0 && index < (int)shown_.size() && onOpen_) onOpen_(shown_[index].item);
 }
 
-// The search field: the kit's glass look (SearchBar::renderBar draws fixed pixel sizes and raw
-// font sizes, so only its state and keyboard are reused). Tapping it types (Y), or brings the keyboard back (A).
-void ConsolesScreen::drawField(SDL_Renderer* r, SDL_Rect f) {
-    const bool ring = bar_.typing() || (bar_.focused() && !TouchMode());
-    const int rad = ui::radius::md;
-    if (ring) DrawGlow(r, f, rad, 18, WithAlpha(T().accentPrimary, 90));
-    FillRoundedRect(r, f, rad, WithAlpha(T().textPrimary, ring ? 30 : 20));
-    StrokeRoundedRect(r, f, rad, 1, WithAlpha(T().textPrimary, 32));
-    if (ring) DrawFocusRing(r, f, rad, T().accentPrimary, 3, 3);
-    Touch::AddButton(f, bar_.typing() ? BUTTON_A : BUTTON_Y);
-    const int pad = f.h * 14 / 46;
-    DrawIcon(r, Icon::Search, f.x + pad + f.h * 9 / 46, f.y + f.h / 2, f.h * 22 / 46, ring ? T().accentPrimary : lo());
-    TTF_Font* tf = ui::Font(ui::Style::Body);
-    const int tx = f.x + pad + f.h * 18 / 46 + 10, maxW = f.x + f.w - pad - tx;
-    const bool empty = bar_.text().empty();
-    const int ty = f.y + (f.h - TextHeight(tf)) / 2;
-    const int w = DrawText(r, tf, Ellipsize(tf, empty ? "Search consoles" : bar_.text(), maxW), tx, ty,
-                           empty ? lo() : T().textPrimary);
-    if (bar_.typing() && (SDL_GetTicks() / 500) % 2 == 0)
-        FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + f.h / 5, 2, f.h - 2 * (f.h / 5)}, 0, T().accentPrimary);
-}
-
 void ConsolesScreen::drawTile(SDL_Renderer* r, int index, SDL_Rect box, bool focused) {
     const Entry& e = shown_[index];
     const SDL_Rect c = ui::Tile(r, box, focused, kTapTile + index);
@@ -125,7 +103,7 @@ void ConsolesScreen::render(SDL_Renderer* r, TTF_Font*) {
     SDL_Rect field;
     if (portrait) field = SDL_Rect{M, hr.y + hr.h + L.gap / 2, fieldW, fieldH};
     else field = SDL_Rect{W - M - fieldW, std::max(hr.y + hr.h - fieldH, ui::kOverlayPillBottom + ui::space::s1), fieldW, fieldH};
-    drawField(r, field);
+    bar_.renderField(r, field, bar_.focused());
 
     const bool typing = bar_.typing();
     const int lift = ui::kGridLift;

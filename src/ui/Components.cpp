@@ -427,7 +427,7 @@ int CardTextHeight(bool withSubtitle) {
 }
 
 SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::string& title, const std::string& subtitle,
-              bool focused, int touchId, const std::string& key) {
+              bool focused, int touchId, const std::string& key, SDL_Texture* noCoverLogo) {
     const bool f = showFocus(focused);
     const SDL_Color accent = T().accentPrimary;
     const int strip = title.empty() ? 0 : CardTextHeight(!subtitle.empty());
@@ -446,7 +446,18 @@ SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::stri
         DrawFill(r, cover, c, alpha);   // no render targets: square corners
     } else {
         FillRoundedRect(r, c, rad, WithAlpha(hi(), 22));
-        DrawIcon(r, Icon::Gamepad, c.x + c.w / 2, c.y + c.h / 2, std::max(16, std::min(c.w, c.h) / 3), WithAlpha(hi(), 90));
+        int lw = 0, lh = 0;
+        if (noCoverLogo) SDL_QueryTexture(noCoverLogo, nullptr, nullptr, &lw, &lh);
+        if (lw > 0 && lh > 0) {
+            const float scale = std::min(c.w * 0.75f / lw, c.h * 0.5f / lh);
+            const SDL_Rect d{0, 0, (int)(lw * scale), (int)(lh * scale)};
+            const SDL_Rect dst{c.x + (c.w - d.w) / 2, c.y + (c.h - d.h) / 2, d.w, d.h};
+            SDL_SetTextureAlphaMod(noCoverLogo, 170);
+            SDL_RenderCopy(r, noCoverLogo, nullptr, &dst);
+            SDL_SetTextureAlphaMod(noCoverLogo, 255);
+        } else {
+            DrawIcon(r, Icon::Gamepad, c.x + c.w / 2, c.y + c.h / 2, std::max(16, std::min(c.w, c.h) / 3), WithAlpha(hi(), 90));
+        }
     }
     StrokeRoundedRect(r, c, rad, 1, WithAlpha(hi(), 30));
     if (f) DrawFocusRing(r, c, rad, accent, 3, 3);

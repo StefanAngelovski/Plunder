@@ -1,17 +1,43 @@
 #include "CoverShape.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 
 namespace Art {
+
+namespace {
+std::string lower(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+}  // namespace
+
+bool ParseCoverShape(const std::string& word, CoverShape& shape) {
+    const std::string w = lower(word);
+    if (w == "wide") shape = CoverShape::Wide;
+    else if (w == "square") shape = CoverShape::Square;
+    else if (w == "portrait") shape = CoverShape::Portrait;
+    else return false;
+    return true;
+}
+
+bool ParseCardSize(const std::string& word, CardSize& size) {
+    const std::string w = lower(word);
+    if (w == "small") size = CardSize::Small;
+    else if (w == "medium") size = CardSize::Medium;
+    else if (w == "big") size = CardSize::Big;
+    else return false;
+    return true;
+}
 
 CoverShape LoadCoverShape(const std::string& path) {
     std::ifstream in(path);
     std::string word;
     in >> word;
-    if (word == "square") return CoverShape::Square;
-    if (word == "portrait") return CoverShape::Portrait;
-    return CoverShape::Wide;
+    CoverShape shape = CoverShape::Wide;
+    ParseCoverShape(word, shape);
+    return shape;
 }
 
 bool SaveCoverShape(const std::string& path, CoverShape shape) {
@@ -36,10 +62,9 @@ CardSize LoadCardSize(const std::string& path, CoverShape shape) {
     std::ifstream in(path);
     std::string word;
     in >> word;
-    if (word == "small") return CardSize::Small;
-    if (word == "medium") return CardSize::Medium;
-    if (word == "big") return CardSize::Big;
-    return DefaultCardSize(shape);
+    CardSize size = DefaultCardSize(shape);
+    ParseCardSize(word, size);
+    return size;
 }
 
 bool SaveCardSize(const std::string& path, CardSize size) {
@@ -86,3 +111,4 @@ void FitCover(CoverShape shape, int maxW, int maxH, int& w, int& h) {
 }
 
 }  // namespace Art
+
