@@ -35,6 +35,7 @@
 #include "../../loadingScreen/include/LoadingScreen.h"
 #include "../../../model/GameDetails.h"
 #include "../../../ui/Grid.h"
+#include "../../../ui/InlineTrailerMath.h"
 
 // A list of games (a console's games on a site, All Sites, a ROM pack's files, global search
 // results): a ui::Grid of ui::Card covers under a ui::Header with a page pill, and above the grid
@@ -83,6 +84,19 @@ private:
     bool modalOpen() const { return filterForm && filterForm->visible(); }
 
     void loadTexture(SDL_Renderer* renderer, int index);
+
+    // Trailers inside the focused Wide card (Android; ListScreenTrailer.cpp). The media lookup runs on
+    // a thread and is cached per game; a card shows its trailer after focus has rested on it for 1 s.
+    struct TrailerLookup {
+        std::mutex mutex;
+        struct Entry { bool done = false; std::string url, youtubeId; };
+        std::map<std::string, Entry> byGame;   // "console key \t title"
+        bool busy = false;                      // one lookup at a time
+    };
+    std::shared_ptr<TrailerLookup> trailers_ = std::make_shared<TrailerLookup>();
+    ui::RestTracker rest_;
+    bool focusedSeen_ = false;     // drawItem saw a focused card this frame (else the rest restarts)
+    void trailerFrame(SDL_Renderer* r, int index, SDL_Rect box, bool withSub, const SDL_Rect& area);
 
     // Multithreaded image loading
     std::map<int, std::string> pendingDownloads; // index -> image URL

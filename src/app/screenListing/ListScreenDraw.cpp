@@ -143,6 +143,7 @@ void ListScreen::drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused
         if (noCover) logo = logoFor(r, it.site.empty() ? romSite : it.site);
     }
     ui::Card(r, box, tex, label, sub, focused, touchId, it.imagePath, logo);
+    if (focused) trailerFrame(r, index, box, !sub.empty(), area);
 }
 
 void ListScreen::drawEmpty(SDL_Renderer* r, const SDL_Rect& area) {
@@ -240,7 +241,9 @@ void ListScreen::render(SDL_Renderer* r, TTF_Font* font) {
         (int)items.size() - (first + perScreen) < 2 * perScreen)
         requestPage(pagination.currentPage + 1);
 
+    focusedSeen_ = false;
     grid_.render(r, [&](int i, SDL_Rect box, bool f) { drawItem(r, i, box, f, covers, gridArea); });
+    if (!focusedSeen_) rest_.Reset();   // focus is on the controls, a keyboard, or nothing
 
     // Scrollbar (draggable) when the list is longer than the view.
     const float maxScroll = grid_.maxScroll();

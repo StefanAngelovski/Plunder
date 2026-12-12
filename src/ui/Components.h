@@ -88,6 +88,9 @@ SDL_Rect Card(SDL_Renderer* renderer, SDL_Rect box, SDL_Texture* cover, const st
               const std::string& subtitle, bool focused, int touchId, const std::string& key = "",
               SDL_Texture* noCoverLogo = nullptr);
 int CardTextHeight(bool withSubtitle);
+// Where Card draws its cover for this box (lifted when focused), and the corner radius it uses.
+SDL_Rect CardArtRect(SDL_Rect box, bool withTitle, bool withSubtitle, bool focused);
+int CardRadius(SDL_Rect art);
 
 // --- Tile ---------------------------------------------------------------------------
 // A glass panel the caller fills (a site, a console): the ListRow's look, lifted 4 units

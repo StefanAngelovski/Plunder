@@ -416,6 +416,118 @@ public class PlunderActivity extends SDLActivity {
         return false;
     }
 
+    // ---- A trailer inside a game card (the grid's Wide covers) ----------------------------------
+    // A muted, looping player in a rounded box over the SDL surface at a pixel rect. It never takes
+    // focus and passes every touch through to SDL, so the controller and the grid keep working.
+    // The box stays invisible until the video plays, so the card's art shows until then.
+    private FrameLayout inlineBox;
+    private WebView inlineWeb;
+    private int inlineSerial;
+
+    public static void showInlineTrailer(int x, int y, int w, int h, int radius, String url, String youtubeId) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> activity.openInlineTrailer(x, y, w, h, radius, url, youtubeId));
+    }
+
+    public static void hideInlineTrailer() {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        activity.runOnUiThread(activity::closeInlineTrailer);
+    }
+
+    private void openInlineTrailer(int x, int y, int w, int h, int radius, String url, String youtubeId) {
+        closeInlineTrailer();
+        if (w <= 0 || h <= 0) return;
+        final int serial = ++inlineSerial;
+        FrameLayout box = new FrameLayout(this) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent ev) { return false; }   // SDL gets every touch
+        };
+        box.setBackgroundColor(Color.BLACK);
+        box.setFocusable(false);
+        box.setFocusableInTouchMode(false);
+        box.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        box.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        box.setAlpha(0f);
+        final float r = radius;
+        box.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(android.view.View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
+        });
+        box.setClipToOutline(true);
+        WebView web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        web.setFocusable(false);
+        web.setFocusableInTouchMode(false);
+        web.setClickable(false);
+        web.setLongClickable(false);
+        web.setHapticFeedbackEnabled(false);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface
+            public void playing() {   // the video runs: fade the box in over the art
+                runOnUiThread(() -> { if (serial == inlineSerial && inlineBox != null) inlineBox.animate().alpha(1f).setDuration(250).start(); });
+            }
+        }, "plunderInline");
+        box.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(w, h, android.view.Gravity.TOP | android.view.Gravity.START);
+        at.leftMargin = x;
+        at.topMargin = y;
+        addContentView(box, at);
+        inlineBox = box;
+        inlineWeb = web;
+
+        String style = "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}"
+                     + "iframe,video{position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;display:block;"
+                     + "object-fit:cover;background:#000;pointer-events:none}</style>";
+        String body;
+        if (youtubeId != null && !youtubeId.isEmpty()) {
+            String id = android.net.Uri.encode(youtubeId);
+            body = "<iframe id=\"yt\" src=\"https://www.youtube.com/embed/" + id
+                 + "?autoplay=1&mute=1&loop=1&playlist=" + id + "&controls=0&disablekb=1&fs=0&modestbranding=1&playsinline=1&rel=0&enablejsapi=1\""
+                 + " allow=\"autoplay; encrypted-media\"></iframe>"
+                 + "<script>window.onYouTubeIframeAPIReady=function(){var p=new YT.Player('yt',{events:{"
+                 + "onReady:function(e){e.target.mute();e.target.playVideo();},"
+                 + "onStateChange:function(e){if(e.data===1)plunderInline.playing();}}});};</script>"
+                 + "<script src=\"https://www.youtube.com/iframe_api\"></script>";
+        } else if (url.contains(".m3u8")) {
+            String js = org.json.JSONObject.quote(url);
+            body = "<video id=\"v\" muted loop autoplay playsinline></video>"
+                 + "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>"
+                 + "<script>var v=document.getElementById('v'),u=" + js + ";v.muted=true;"
+                 + "v.addEventListener('playing',function(){plunderInline.playing();});"
+                 + "if(window.Hls&&Hls.isSupported()){var h=new Hls({capLevelToPlayerSize:true});h.loadSource(u);h.attachMedia(v);"
+                 + "h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}else{v.src=u;}</script>";
+        } else {
+            body = "<video id=\"v\" src=\"" + android.text.TextUtils.htmlEncode(url) + "\" muted loop autoplay playsinline></video>"
+                 + "<script>var v=document.getElementById('v');v.muted=true;"
+                 + "v.addEventListener('playing',function(){plunderInline.playing();});</script>";
+        }
+        web.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",
+                "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + style + "</head><body>" + body + "</body></html>", "text/html", "utf-8", null);
+    }
+
+    private void closeInlineTrailer() {
+        inlineSerial++;
+        if (inlineBox == null) return;
+        ViewGroup parent = (ViewGroup) inlineBox.getParent();
+        if (parent != null) parent.removeView(inlineBox);
+        if (inlineWeb != null) {
+            inlineWeb.loadUrl("about:blank");   // stops the media at once
+            inlineWeb.onPause();
+            inlineWeb.destroy();
+        }
+        inlineBox = null;
+        inlineWeb = null;
+    }
+
     /**
      * A game's trailer over the app: YouTube's embed player (in a page with a real
      * https address, which YouTube needs) or a video file in an HTML video element.
@@ -429,6 +541,7 @@ public class PlunderActivity extends SDLActivity {
     }
 
     private void showTrailer(String url, String youtubeId) {
+        closeInlineTrailer();
         endTrailer();
         // The whole screen: the player fills it, a small Close button floats on top.
         android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
@@ -555,6 +668,7 @@ public class PlunderActivity extends SDLActivity {
     public static boolean downloadStageOpen() { return stageOpen; }
 
     private void openStage(String config) {
+        closeInlineTrailer();
         endTrailer();
         stageOpen = true;
         String page;
@@ -613,6 +727,7 @@ public class PlunderActivity extends SDLActivity {
     // Leaving the app (Home, another app, screen off): the trailer stops playing.
     @Override
     protected void onPause() {
+        closeInlineTrailer();   // a card's trailer never plays in the background
         if (trailerWeb != null) {
             trailerWeb.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause();});", null);
             trailerWeb.onPause();

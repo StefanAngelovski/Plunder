@@ -1,3 +1,4 @@
+#include "../InlineTrailer.h"
 #include "../../downloads/Downloads.h"
 #include "../downloadsScreen/include/DownloadsScreen.h"
 #include <sys/stat.h>
@@ -218,7 +219,11 @@ void MenuApplication::processEvent(const SDL_Event& e) {
             default: break;
         }
     }
+    // The card's trailer never plays in the background.
+    if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND) InlineTrailer::SetBackgrounded(true);
+    else if (e.type == SDL_APP_DIDENTERFOREGROUND) InlineTrailer::SetBackgrounded(false);
     if (e.type == SDL_WINDOWEVENT && (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED)) {
+        InlineTrailer::Hide();   // rotation / resize: the card moves, the view would sit in the old place
         updateLayoutSize();
         return;
     }

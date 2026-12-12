@@ -426,13 +426,19 @@ int CardTextHeight(bool withSubtitle) {
     return 8 + titleH + (withSubtitle ? TextHeight(Font(Style::Caption)) : 0);
 }
 
+SDL_Rect CardArtRect(SDL_Rect box, bool withTitle, bool withSubtitle, bool focused) {
+    const int strip = withTitle ? CardTextHeight(withSubtitle) : 0;
+    return SDL_Rect{box.x, box.y - (showFocus(focused) ? 4 : 0), box.w, std::max(1, box.h - strip)};
+}
+
+int CardRadius(SDL_Rect c) { return std::min(classRadius(radius::md), std::min(c.w, c.h) / 6); }
+
 SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::string& title, const std::string& subtitle,
               bool focused, int touchId, const std::string& key, SDL_Texture* noCoverLogo) {
     const bool f = showFocus(focused);
     const SDL_Color accent = T().accentPrimary;
-    const int strip = title.empty() ? 0 : CardTextHeight(!subtitle.empty());
-    SDL_Rect c{box.x, box.y - (f ? 4 : 0), box.w, std::max(1, box.h - strip)};
-    const int rad = std::min(classRadius(radius::md), std::min(c.w, c.h) / 6);
+    SDL_Rect c = CardArtRect(box, !title.empty(), !subtitle.empty(), focused);
+    const int rad = CardRadius(c);
     DrawShadow(r, c, rad, 18, f ? 150 : 110, 8);
     if (f) DrawGlow(r, c, rad, 26, WithAlpha(accent, 140));
     // Dimmed a touch unless focused (the mockups' 0.85), so the focused one stands out.

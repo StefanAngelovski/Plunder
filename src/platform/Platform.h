@@ -58,6 +58,13 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
 // embed player, or a video file); other systems can't play video.
 bool CanPlayTrailers();
 void PlayTrailer(const std::string& url, const std::string& youtubeId);
+// A muted, looping trailer inside a game card (Android): a view over the app at a pixel rect
+// (x, y, w, h; corners rounded by radiusPx) that never takes key or touch input from SDL. url /
+// youtubeId as PlayTrailer's. CanPlayInlineTrailers is false elsewhere, where all three do nothing.
+// Callers: src/app/InlineTrailer.h.
+bool CanPlayInlineTrailers();
+void ShowInlineTrailer(int x, int y, int w, int h, int radiusPx, const std::string& url, const std::string& youtubeId);
+void HideInlineTrailer();
 // The download screen (Android): the trailer full screen behind the download's
 // progress. config: JSON (see res/download-stage.html). state: queued, downloading,
 // finishing, paused, done or failed; progress 0..1, or < 0 when unknown.

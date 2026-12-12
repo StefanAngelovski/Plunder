@@ -1,3 +1,4 @@
+#include "../InlineTrailer.h"
 #include "include/MenuSystem.h"
 #include "../../utils/include/Touch.h"
 #include "../ControllerButtons.h"
@@ -16,6 +17,7 @@ void MenuSystem::render() {
     tabs_.draw(renderer, guide_.items(), atHome() ? 0 : -1);   // draws nothing unless portrait without a controller
     if (guide_.isOpen()) guide_.draw(renderer);
     OnscreenKeyboard::EndFrame();
+    InlineTrailer::EndFrame(guide_.isOpen());   // the card's trailer: new request shows, none hides
     drawMs_ = (float)(SDL_GetTicks() - t0);   // drawing only: no vsync wait, no screenshot save
     if (beforePresent_) beforePresent_();   // the screenshot harness reads the finished frame here
     SDL_RenderPresent(renderer);

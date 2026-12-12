@@ -15,6 +15,7 @@
 #include "../src/app/homeScreen/HomeModel.h"
 #include "../src/app/sitesScreen/SitesModel.h"
 #include "../src/app/screenListing/GridModel.h"
+#include "../src/ui/InlineTrailerMath.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -555,6 +556,56 @@ int main() {
         CardSize cs = CardSize::Big;
         CHECK(Art::ParseCardSize("SMALL", cs) && cs == CardSize::Small);
         CHECK(!Art::ParseCardSize("", cs) && cs == CardSize::Small);
+    }
+
+    // --- Inline trailers on Wide covers (Android) ---
+    {
+        using namespace ui;
+        // Unit rect -> real pixels: 1280x720 units on a 2560x1440 output scale by 2, no bars.
+        PxRect p = UnitRectToPixels({100, 50, 300, 200}, 2560, 1440, 1280, 720);
+        CHECK(p.x == 200 && p.y == 100 && p.w == 600 && p.h == 400);
+        // A taller output letterboxes: scale = min(1080/1280, 2000/720) = 0.84375, bars top and bottom.
+        p = UnitRectToPixels({0, 0, 1280, 720}, 1080, 2000, 1280, 720);
+        CHECK(p.x == 0 && p.w == 1080 && p.h == 608 && p.y == (2000 - 608) / 2);
+        // A wider output pillarboxes.
+        p = UnitRectToPixels({10, 10, 100, 100}, 2000, 720, 1280, 720);   // scale 1, bars (2000-1280)/2 = 360
+        CHECK(p.x == 370 && p.y == 10 && p.w == 100 && p.h == 100);
+        CHECK(UnitScale(2560, 1440, 1280, 720) == 2.0f);
+        CHECK(UnitScale(0, 0, 1280, 720) == 1.0f);   // no output yet: identity
+        // Focus must rest on the same card at the same place for 1 s.
+        RestTracker rest;
+        const URect r{10, 20, 300, 170};
+        rest.Observe(3, r, 1000);
+        CHECK(rest.RestedMs(1500) == 500);
+        rest.Observe(3, r, 1900);
+        CHECK(rest.RestedMs(2000) == 1000);
+        rest.Observe(4, r, 2100);            // focus moved
+        CHECK(rest.RestedMs(2200) == 100);
+        rest.Observe(4, {10, 25, 300, 170}, 3000);   // scrolled: the card moved
+        CHECK(rest.RestedMs(3050) == 50);
+        rest.Observe(4, {10, 25, 300, 170}, 3100);   // same rect again: keeps counting
+        CHECK(rest.RestedMs(3600) == 600);
+        rest.Reset();
+        CHECK(rest.RestedMs(5000) == 0);
+        // The decision.
+        TrailerContext c;
+        c.supported = true; c.wide = true; c.effectsOn = true; c.cardFocused = true; c.hasTrailer = true; c.restedMs = 1000;
+        CHECK(ShouldShowTrailer(c));
+        { TrailerContext x = c; x.restedMs = 999; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.supported = false; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.wide = false; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.effectsOn = false; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.cardFocused = false; CHECK(!ShouldShowTrailer(x)); }   // controls row, keyboard
+        { TrailerContext x = c; x.hasTrailer = false; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.menuOpen = true; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.dialogOpen = true; CHECK(!ShouldShowTrailer(x)); }
+        { TrailerContext x = c; x.backgrounded = true; CHECK(!ShouldShowTrailer(x)); }
+        // Looking up media starts earlier than showing.
+        CHECK(ShouldLookUpTrailer(c) && ShouldLookUpTrailer([&] { TrailerContext x = c; x.restedMs = 300; return x; }()));
+        { TrailerContext x = c; x.restedMs = 299; CHECK(!ShouldLookUpTrailer(x)); }
+        { TrailerContext x = c; x.wide = false; CHECK(!ShouldLookUpTrailer(x)); }
+        { TrailerContext x = c; x.supported = false; CHECK(!ShouldLookUpTrailer(x)); }
+        { TrailerContext x = c; x.menuOpen = true; CHECK(!ShouldLookUpTrailer(x)); }
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

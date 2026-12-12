@@ -45,6 +45,25 @@ bool callStatic(const char* name, const char* sig, F f) {
 }
 }  // namespace
 
+bool CanPlayInlineTrailers() { return true; }
+
+void ShowInlineTrailer(int x, int y, int w, int h, int radiusPx, const std::string& url, const std::string& youtubeId) {
+    callStatic("showInlineTrailer", "(IIIIILjava/lang/String;Ljava/lang/String;)V", [&](JNIEnv* env, jclass cls, jmethodID id) {
+        jstring a = env->NewStringUTF(url.c_str()), b = env->NewStringUTF(youtubeId.c_str());
+        env->CallStaticVoidMethod(cls, id, (jint)x, (jint)y, (jint)w, (jint)h, (jint)radiusPx, a, b);
+        env->DeleteLocalRef(a);
+        env->DeleteLocalRef(b);
+        return true;
+    });
+}
+
+void HideInlineTrailer() {
+    callStatic("hideInlineTrailer", "()V", [](JNIEnv* env, jclass cls, jmethodID id) {
+        env->CallStaticVoidMethod(cls, id);
+        return true;
+    });
+}
+
 bool ShowDownloadStage(const std::string& configJson) {
     return callStatic("showDownloadStage", "(Ljava/lang/String;)Z", [&](JNIEnv* env, jclass cls, jmethodID id) {
         jstring c = env->NewStringUTF(configJson.c_str());
@@ -104,6 +123,9 @@ void SetEdgeGestureExclusion(float pxPerUnit) {
 namespace Platform {
 bool CanPlayTrailers() { return false; }
 void PlayTrailer(const std::string&, const std::string&) {}
+bool CanPlayInlineTrailers() { return false; }
+void ShowInlineTrailer(int, int, int, int, int, const std::string&, const std::string&) {}
+void HideInlineTrailer() {}
 bool ShowDownloadStage(const std::string&) { return false; }
 void UpdateDownloadStage(const std::string&, float, const std::string&) {}
 bool DownloadStageOpen() { return false; }
