@@ -35,4 +35,8 @@ PageLayout LayoutFor(const ui::LayoutInfo& L, int overlayPillBottom);
 struct ActionRow { int primaryW; bool wrap; };
 ActionRow FitActions(int rowW, int natural, int minW, int nIcons, int iconW, int gap, bool fill);
 
+// Landscape: where the stats strip goes, p.statsY moved down by a row of buttons
+// (buttonH + gap) when the action row's icons wrapped, so they never meet.
+int StatsTop(const PageLayout& p, bool actionsWrapped, int buttonH, int gap);
+
 }  // namespace GamePage

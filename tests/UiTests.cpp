@@ -633,7 +633,7 @@ int main() {
             CHECK(!p.portrait);
             CHECK(p.margin >= L.marginX && p.margin == 43);
             CHECK(p.buttonsY == 343 && p.statsY == 430);
-            CHECK(p.buttonsY + 48 + 36 <= p.statsY);      // Compact buttons are 48; a status line under them
+            CHECK(p.buttonsY + KitFor(SizeClass::Compact).buttonH + 36 <= p.statsY);   // a status line under the buttons
             CHECK(p.statsY + p.statsH <= L.canvas.unitsH - L.footerH);
             CHECK(p.coverTop + p.coverBandH <= p.statsY);
             CHECK(p.coverMaxW <= L.canvas.unitsW * 28 / 100);
@@ -666,27 +666,36 @@ int main() {
             CHECK(p.maxStats == 3 && p.primaryMinW == 0);
             CHECK(p.tileH >= 100 && p.tileH * 16 / 9 < L.canvas.unitsW - 2 * p.margin);
             // A short portrait canvas keeps room under the band for the buttons.
-            const PageLayout s = LayoutFor(MakeLayout(SizeClass::Portrait, 600, 700), 40);
-            CHECK(s.artH + 52 <= MakeLayout(SizeClass::Portrait, 600, 700).canvas.unitsH - MakeLayout(SizeClass::Portrait, 600, 700).footerH);
+            const LayoutInfo SL = MakeLayout(SizeClass::Portrait, 600, 700);
+            const PageLayout s = LayoutFor(SL, 40);
+            CHECK(s.artH + KitFor(SizeClass::Portrait).buttonH <= SL.canvas.unitsH - SL.footerH);
         }
-        // The action row.
+        // The action row (the kit's button heights: Handheld/Portrait bh, Compact cb).
         {
+            const int bh = KitFor(SizeClass::Handheld).buttonH, cb = KitFor(SizeClass::Compact).buttonH;
+            CHECK(KitFor(SizeClass::Portrait).buttonH == bh);
             // Landscape: at least minW, wider for a long label; icons after it.
-            CHECK(FitActions(1128, 180, 250, 2, 52, 12, false).primaryW == 250);
-            CHECK(!FitActions(1128, 180, 250, 2, 52, 12, false).wrap);
-            CHECK(FitActions(1128, 300, 250, 2, 52, 12, false).primaryW == 300);
+            CHECK(FitActions(1128, 180, 250, 2, bh, 12, false).primaryW == 250);
+            CHECK(!FitActions(1128, 180, 250, 2, bh, 12, false).wrap);
+            CHECK(FitActions(1128, 300, 250, 2, bh, 12, false).primaryW == 300);
             // Narrow: the button gives up its minimum (not its label) to keep the icons beside it.
-            CHECK(FitActions(450, 180, 250, 4, 48, 12, false).primaryW == 210);   // 450 - 4 * 60
-            CHECK(!FitActions(450, 180, 250, 4, 48, 12, false).wrap);
+            CHECK(FitActions(450, 180, 250, 4, cb, 12, false).primaryW == 450 - 4 * (cb + 12));
+            CHECK(!FitActions(450, 180, 250, 4, cb, 12, false).wrap);
             // Not even that: the icons wrap.
-            const ActionRow w = FitActions(300, 180, 250, 4, 48, 12, false);
+            const ActionRow w = FitActions(300, 180, 250, 4, cb, 12, false);
             CHECK(w.wrap && w.primaryW == 250);
             // Portrait: the row's whole width.
-            CHECK(FitActions(372, 180, 0, 0, 52, 12, true).primaryW == 372);
-            CHECK(FitActions(372, 180, 0, 2, 52, 12, true).primaryW == 244);      // 372 - 2 * 64
-            CHECK(!FitActions(372, 180, 0, 2, 52, 12, true).wrap);
-            const ActionRow pw = FitActions(372, 180, 0, 4, 52, 12, true);        // 116 left: under the label
+            CHECK(FitActions(372, 180, 0, 0, bh, 12, true).primaryW == 372);
+            CHECK(FitActions(372, 180, 0, 2, bh, 12, true).primaryW == 372 - 2 * (bh + 12));
+            CHECK(!FitActions(372, 180, 0, 2, bh, 12, true).wrap);
+            const ActionRow pw = FitActions(372, 180, 0, 4, bh, 12, true);        // 116 left: under the label
             CHECK(pw.wrap && pw.primaryW == 372);
+            // Landscape: wrapped icons push the stats strip down by a row (never into the buttons).
+            const PageLayout hp = LayoutFor(MakeLayout(SizeClass::Handheld, 1280, 720), 40);
+            CHECK(StatsTop(hp, false, bh, 12) == hp.statsY);
+            CHECK(StatsTop(hp, true, bh, 12) == hp.statsY + bh + 12);
+            const PageLayout cp = LayoutFor(MakeLayout(SizeClass::Compact, 640, 480), 40);
+            CHECK(StatsTop(cp, true, cb, 12) >= cp.buttonsY + 2 * cb + 12 + 36);   // two rows, then the status line
         }
     }
 

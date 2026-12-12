@@ -71,6 +71,13 @@ SDL_Color loColor() {
 }
 
 GamePage::PageLayout pageLayout() { return GamePage::LayoutFor(ui::Layout(), ui::kOverlayPillBottom); }
+
+// The scrolled page lives in a band above the footer (R17): its touch targets only count
+// for their part inside the band (the drawing is clipped to it).
+void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
+    SDL_Rect both;
+    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
+}
 }  // namespace
 
 // ---- Pictures --------------------------------------------------------------------------------
@@ -161,6 +168,10 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
     const int off = -(int)std::lround(pageScroll_);   // page y + off = screen y
     renderBackdrop(renderer, pageScroll_, portrait, P.artH);
+    // Everything that scrolls is clipped to the band above the footer (R17); reset before the
+    // fixed top controls, the footer and the overlays.
+    const SDL_Rect band{0, 0, W, contentBottom};
+    SDL_RenderSetClipRect(renderer, &band);
 
     using Downloads::State;
     const std::optional<Downloads::Entry> queued = queueEntry();
@@ -179,7 +190,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         int cw = 0, ch = 0;
         Art::FitCover(Art::CurrentCoverShape(), P.coverMaxW, P.coverMaxH, cw, ch);
         const SDL_Rect card{W - M - cw, P.coverTop + (P.coverBandH - ch) / 2 + off, cw, ch};
-        ui::Card(renderer, card, iconTexture, "", "", false, -1, keyOf(iconTexture));
+        ui::Picture(renderer, card, iconTexture, keyOf(iconTexture));   // never dimmed
         cardW = cw;
     }
     const int s720 = H;   // landscape values below are the Handheld page's, scaled by the canvas height
@@ -253,6 +264,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     actionIds_.clear();
     std::string primaryLabel;
     int below = P.buttonsY + kit.buttonH;   // page y under the buttons
+    bool actionsWrapped = false;            // the icons went to a second row
     {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
@@ -289,7 +301,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         std::vector<IconButton> icons;
         if (downloading) icons.push_back({9, Icon::Pause, ui::ButtonKind::Icon});
         else if (qs == State::Paused) icons.push_back({9, Icon::Play, ui::ButtonKind::Icon});
-        if (downloading || qs == State::Queued || qs == State::Paused) icons.push_back({10, Icon::Close, ui::ButtonKind::Icon});
+        if (downloading || qs == State::Queued || qs == State::Paused) icons.push_back({10, Icon::Close, ui::ButtonKind::Danger});
         if (sourcesRow && !portrait) icons.push_back({6, Icon::Layers, ui::ButtonKind::Icon});   // Portrait: the top pill
         if (canPlayTrailer()) icons.push_back({29, Icon::Movie, ui::ButtonKind::Icon});
         if (installed) icons.push_back({3, Icon::Delete, ui::ButtonKind::Danger});
@@ -298,17 +310,19 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const GamePage::ActionRow row = GamePage::FitActions(W - 2 * M, ui::ButtonWidth(kind, icon, primaryLabel), P.primaryMinW,
                                                              (int)icons.size(), bh, gap, portrait);
         const int by = P.buttonsY;
-        ui::Button(renderer, M, by + off, kind, icon, primaryLabel, focusRow_ == 0 && actionIdx_ == 0, 0, progress, row.primaryW);
+        touchIn(ui::Button(renderer, M, by + off, kind, icon, primaryLabel, focusRow_ == 0 && actionIdx_ == 0, -1, progress,
+                           row.primaryW), band, 0);
         actionIds_.push_back(0);
         int bx = row.wrap ? M : M + row.primaryW + gap;
         const int iy = row.wrap ? by + bh + gap : by;
         for (const auto& b : icons) {
             const int idx = (int)actionIds_.size();
-            ui::Button(renderer, bx, iy + off, b.kind, b.icon, "", focusRow_ == 0 && actionIdx_ == idx, b.id);
+            touchIn(ui::Button(renderer, bx, iy + off, b.kind, b.icon, "", focusRow_ == 0 && actionIdx_ == idx, -1), band, b.id);
             actionIds_.push_back(b.id);
             bx += bh + gap;
         }
         below = iy + bh;
+        actionsWrapped = row.wrap;
         if (sourcesRow && portrait) actionIds_.push_back(6);   // the pill at the top: last in the row for the D-pad
     }
     actionIdx_ = std::max(0, std::min(actionIdx_, (int)actionIds_.size() - 1));
@@ -394,10 +408,11 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         }
     } else {
         const int k = P.statsH;   // the strip's parts, in 58ths of its height (the Handheld strip)
+        const int statsY = GamePage::StatsTop(P, actionsWrapped, kit.buttonH, ui::space::s3);
         if (!stats.empty()) {
             const int n = (int)stats.size(), sw = (W - 2 * M) / n;
             for (int i = 0; i < n; ++i) {
-                const int x0 = M + i * sw, pad = i ? 28 * k / 58 : 0, sy = P.statsY + off;
+                const int x0 = M + i * sw, pad = i ? 28 * k / 58 : 0, sy = statsY + off;
                 if (i) {
                     SDL_SetRenderDrawColor(renderer, hi.r, hi.g, hi.b, 45);
                     SDL_Rect sep{x0, sy + 8 * k / 58, 1, 42 * k / 58};
@@ -409,7 +424,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                 DrawText(renderer, labelFont, stats[i].label, x0 + pad + 44 * k / 58, sy + 33 * k / 58, lo);
             }
         }
-        py = P.statsY + P.statsH + P.sectionGap + ui::space::s3;
+        py = statsY + P.statsH + P.sectionGap + ui::space::s3;
     }
 
     // ---- Below the fold ----------------------------------------------------------------------
@@ -476,7 +491,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
             const int id = tile < 0 ? 29 : 20 + tile;
             if (box.x > W || box.x + box.w < 0 || box.y > H || box.y + box.h < 0) continue;
             const bool focused = focusRow_ == 1 && galleryIdx_ == k;
-            ui::Card(renderer, box, source, "", "", focused, id, keyOf(source));
+            touchIn(ui::Card(renderer, box, source, "", "", focused, -1, keyOf(source)), band, id);
             if (tile < 0) {
                 // The trailer: darkened, a play disc in the middle and its name at the bottom left.
                 const SDL_Rect d = ui::CardArtRect(box, false, false, focused);
@@ -531,6 +546,13 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         pageScrollTarget_ = std::min(galleryScrollTarget(), pageMaxScroll_);
     }
 
+    SDL_RenderSetClipRect(renderer, nullptr);
+    // More below: the page fades out above the footer instead of stopping at a hard edge.
+    if (pageScroll_ < pageMaxScroll_ - 1.0f) {
+        const int fh = std::min(L.footerH, contentBottom / 8);
+        FillVerticalGradient(renderer, SDL_Rect{0, contentBottom - fh, W, fh}, WithAlpha(t.backgroundDark, 0),
+                             WithAlpha(t.backgroundDark, 235));
+    }
     // Scrolled: a fade at the top keeps the back button and the downloads pill clear of the page.
     if (pageScroll_ > 1.0f)
         FillVerticalGradient(renderer, SDL_Rect{0, 0, W, L.headerH + ui::space::s5},
@@ -550,9 +572,6 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
 
     // ---- Footer ---------------------------------------------------------------------------------
-    if (!TouchMode() || portrait)
-        FillVerticalGradient(renderer, SDL_Rect{0, H - 2 * L.footerH, W, 2 * L.footerH}, WithAlpha(t.backgroundDark, 0),
-                             WithAlpha(t.backgroundDark, 235));
     if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_) {
         // the popup / confirmation / Sources list / screenshot viewer draws its own hints
     } else if (focusRow_ == 1 && !stripTiles_.empty()) {
@@ -667,7 +686,7 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
         if (i == activeSource_) tags.push_back({"In use", false});
         int tagsW = 0;
         for (const auto& tg : tags) tagsW += ui::ChipWidth(tg.first) + ui::space::s2;
-        const int inset = rowH * 18 / 76;   // ListRow's text inset
+        const int inset = ui::ListRowTextInset(rowH);
         const int textW = row.w - 2 * inset - tagsW;
         ui::ListRow(renderer, row, nullptr, Ellipsize(styleFont(ui::Style::Body, Weight::Bold), r.source.site, textW),
                     Ellipsize(sf, sub, textW), {}, -1, i == pickerFocus_, -1);
@@ -736,16 +755,19 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
     // Closing: B, a tap on the picture, or the back button (Portrait, touch mode).
     const ui::LayoutInfo& L = ui::Layout();
     const int bh = ui::Kit().buttonH;
+    const int closeY = ui::kOverlayPillBottom + ui::space::s2 + (ui::Kit().pillH - bh) / 2;
     if (L.cls == ui::SizeClass::Portrait || TouchMode())
-        ui::Button(renderer, L.marginX, ui::kOverlayPillBottom + ui::space::s2 + (ui::Kit().pillH - bh) / 2,
-                   ui::ButtonKind::Icon, Icon::Close, "", false, 32);
+        ui::Button(renderer, L.marginX, closeY, ui::ButtonKind::Icon, Icon::Close, "", false, 32);
+    // The side strips (arrows) run from under the top row (caption, Close) down to the footer.
+    const int stripTop = std::max(closeY + bh, ui::kOverlayPillBottom + ui::space::s2 + ui::Kit().pillH) + ui::space::s2;
+    const int stripH = std::max(0, SCREEN_H - L.footerH - stripTop);
     if (several) {
         // Arrows at the sides (the whole side strip is the tap target).
         const int cy = SCREEN_H / 2 - bh / 2, edge = ui::space::s5;
         for (int dir : {-1, 1}) {
             const int id = dir < 0 ? 30 : 31;
-            Touch::AddItem(dir < 0 ? SDL_Rect{0, 80, SCREEN_W / 5, SCREEN_H - 160}
-                                   : SDL_Rect{SCREEN_W - SCREEN_W / 5, 80, SCREEN_W / 5, SCREEN_H - 160}, id);
+            Touch::AddItem(dir < 0 ? SDL_Rect{0, stripTop, SCREEN_W / 5, stripH}
+                                   : SDL_Rect{SCREEN_W - SCREEN_W / 5, stripTop, SCREEN_W / 5, stripH}, id);
             ui::Button(renderer, dir < 0 ? edge : SCREEN_W - edge - bh, cy, ui::ButtonKind::Icon,
                        dir < 0 ? Icon::ChevronLeft : Icon::ChevronRight, "", false, id);
         }

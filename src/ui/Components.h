@@ -7,18 +7,11 @@
 #include <vector>
 #include <SDL2/SDL.h>
 #include "../utils/include/UiUtils.h"
+#include "LayoutMath.h"
 
 namespace ui {
 
-// Sizes of the components on the current size class (units). Screens use them to
-// place things next to a component before drawing it (heights, a right-aligned row).
-struct KitMetrics {
-    int buttonH;       // Button (and the square Icon button)
-    int smallButtonH;  // ListRow's trailing buttons
-    int chipH, pillH, segmentedH;
-    int rowH;          // a ListRow with two lines of text
-    int glyph;         // HintBar glyph diameter
-};
+// The component sizes on the current size class (KitFor(ui::Layout().cls); LayoutMath.h).
 const KitMetrics& Kit();
 
 // --- Cached copies of the caller's textures ------------------------------------------
@@ -93,6 +86,11 @@ int CardTextHeight(bool withSubtitle);
 SDL_Rect CardArtRect(SDL_Rect box, bool withTitle, bool withSubtitle, bool focused);
 int CardRadius(SDL_Rect art);
 
+// --- Picture ----------------------------------------------------------------------
+// A picture drawn like a Card's cover (rounded, shadow, edge) but never dimmed or
+// focused, and not tappable: the game page's cover.
+SDL_Rect Picture(SDL_Renderer* renderer, SDL_Rect box, SDL_Texture* tex, const std::string& key = "");
+
 // --- Tile ---------------------------------------------------------------------------
 // A glass panel the caller fills (a site, a console): the ListRow's look, lifted 4 units
 // with the accent ring and glow when focused. Returns the drawn rect (the lifted one).
@@ -100,6 +98,9 @@ SDL_Rect Tile(SDL_Renderer* renderer, SDL_Rect box, bool focused, int touchId);
 
 // --- List row -----------------------------------------------------------------------
 // Glass row: icon (rounded, nullable), title and a second line, trailing buttons.
+// The row's text starts this far in from its left edge (no icon), and the trailing
+// buttons end this far from its right edge.
+int ListRowTextInset(int rowH);
 // focused: the row's highlight; focusedButton (>= 0, when focused) puts the cursor on
 // that button instead of the row. Touch ids: the row touchIdBase, button i touchIdBase+1+i.
 SDL_Rect ListRow(SDL_Renderer* renderer, SDL_Rect rect, SDL_Texture* icon, const std::string& title,

@@ -44,6 +44,18 @@ bool TabBarVisible(SizeClass cls, bool controllerConnected);
 // in Portrait) footerH grows by the tab bar's height, so screens lay out above it.
 LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar = false);
 
+// Sizes of the components on the current size class (units). Screens use them to
+// place things next to a component before drawing it (heights, a right-aligned row).
+struct KitMetrics {
+    int buttonH;       // Button (and the square Icon button)
+    int smallButtonH;  // ListRow's trailing buttons
+    int chipH, pillH, segmentedH;
+    int rowH;          // a ListRow with two lines of text
+    int glyph;         // HintBar glyph diameter
+};
+// Pure: the component sizes on a size class (Handheld is the reference).
+KitMetrics KitFor(SizeClass cls);
+
 // --- Card grids and focus ----------------------------------------------------------------
 
 // A grid of cards in a content area contentW units wide: gap between cards, columns per

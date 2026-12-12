@@ -52,4 +52,8 @@ ActionRow FitActions(int rowW, int natural, int minW, int nIcons, int iconW, int
     return {wanted, nIcons > 0};
 }
 
+int StatsTop(const PageLayout& p, bool actionsWrapped, int buttonH, int gap) {
+    return p.statsY + (actionsWrapped ? buttonH + gap : 0);
+}
+
 }  // namespace GamePage

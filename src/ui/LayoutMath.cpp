@@ -49,6 +49,16 @@ LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar) {
     return l;
 }
 
+// Handheld is the reference (the mockups' px at 1280x720); the other classes scale it.
+KitMetrics KitFor(SizeClass cls) {
+    switch (cls) {
+        case SizeClass::Compact: return {48, 40, 32, 34, 40, 72, 24};
+        case SizeClass::TV: return {62, 48, 38, 40, 48, 90, 30};
+        case SizeClass::Portrait: return {52, 40, 32, 34, 40, 78, 24};   // 420 units wide: ~ the HomePhone mockup's px
+        default: return {52, 40, 32, 34, 40, 76, 24};
+    }
+}
+
 GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, SizeClass cls) {
     const int gap = (cls == SizeClass::Compact || cls == SizeClass::Portrait) ? 16 : 24;
     int columns;

@@ -17,16 +17,6 @@ namespace {
 
 const ThemeColors& T() { return Theme::getInstance().colors(); }
 
-// Handheld is the reference (the mockups' px at 1280x720); the other classes scale it.
-KitMetrics metricsFor(SizeClass cls) {
-    switch (cls) {
-        case SizeClass::Compact: return {48, 40, 32, 34, 40, 72, 24};
-        case SizeClass::TV: return {62, 48, 38, 40, 48, 90, 30};
-        case SizeClass::Portrait: return {52, 40, 32, 34, 40, 78, 24};   // 420 units wide: ~ the HomePhone mockup's px
-        default: return {52, 40, 32, 34, 40, 76, 24};
-    }
-}
-
 // A style's size with another weight, plus `delta` units.
 TTF_Font* fontOf(Style style, Weight weight, int delta = 0) {
     return GetFont(SpecFor(style, Layout().cls).size + delta, weight);
@@ -139,7 +129,7 @@ const KitMetrics& Kit() {
     static int cls = -1;
     if (cls != (int)Layout().cls) {
         cls = (int)Layout().cls;
-        m = metricsFor(Layout().cls);
+        m = KitFor(Layout().cls);
     }
     return m;
 }
@@ -481,6 +471,17 @@ SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::stri
     return SDL_Rect{box.x, c.y, box.w, box.y + box.h - c.y};
 }
 
+// A picture with the card's rounded corners, shadow and edge, never dimmed (a hero's cover).
+SDL_Rect Picture(SDL_Renderer* r, SDL_Rect box, SDL_Texture* tex, const std::string& key) {
+    const int rad = CardRadius(box);
+    DrawShadow(r, box, rad, 18, 110, 8);
+    if (SDL_Texture* rounded = tex ? copyOf(r, tex, box.w, box.h, rad, key) : nullptr) SDL_RenderCopy(r, rounded, nullptr, &box);
+    else if (tex) DrawFill(r, tex, box, 255);
+    else FillRoundedRect(r, box, rad, WithAlpha(hi(), 22));
+    StrokeRoundedRect(r, box, rad, 1, WithAlpha(hi(), 30));
+    return box;
+}
+
 // ===================== Tile ===================== //
 SDL_Rect Tile(SDL_Renderer* r, SDL_Rect box, bool focused, int touchId) {
     const bool f = showFocus(focused);
@@ -501,6 +502,8 @@ SDL_Rect Tile(SDL_Renderer* r, SDL_Rect box, bool focused, int touchId) {
 }
 
 // ===================== List row ===================== //
+int ListRowTextInset(int rowH) { return rowH * 18 / 76; }
+
 SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::string& title, const std::string& sub,
                  const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase,
                  const std::string& key) {
@@ -520,7 +523,7 @@ SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::s
     addTouch(rect, touchIdBase);
 
     const int pad = rect.h * 10 / 76;
-    int tx = rect.x + rect.h * 18 / 76;
+    int tx = rect.x + ListRowTextInset(rect.h);
     if (icon) {
         const int s = rect.h - 2 * pad;
         const SDL_Rect ir{rect.x + pad, rect.y + pad, s, s};
@@ -531,7 +534,7 @@ SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::s
     }
     // Trailing buttons, right to left.
     const int bh = std::min(Kit().smallButtonH, rect.h - 2 * pad);
-    int right = rect.x + rect.w - rect.h * 18 / 76;
+    int right = rect.x + rect.w - ListRowTextInset(rect.h);
     for (int i = (int)buttons.size() - 1; i >= 0; --i) {
         const int bw = naturalWidth(bh, ButtonKind::Secondary, 0, buttons[i]);
         right -= bw;
