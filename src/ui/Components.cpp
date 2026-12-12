@@ -468,7 +468,7 @@ SDL_Rect Card(SDL_Renderer* r, SDL_Rect box, SDL_Texture* cover, const std::stri
 SDL_Rect Tile(SDL_Renderer* r, SDL_Rect box, bool focused, int touchId) {
     const bool f = showFocus(focused);
     const SDL_Color accent = T().accentPrimary;
-    SDL_Rect c{box.x, box.y - (f ? 4 : 0), box.w, box.h};
+    SDL_Rect c{box.x, box.y - (f ? space::s1 : 0), box.w, box.h};
     const int rad = std::min(classRadius(radius::lg), c.h / 3);
     if (f) {
         DrawGlow(r, c, rad, 26, WithAlpha(accent, 140));

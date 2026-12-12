@@ -447,6 +447,30 @@ int main() {
         CHECK(SitesEyebrow(6, 97684) == "6 sites \xC2\xB7 97,684 games" && SitesEyebrow(1, 0) == "1 site");
         CHECK(ConsoleTileLine("2431") == "2,431 games" && ConsoleTileLine("") == "" && ConsoleTileLine("1") == "1 game");
         CHECK(ConsolesEyebrow("Hexrom", 41) == "Hexrom \xC2\xB7 41 consoles" && ConsolesEyebrow("Hexrom", 0) == "Hexrom");
+        // A label's trailing "(123)", and a site's totals from its console labels.
+        {
+            std::string n, c;
+            SplitCount("GBA ROMs (1,200)", n, c);
+            CHECK(n == "GBA ROMs (1,200)" && c.empty());       // not just digits: left alone
+            SplitCount("GBA ROMs (1200)", n, c);
+            CHECK(n == "GBA ROMs" && c == "1200");
+            SplitCount("Switch", n, c);
+            CHECK(n == "Switch" && c.empty());
+            const ConsoleTotals t = TotalsOf({"GBA ROMs (1200)", "SNES (300)", "No count"});
+            CHECK(t.consoles == 3 && t.games == 1500);
+            CHECK(TotalsOf({}).consoles == 0 && TotalsOf({}).games == 0);
+            ConsoleTotals g = TotalsOf({"A (2)", "B (3)"});
+            CHECK(g.consoles == 2 && g.games == 5);
+        }
+        // Console search: by name, initials, folder key and the full name behind a short label.
+        CHECK(ConsoleMatches("game boy", "Game Boy Advance", "GBA"));
+        CHECK(ConsoleMatches("gba", "Game Boy Advance", "GBA"));
+        CHECK(ConsoleMatches("snes", "Super Nintendo", "SFC"));
+        CHECK(ConsoleMatches("n64", "Nintendo 64", "N64"));
+        CHECK(ConsoleMatches("advance", "GBA ROMs", "GBA"));        // the full name from the console list
+        CHECK(ConsoleMatches("", "Anything", ""));
+        CHECK(!ConsoleMatches("dreamcast", "Game Boy Advance", "GBA"));
+        CHECK(!ConsoleMatches("zzz", "Switch", ""));
         // The mockups: 4 console columns and 3 site columns on a 1280-unit handheld.
         CHECK(ConsolesGridFor(1184, SizeClass::Handheld).columns == 4);
         CHECK(SitesLayoutFor(1184, SizeClass::Handheld).grid.columns == 3);

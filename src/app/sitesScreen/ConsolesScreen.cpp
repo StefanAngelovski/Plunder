@@ -3,13 +3,11 @@
 #include "../ControllerButtons.h"
 #include "../consolePolicies/ConsoleIcons.h"
 #include "../menuApp/include/MenuSystem.h"
-#include "../../model/Consoles.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "../../utils/include/ImageLoader.h"
-#include "../../utils/include/NameMatch.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
 
@@ -26,7 +24,7 @@ ConsolesScreen::ConsolesScreen(std::string siteId, std::vector<ListItem> console
     : siteId_(std::move(siteId)), note_(std::move(note)), onOpen_(std::move(onOpen)), bar_("Search consoles") {
     for (auto& c : consoles) {
         Entry e;
-        SplitTrailingCount(c.label, e.name, e.line);
+        SitesModel::SplitCount(c.label, e.name, e.line);
         e.line = SitesModel::ConsoleTileLine(e.line);
         if (e.name.empty()) e.name = c.label;
         e.iconKey = c.consoleKey.empty() ? c.label : "#" + c.consoleKey;
@@ -62,12 +60,8 @@ SDL_Texture* ConsolesScreen::iconOf(SDL_Renderer* r, const Entry& e) {
 void ConsolesScreen::applySearch() {
     shown_.clear();
     for (const Entry& e : all_) {
-        std::vector<std::string> names{e.name};
         const std::string key = e.item.consoleKey.empty() ? getFolderForScrapedConsole(e.name) : e.item.consoleKey;
-        if (!key.empty()) names.push_back(key[0] == '@' ? key.substr(1) : key);
-        for (const auto& c : AllConsoles())   // full name too: All Sites lists "GB", sites "GBA ROMs"
-            if (c.id == key) names.push_back(c.name);
-        if (NameMatch::Matches(bar_.text(), names)) shown_.push_back(e);
+        if (SitesModel::ConsoleMatches(bar_.text(), e.name, key)) shown_.push_back(e);
     }
     grid_.setFocused(0);
 }
@@ -76,9 +70,9 @@ void ConsolesScreen::open(int index) {
     if (index >= 0 && index < (int)shown_.size() && onOpen_) onOpen_(shown_[index].item);
 }
 
-// The search field: the kit's glass look. Tapping it types (Y), or brings the keyboard back (A).
-SDL_Rect ConsolesScreen::drawField(SDL_Renderer* r, SDL_Rect f) {
-    const ui::LayoutInfo& L = ui::Layout();
+// The search field: the kit's glass look (SearchBar::renderBar draws fixed pixel sizes and raw
+// font sizes, so only its state and keyboard are reused). Tapping it types (Y), or brings the keyboard back (A).
+void ConsolesScreen::drawField(SDL_Renderer* r, SDL_Rect f) {
     const bool ring = bar_.typing() || (bar_.focused() && !TouchMode());
     const int rad = ui::radius::md;
     if (ring) DrawGlow(r, f, rad, 18, WithAlpha(T().accentPrimary, 90));
@@ -96,8 +90,6 @@ SDL_Rect ConsolesScreen::drawField(SDL_Renderer* r, SDL_Rect f) {
                            empty ? lo() : T().textPrimary);
     if (bar_.typing() && (SDL_GetTicks() / 500) % 2 == 0)
         FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + f.h / 5, 2, f.h - 2 * (f.h / 5)}, 0, T().accentPrimary);
-    (void)L;
-    return f;
 }
 
 void ConsolesScreen::drawTile(SDL_Renderer* r, int index, SDL_Rect box, bool focused) {
@@ -128,11 +120,11 @@ void ConsolesScreen::render(SDL_Renderer* r, TTF_Font*) {
     ui::Backdrop(r, nullptr);
 
     const int fieldH = ui::Kit().buttonH * 7 / 8;
-    const int fieldW = portrait ? W - 2 * M : std::max(220, (W - 2 * M) * 3 / 10);
+    const int fieldW = portrait ? W - 2 * M : std::max(ui::Kit().buttonH * 5, (W - 2 * M) * 3 / 10);
     const SDL_Rect hr = ui::Header(r, SitesModel::ConsolesEyebrow(siteId_, all_.size()), "Consoles", portrait ? 0 : fieldW + 24, kTapBack);
     SDL_Rect field;
     if (portrait) field = SDL_Rect{M, hr.y + hr.h + L.gap / 2, fieldW, fieldH};
-    else field = SDL_Rect{W - M - fieldW, std::max(hr.y + hr.h - fieldH, ui::kOverlayPillBottom + 4), fieldW, fieldH};
+    else field = SDL_Rect{W - M - fieldW, std::max(hr.y + hr.h - fieldH, ui::kOverlayPillBottom + ui::space::s1), fieldW, fieldH};
     drawField(r, field);
 
     const bool typing = bar_.typing();

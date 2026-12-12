@@ -277,7 +277,7 @@ bool GlobalSearchController::tap(int id) {
 
 // ---- Text for the host screen ------------------------------------------------------------
 
-int GlobalSearchController::keyboardTop() const { return 452; }
+int GlobalSearchController::keyboardTop() const { return SCREEN_H - 268; }   // as SearchBar: the keyboard sits at the bottom
 
 std::string GlobalSearchController::title() const { return "Search"; }
 

@@ -56,7 +56,12 @@ struct Data {
     // groups: entries of group g are groupMembers[groupStart[g] .. groupStart[g + 1]).
     std::vector<std::pair<uint64_t, uint32_t>> pages;
     std::vector<uint32_t> groupStart, groupMembers;
+    // BrowseConsoles(): one pass over the entries, made once per catalog (install() does it on its
+    // background thread; whoever asks first otherwise).
+    mutable std::once_flag browseOnce;
+    mutable std::vector<ConsoleGroup> browseGroups;
 };
+const std::vector<ConsoleGroup>& browseConsolesOf(const Data& d);
 
 uint64_t hash64(const std::string& s) {   // FNV-1a
     uint64_t h = 1469598103934665603ULL;
@@ -264,6 +269,7 @@ void install(std::shared_ptr<Data> data, const char* source) {
     if (!data) return;
     std::cerr << "[Catalog] loaded " << data->games << " games (" << data->entries.size()
               << " unique, " << data->groups.size() << " consoles) from " << source << std::endl;
+    browseConsolesOf(*data);   // here, on the loading thread, so the first Rom Sites page doesn't pay for it
     std::lock_guard<std::mutex> lock(g_mutex);
     g_data = std::move(data);
 }
@@ -666,25 +672,32 @@ std::vector<GlobalResult> BrowsePage(const BrowseList& list, size_t offset, size
     return out;
 }
 
+namespace {
+const std::vector<ConsoleGroup>& browseConsolesOf(const Data& d) {
+    std::call_once(d.browseOnce, [&d]() {
+        std::map<std::string, size_t> counts;
+        for (uint32_t i = 0; i < (uint32_t)d.entries.size(); ++i) {
+            const Entry& e = d.entries[i];
+            // Each game once: alone, or the first listing of its group.
+            if (!e.sources.empty() && (e.group == kNoGroup || d.groupMembers[d.groupStart[e.group]] == i))
+                ++counts[e.consoleKey];
+        }
+        for (const ConsoleGroup& g : d.groups) {
+            auto it = counts.find(g.key);
+            if (it == counts.end() || it->second == 0) continue;
+            ConsoleGroup c = g;
+            c.games = it->second;
+            d.browseGroups.push_back(c);
+        }
+    });
+    return d.browseGroups;
+}
+}  // namespace
+
 std::vector<ConsoleGroup> BrowseConsoles() {
-    std::vector<ConsoleGroup> out;
     auto data = current();
-    if (!data) return out;
-    std::map<std::string, size_t> counts;
-    for (uint32_t i = 0; i < (uint32_t)data->entries.size(); ++i) {
-        const Entry& e = data->entries[i];
-        // Each game once: alone, or the first listing of its group.
-        if (!e.sources.empty() && (e.group == kNoGroup || data->groupMembers[data->groupStart[e.group]] == i))
-            ++counts[e.consoleKey];
-    }
-    for (const ConsoleGroup& g : data->groups) {
-        auto it = counts.find(g.key);
-        if (it == counts.end() || it->second == 0) continue;
-        ConsoleGroup c = g;
-        c.games = it->second;
-        out.push_back(c);
-    }
-    return out;
+    if (!data) return {};
+    return browseConsolesOf(*data);
 }
 
 bool LoadForTest(const std::string& path) {

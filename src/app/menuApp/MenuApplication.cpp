@@ -903,16 +903,12 @@ void MenuApplication::setupScreens() {
         SitesScreen::Info info;
         for (const auto& sd : siteRegistry) {
             // The catalog knows each site's consoles and their game counts (nothing is fetched here).
-            size_t games = 0;
-            const std::vector<ListItem> consoles = Catalog::Consoles(sd.id);
-            for (const auto& c : consoles) {
-                std::string name, count;
-                UiUtils::SplitTrailingCount(c.label, name, count);
-                games += SitesModel::ToCount(count);
-            }
-            info.sites.push_back({sd.id, SitesModel::SiteLine(sd.id, consoles.size(), games), Sites::LogoPath(sd.id)});
+            std::vector<std::string> labels;
+            for (const auto& c : Catalog::Consoles(sd.id)) labels.push_back(c.label);
+            const SitesModel::ConsoleTotals totals = SitesModel::TotalsOf(labels);
+            info.sites.push_back({sd.id, SitesModel::SiteLine(sd.id, totals.consoles, totals.games), Sites::LogoPath(sd.id)});
         }
-        const auto all = Catalog::BrowseConsoles();
+        const auto all = Catalog::BrowseConsoles();   // cached by the catalog: one pass per catalog, made when it loads
         info.allConsoles = all.size();
         for (const auto& c : all) info.allGames += c.games;
         menuSystem->pushScreen(std::make_shared<SitesScreen>(

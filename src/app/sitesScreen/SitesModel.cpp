@@ -1,7 +1,40 @@
 #include "SitesModel.h"
 #include <algorithm>
+#include "../../model/Consoles.h"
+#include "../../utils/include/NameMatch.h"
 
 namespace SitesModel {
+
+void SplitCount(const std::string& label, std::string& name, std::string& count) {
+    name = label; count.clear();
+    const size_t end = label.find_last_not_of(' ');
+    if (end == std::string::npos || label[end] != ')') return;
+    const size_t open = label.rfind('(', end);
+    if (open == std::string::npos || open + 1 >= end) return;
+    for (size_t i = open + 1; i < end; ++i) if (label[i] < '0' || label[i] > '9') return;
+    count = label.substr(open + 1, end - open - 1);
+    name = label.substr(0, open);
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+}
+
+ConsoleTotals TotalsOf(const std::vector<std::string>& labels) {
+    ConsoleTotals t;
+    for (const auto& l : labels) {
+        std::string name, count;
+        SplitCount(l, name, count);
+        ++t.consoles;
+        t.games += ToCount(count);
+    }
+    return t;
+}
+
+bool ConsoleMatches(const std::string& query, const std::string& name, const std::string& key) {
+    std::vector<std::string> names{name};
+    if (!key.empty()) names.push_back(key[0] == '@' ? key.substr(1) : key);
+    for (const auto& c : AllConsoles())
+        if (c.id == key) names.push_back(c.name);
+    return NameMatch::Matches(query, names);
+}
 
 std::string FormatCount(size_t n) {
     std::string digits = std::to_string(n), out;

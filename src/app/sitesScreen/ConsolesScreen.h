@@ -37,6 +37,6 @@ private:
     void applySearch();
     SDL_Texture* iconOf(SDL_Renderer* r, const Entry& e);
     void drawTile(SDL_Renderer* r, int index, SDL_Rect box, bool focused);
-    SDL_Rect drawField(SDL_Renderer* r, SDL_Rect field);
+    void drawField(SDL_Renderer* r, SDL_Rect field);
     void open(int index);
 };

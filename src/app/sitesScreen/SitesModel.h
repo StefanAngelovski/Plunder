@@ -3,9 +3,19 @@
 // tested in tests/UiTests.cpp).
 #include <cstddef>
 #include <string>
+#include <vector>
 #include "../../ui/LayoutMath.h"
 
 namespace SitesModel {
+
+// "GBA ROMs (1200)" -> name "GBA ROMs", count "1200"; no trailing "(digits)": the label, "".
+void SplitCount(const std::string& label, std::string& name, std::string& count);
+// A site's consoles and the games in them, from its console labels ("Name (123)").
+struct ConsoleTotals { size_t consoles = 0, games = 0; };
+ConsoleTotals TotalsOf(const std::vector<std::string>& labels);
+// Does the typed text find this console? By name ("game boy"), initials ("snes", "n64"),
+// folder key ("gba") or the full name behind a short label ("GBA ROMs" is Game Boy Advance).
+bool ConsoleMatches(const std::string& query, const std::string& name, const std::string& key);
 
 // 97684 -> "97,684".
 std::string FormatCount(size_t n);
