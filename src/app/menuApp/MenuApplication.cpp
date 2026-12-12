@@ -1017,6 +1017,24 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     }
     if (start == "consoles") { openFixtureConsoles(); return; }
     if (start == "game") { openFixtureGames(true); return; }
+    // The game page's states: "game-installed" (Moonlit Manor, installed), and its overlays
+    // "game-remove", "game-sources", "game-popup", "game-media" (sample screenshots in the Media
+    // row, focused), "game-viewer" (the screenshot viewer), "game-touch" (touch mode).
+    if (start.rfind("game-", 0) == 0) {
+        const std::string what = start.substr(5);
+        if (what == "touch") UiUtils::SetTouchMode(true);   // as after a tap: no focus, the back button
+        const bool installedGame = what == "installed" || what == "remove";
+        openFixtureGames(!installedGame);
+        if (installedGame) openFixtureGame("fixture://moonlit-manor", nullptr);   // queue.json: installed, with files
+        auto page = std::dynamic_pointer_cast<GameDetailsScreen>(menuSystem->getCurrentScreen());
+        if (!page) return;
+        std::vector<SDL_Texture*> shots;
+        if (what == "media" || what == "viewer")
+            for (size_t i = 2; i < fixtureItems_.size() && shots.size() < 2; ++i)   // other games' covers stand in
+                if (SDL_Texture* tex = IMG_LoadTexture(renderer, fixtureItems_[i].imagePath.c_str())) shots.push_back(tex);
+        page->showForScreenshot(what, shots);
+        return;
+    }
     if (start == "kit-grid" || start == "kit-grid-scrolled") {   // ui::Grid and ui::Row
         menuSystem->pushScreen(std::make_shared<KitGridScreen>(start == "kit-grid-scrolled"));
         return;

@@ -1,0 +1,38 @@
+#pragma once
+// The game page's layout maths (pure: no SDL, no I/O; tested in tests/UiTests.cpp): where the
+// hero, the action buttons and the stats sit on each size class, and how the action row fits.
+#include "../../ui/LayoutMath.h"
+
+namespace GamePage {
+
+struct PageLayout {
+    bool portrait;
+    int margin;                 // left and right
+    // Landscape: the cover on the right, centred in the band coverTop..coverTop+coverBandH and
+    // at most coverMaxW x coverMaxH; the hero text stacks up from buttonsY - textGap; the
+    // stats strip (statsH tall) at statsY. Handheld is the reference (today's 1280x720 page).
+    int coverTop, coverBandH, coverMaxW, coverMaxH;
+    int buttonsY, textGap, statsY, statsH;
+    // Portrait: the art band across the top (artH tall, the hero text on its lower part) with
+    // the back button and the Sources pill at topControlsY; buttonsY is just under the band.
+    int artH, topControlsY;
+    int tileH;                  // the Media row's 16:9 tiles
+    int maxStats;               // stats in the strip (the rest go to the details card)
+    int primaryMinW;            // the Download button's least width (0: as wide as its label)
+    int sectionGap;             // between the page's sections below the fold
+};
+
+// The page's layout for the current layout (class, canvas, margins). overlayPillBottom: the
+// global downloads pill's bottom (ui::kOverlayPillBottom); Portrait's top controls go under it.
+PageLayout LayoutFor(const ui::LayoutInfo& L, int overlayPillBottom);
+
+// The action row: the Download button, then nIcons square buttons (iconW wide, gap apart).
+// fill (Portrait): the row spans rowW, the Download button taking what the icons leave; when
+// that is under its label's width (natural), the Download button gets the whole row and the
+// icons wrap to a row below. Otherwise the Download button is max(minW, natural) wide,
+// narrowed (never under natural) to keep the row inside rowW, and the icons wrap only if
+// even that doesn't fit.
+struct ActionRow { int primaryW; bool wrap; };
+ActionRow FitActions(int rowW, int natural, int minW, int nIcons, int iconW, int gap, bool fill);
+
+}  // namespace GamePage

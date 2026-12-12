@@ -69,6 +69,10 @@ class GameDetailsScreen : public Screen {
         }
         // The list's title for the game (matches it to the same game on other sites).
         void setListTitle(const std::string& title) { listTitle_ = title; }
+        // Screenshots (PLUNDER_START=game-*, fixtures only): "sources" opens the Sources list with
+        // sample sources, "remove" the remove confirmation, "popup" a message, "media" puts
+        // `shots` (owned from here on) in the Media row and focuses it, "viewer" opens them.
+        void showForScreenshot(const std::string& what, const std::vector<SDL_Texture*>& shots);
 
     private:
         GameDetails details;
@@ -105,6 +109,7 @@ class GameDetailsScreen : public Screen {
         void useSource(int index, const GameDetails& page, const std::string& reason);
         void pickSource(int index);
         void renderPicker(SDL_Renderer* renderer);
+        static constexpr int kTapBack = 33;   // the back button (Portrait, touch mode)
         bool showSourcesRow() const { return ranked_.size() > 1 && activeSource_ >= 0; }
 
         // Screenshots (libretro title screen, gameplay snap) and the trailer link,
@@ -148,24 +153,21 @@ class GameDetailsScreen : public Screen {
         void renderViewer(SDL_Renderer* renderer);
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
 
-        // ---- The page: one scrolling page over the game's art ----
+        // ---- The page: one scrolling page over the game's art (drawn in GameDetailsDraw.cpp) ----
         // Backdrop: Steam's hero art (sharp at the top), else a screenshot or the cover,
-        // blurred behind everything.
+        // blurred behind everything (ui::Backdrop). The kit keeps the blurred and rounded copies.
         SDL_Texture* heroTex_ = nullptr;      // owned
         SDL_Texture* logoTex_ = nullptr;      // owned
         SDL_Texture* trailerThumb_ = nullptr; // owned: the YouTube trailer's thumbnail
-        SDL_Texture* blurTex_ = nullptr;      // owned: blurred copy of blurOf_
-        SDL_Texture* blurOf_ = nullptr;       // the texture blurTex_ was made from
-        SDL_Texture* coverCard_ = nullptr;    // owned: the cover with rounded corners
-        int coverCardW_ = 0, coverCardH_ = 0;
-        SDL_Texture* tileTex_[kMaxShots + 1] = {};   // owned: rounded gallery tiles (last: the trailer's)
-        SDL_Texture* tileOf_[kMaxShots + 1] = {};
-        void renderBackdrop(SDL_Renderer* renderer, float scroll);
+        void renderBackdrop(SDL_Renderer* renderer, float scroll, bool portrait, int artH);
         SDL_Texture* backdropSource() const;
+        std::string keyOf(SDL_Texture* tex) const;   // the kit's cache key for one of the page's pictures
         // Scrolling (smooth, eased to the target).
         float pageScroll_ = 0.0f, pageScrollTarget_ = 0.0f, pageMaxScroll_ = 0.0f;
         Uint32 pageTick_ = 0;
-        int galleryTop_ = 0, aboutTop_ = 0;   // page positions, measured while drawing
+        int galleryTop_ = 0, galleryBottom_ = 0, aboutTop_ = 0;   // page positions, measured while drawing
+        bool galleryFollow_ = false;          // scroll the Media row into view once it is measured
+        float galleryScrollTarget() const;    // the page scroll that shows the Media row above the footer
         // Controller focus: 0 the action buttons, 1 the gallery, 2 reading (Down scrolls).
         int focusRow_ = 0;
         int actionIdx_ = 0;                   // which action button
@@ -183,6 +185,7 @@ class GameDetailsScreen : public Screen {
         void activate(int id, MenuSystem& menuSystem);
         bool confirmRemove_ = false;     // "Remove <game>?" is open
         void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);
+        void renderPopup(SDL_Renderer* renderer);
         void removeInstalledGame();
         std::string placeholderPath_;
         SDL_Texture* placeholder_ = nullptr;   // owned, loaded on first use

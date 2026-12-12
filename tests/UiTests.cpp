@@ -16,6 +16,7 @@
 #include "../src/app/sitesScreen/SitesModel.h"
 #include "../src/app/screenListing/GridModel.h"
 #include "../src/ui/InlineTrailerMath.h"
+#include "../src/app/gameDetailsScreen/GamePageLayout.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -606,6 +607,87 @@ int main() {
         { TrailerContext x = c; x.wide = false; CHECK(!ShouldLookUpTrailer(x)); }
         { TrailerContext x = c; x.supported = false; CHECK(!ShouldLookUpTrailer(x)); }
         { TrailerContext x = c; x.menuOpen = true; CHECK(!ShouldLookUpTrailer(x)); }
+    }
+
+    // --- The game page's layout ---
+    {
+        using namespace GamePage;
+        // Handheld (1280x720 and 1920x1080): today's page, unit for unit.
+        for (auto px : {std::pair<int, int>{1280, 720}, {1920, 1080}}) {
+            const LayoutInfo L = MakeLayout(SizeClass::Handheld, px.first, px.second);
+            const PageLayout p = LayoutFor(L, 40);
+            CHECK(!p.portrait);
+            CHECK(p.margin == 76);                        // 6% of 1280
+            CHECK(p.coverTop == 80 && p.coverBandH == 470);
+            CHECK(p.coverMaxW == 340 && p.coverMaxH == 420);
+            CHECK(p.buttonsY == 458 && p.textGap == 24);
+            CHECK(p.statsY == 574 && p.statsH == 58);
+            CHECK(p.tileH == 168 && p.maxStats == 4 && p.primaryMinW == 250);
+            CHECK(p.statsY + p.statsH <= L.canvas.unitsH - L.footerH);   // R17: above the footer
+        }
+        // Compact (640x480: a 720x540 canvas): the same page scaled to the shorter canvas,
+        // everything above the footer, the buttons and their status line above the stats.
+        {
+            const LayoutInfo L = MakeLayout(SizeClass::Compact, 640, 480);
+            const PageLayout p = LayoutFor(L, 40);
+            CHECK(!p.portrait);
+            CHECK(p.margin >= L.marginX && p.margin == 43);
+            CHECK(p.buttonsY == 343 && p.statsY == 430);
+            CHECK(p.buttonsY + 48 + 36 <= p.statsY);      // Compact buttons are 48; a status line under them
+            CHECK(p.statsY + p.statsH <= L.canvas.unitsH - L.footerH);
+            CHECK(p.coverTop + p.coverBandH <= p.statsY);
+            CHECK(p.coverMaxW <= L.canvas.unitsW * 28 / 100);
+            CHECK(p.tileH == 126 && p.primaryMinW == 187);
+        }
+        // 720x720 (Compact, a 540x540 canvas): still inside it.
+        {
+            const LayoutInfo L = MakeLayout(SizeClass::Compact, 720, 720);
+            const PageLayout p = LayoutFor(L, 40);
+            CHECK(p.statsY + p.statsH <= L.canvas.unitsH - L.footerH);
+            CHECK(p.coverMaxW + 2 * p.margin < L.canvas.unitsW);
+        }
+        // TV: the 720-unit canvas, the TV margin at least.
+        {
+            const LayoutInfo L = MakeLayout(SizeClass::TV, 3840, 2160);
+            const PageLayout p = LayoutFor(L, 40);
+            CHECK(p.margin >= L.marginX);
+            CHECK(p.buttonsY == 458 && p.statsY == 574);
+        }
+        // Portrait (a phone, the tab bar shown): the art band on top, controls under the
+        // downloads pill, buttons right under the band, 3 stats (the GamePhone mockup).
+        {
+            const LayoutInfo L = MakeLayout(SizeClass::Portrait, 1080, 2400, true);
+            const PageLayout p = LayoutFor(L, 40);
+            CHECK(p.portrait);
+            CHECK(p.margin == L.marginX);
+            CHECK(p.topControlsY >= 40);                  // R13: under the downloads pill
+            CHECK(p.artH >= 380 && p.artH <= 480);        // ~47% of the 933-unit canvas
+            CHECK(p.buttonsY > p.artH && p.buttonsY <= p.artH + 16);
+            CHECK(p.maxStats == 3 && p.primaryMinW == 0);
+            CHECK(p.tileH >= 100 && p.tileH * 16 / 9 < L.canvas.unitsW - 2 * p.margin);
+            // A short portrait canvas keeps room under the band for the buttons.
+            const PageLayout s = LayoutFor(MakeLayout(SizeClass::Portrait, 600, 700), 40);
+            CHECK(s.artH + 52 <= MakeLayout(SizeClass::Portrait, 600, 700).canvas.unitsH - MakeLayout(SizeClass::Portrait, 600, 700).footerH);
+        }
+        // The action row.
+        {
+            // Landscape: at least minW, wider for a long label; icons after it.
+            CHECK(FitActions(1128, 180, 250, 2, 52, 12, false).primaryW == 250);
+            CHECK(!FitActions(1128, 180, 250, 2, 52, 12, false).wrap);
+            CHECK(FitActions(1128, 300, 250, 2, 52, 12, false).primaryW == 300);
+            // Narrow: the button gives up its minimum (not its label) to keep the icons beside it.
+            CHECK(FitActions(450, 180, 250, 4, 48, 12, false).primaryW == 210);   // 450 - 4 * 60
+            CHECK(!FitActions(450, 180, 250, 4, 48, 12, false).wrap);
+            // Not even that: the icons wrap.
+            const ActionRow w = FitActions(300, 180, 250, 4, 48, 12, false);
+            CHECK(w.wrap && w.primaryW == 250);
+            // Portrait: the row's whole width.
+            CHECK(FitActions(372, 180, 0, 0, 52, 12, true).primaryW == 372);
+            CHECK(FitActions(372, 180, 0, 2, 52, 12, true).primaryW == 244);      // 372 - 2 * 64
+            CHECK(!FitActions(372, 180, 0, 2, 52, 12, true).wrap);
+            const ActionRow pw = FitActions(372, 180, 0, 4, 52, 12, true);        // 116 left: under the label
+            CHECK(pw.wrap && pw.primaryW == 372);
+        }
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

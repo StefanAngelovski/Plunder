@@ -290,8 +290,8 @@ SDL_Rect drawButton(SDL_Renderer* r, int x, int y, int w, int h, ButtonKind kind
 }  // namespace
 
 SDL_Rect Button(SDL_Renderer* r, int x, int y, ButtonKind kind, Uint32 icon, const std::string& label, bool focused,
-                int touchId, float progress) {
-    return drawButton(r, x, y, 0, Kit().buttonH, kind, icon, label, focused, touchId, progress);
+                int touchId, float progress, int width) {
+    return drawButton(r, x, y, std::max(0, width), Kit().buttonH, kind, icon, label, focused, touchId, progress);
 }
 
 int ButtonWidth(ButtonKind kind, Uint32 icon, const std::string& label) {

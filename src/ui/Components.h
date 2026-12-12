@@ -53,10 +53,11 @@ SDL_Rect Header(SDL_Renderer* renderer, const std::string& eyebrow, const std::s
 // Primary: accent fill and glow (the game page's Download). Secondary: glass.
 // Danger: red fill. Icon: a square glass button with only the icon (label unused).
 // progress >= 0 (Primary/Danger): a faint fill with the done part solid, like the
-// game page's Downloading button. icon 0 = none.
+// game page's Downloading button. icon 0 = none. width > 0: that wide (content centred),
+// else as wide as the label.
 enum class ButtonKind { Primary, Secondary, Danger, Icon };
 SDL_Rect Button(SDL_Renderer* renderer, int x, int y, ButtonKind kind, Uint32 icon, const std::string& label,
-                bool focused, int touchId, float progress = -1);
+                bool focused, int touchId, float progress = -1, int width = 0);
 int ButtonWidth(ButtonKind kind, Uint32 icon, const std::string& label);
 
 // --- Segmented control --------------------------------------------------------------
