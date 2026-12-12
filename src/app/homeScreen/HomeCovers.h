@@ -34,6 +34,7 @@ private:
         SDL_Surface* small = nullptr;   // the blurred thumbnail the wash is made from
         SDL_Texture* wash[2] = {nullptr, nullptr};
         bool used = true;
+        Uint32 failedAt = 0;   // tex == nullptr: when the load failed (tried again kRetryMs later)
     };
     std::map<std::string, Pic> pics_;   // loaded (tex may be nullptr: failed)
     std::set<std::string> asked_;       // loading

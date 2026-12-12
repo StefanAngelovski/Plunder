@@ -56,6 +56,7 @@ private:
     std::string addedSite_, loadSite_;
     std::vector<ListItem> added_;
     bool loading_ = false;
+    Uint32 answeredAt_ = 0, renderedAt_ = 0;   // the last answer; the last frame Home drew
     void maybeLoadAdded();
 
     HomeCovers covers_;
@@ -74,6 +75,8 @@ private:
     // Vertical scroll of everything under the header (units).
     float scroll_ = 0, scrollTarget_ = 0, maxScroll_ = 0;
     Uint32 scrollTick_ = 0;
+    Uint32 draggedAt_ = 0;   // a finger last scrolled the page
+    bool settle_ = false;    // after a drag: come to rest on whole rows
     struct Placed { Section s; int top, bottom; };   // in content units (scroll 0)
     std::vector<Placed> placed_;
     void revealFocus();
@@ -82,7 +85,8 @@ private:
     int dragRow_ = -1;   // the row a sideways drag moves
 
     // Hero (HomeHero.cpp).
-    struct HeroButton { std::string label; Uint32 icon; bool primary; std::function<void(MenuSystem&)> run; };
+    // opensPage: what a tap on the hero's picture does too (the game page, or Rom Sites).
+    struct HeroButton { std::string label; Uint32 icon; bool primary; bool opensPage; std::function<void(MenuSystem&)> run; };
     std::vector<HeroButton> heroButtons();
     void drawHeader(SDL_Renderer* r, int off);
     void drawHero(SDL_Renderer* r, SDL_Rect box);

@@ -590,7 +590,10 @@ void MenuApplication::recordRecent(const ui::RecentGame& game) {
 void MenuApplication::openGameFromHome(const ListItem& game, SDL_Texture* cover) {
     if (fixtures_) { openFixtureGame(game.downloadUrl, cover); return; }
     const int siteIdx = findSiteIndexById(game.site);
-    if (siteIdx < 0) return;
+    if (siteIdx < 0) {
+        std::cerr << "[Home] can't open \"" << game.label << "\": no site \"" << game.site << "\"" << std::endl;
+        return;
+    }
     currentSiteIndex = siteIdx;              // details and downloads use this site's scraper
     currentSite = game.site;
     currentConsoleName = game.console;       // and this console's ROM folder

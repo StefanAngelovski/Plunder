@@ -9,6 +9,7 @@
 #include "../../ui/Components.h"
 #include "../../ui/Effects.h"
 #include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
@@ -21,7 +22,6 @@ const ThemeColors& T() { return Theme::getInstance().colors(); }
 SDL_Color soft() { return WithAlpha(T().textPrimary, 173); }
 SDL_Color lo() { return Mix(T().textSecondary, T().textPrimary, 0.45f); }
 constexpr Uint32 kMenuIcon = 0xe5d2;   // Material "menu"
-const std::string kDot = " \xC2\xB7 ";
 
 std::string clockText(int& hour) {
     const std::time_t now = std::time(nullptr);
@@ -52,42 +52,44 @@ std::vector<HomeScreen::HeroButton> HomeScreen::heroButtons() {
     std::vector<HeroButton> b;
     switch (model_.heroKind) {
         case HomeModel::HeroKind::Download: {
-            b.push_back({"Downloads", Icon::Download, true, [](MenuSystem& ms) { ms.openDownloads(); }});
+            b.push_back({"Downloads", Icon::Download, true, false, [](MenuSystem& ms) { ms.openDownloads(); }});
             const Downloads::Entry& e = model_.heroDownload;
             if (!e.gameUrl.empty() && !Downloads::IsArtEntry(e.consoleId))
-                b.push_back({"Details", Icon::Info, false, [this](MenuSystem&) { openDownloadGame(model_.heroDownload); }});
+                b.push_back({"Details", Icon::Info, false, true, [this](MenuSystem&) { openDownloadGame(model_.heroDownload); }});
             break;
         }
         case HomeModel::HeroKind::Recent:
-            b.push_back({"Details", Icon::Info, true, [this](MenuSystem&) { openRecent(model_.heroRecent); }});
+            b.push_back({"Details", Icon::Info, true, true, [this](MenuSystem&) { openRecent(model_.heroRecent); }});
             break;
         default:
-            b.push_back({"Rom Sites", Icon::Public, true, [this](MenuSystem&) { if (actions_.openSites) actions_.openSites(); }});
+            b.push_back({"Rom Sites", Icon::Public, true, true, [this](MenuSystem&) { if (actions_.openSites) actions_.openSites(); }});
             break;
     }
     return b;
 }
 
+namespace {
+// A game as the game page's loader takes it (a list item).
+ListItem itemFor(const std::string& title, const std::string& cover, const std::string& url, const std::string& site,
+                 const std::string& console) {
+    ListItem it;
+    it.label = title;
+    it.imagePath = cover;
+    it.downloadUrl = url;
+    it.site = site;
+    it.console = it.consoleName = console;
+    return it;
+}
+}  // namespace
+
 void HomeScreen::openDownloadGame(const Downloads::Entry& e) {
     if (e.gameUrl.empty() || Downloads::IsArtEntry(e.consoleId) || !actions_.openGame) return;
-    ListItem it;
-    it.label = e.title;
-    it.imagePath = e.coverUrl;
-    it.downloadUrl = e.gameUrl;
-    it.site = e.site;
-    it.console = it.consoleName = e.consoleName;
-    actions_.openGame(it, covers_.get(nullptr, e.coverUrl));
+    actions_.openGame(itemFor(e.title, e.coverUrl, e.gameUrl, e.site, e.consoleName), covers_.get(nullptr, e.coverUrl));
 }
 
 void HomeScreen::openRecent(const ui::RecentGame& g) {
     if (g.gameUrl.empty() || !actions_.openGame) return;
-    ListItem it;
-    it.label = g.title;
-    it.imagePath = g.coverUrl;
-    it.downloadUrl = g.gameUrl;
-    it.site = g.site;
-    it.console = it.consoleName = g.consoleName;
-    actions_.openGame(it, covers_.get(nullptr, g.coverUrl));
+    actions_.openGame(itemFor(g.title, g.coverUrl, g.gameUrl, g.site, g.consoleName), covers_.get(nullptr, g.coverUrl));
 }
 
 // ===================== Header ===================== //
@@ -98,15 +100,15 @@ void HomeScreen::drawHeader(SDL_Renderer* r, int off) {
     const ui::LayoutInfo& L = ui::Layout();
     const int W = SCREEN_W, M = L.marginX;
     const int cy = metrics().headerCy - off;
-    if (cy < -40) return;   // scrolled away with the content
+    if (cy < -ui::Kit().pillH) return;   // scrolled away with the content
     int hour = 0;
     const std::string clock = clockText(hour);
     TTF_Font* gf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 11 / 12, Weight::Bold);
     if (L.cls == ui::SizeClass::Portrait) {
-        const int d = 32;
+        const int d = ui::Kit().pillH;   // the badge lines up with the downloads pill
         const SDL_Rect badge{M, cy - d / 2, d, d};
-        FillRoundedRect(r, badge, 10, T().accentPrimary);
-        TTF_Font* pf = GetFont(19, Weight::ExtraBold);
+        FillRoundedRect(r, badge, ui::radius::sm, T().accentPrimary);
+        TTF_Font* pf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 4 / 5, Weight::ExtraBold);
         DrawText(r, pf, "P", badge.x + (d - TextWidth(pf, "P")) / 2, cy - TextHeight(pf) / 2, SDL_Color{4, 32, 28, 255});
         TTF_Font* sf = GetFont(ui::SpecFor(ui::Style::Body, L.cls).size, Weight::Bold);
         const int gx = badge.x + d + 10;
@@ -240,7 +242,7 @@ void HomeScreen::drawHero(SDL_Renderer* r, SDL_Rect box) {
         const int textH = heroText(r, M, 0, textW, box.h / 2, false);
         const int textY = by - 14 - textH;
         const int top = box.y + 50, room = textY - 16 - top;
-        if (room > 60) {
+        if (room > bh) {   // room for a cover worth showing
             const int ch = std::min(room, box.w * 55 / 100), cw = std::min(coverW(ch), box.w - 2 * M);
             const SDL_Rect cr{box.x + (box.w - cw) / 2, top + (room - ch) / 2, cw, ch};
             if (cover) {

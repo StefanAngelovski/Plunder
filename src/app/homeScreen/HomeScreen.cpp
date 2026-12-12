@@ -16,7 +16,8 @@ using namespace HomeIds;
 
 namespace {
 const ThemeColors& T() { return Theme::getInstance().colors(); }
-constexpr Uint32 kRebuildMs = 500, kSweepMs = 5000;
+constexpr Uint32 kRebuildMs = 500, kSweepMs = 5000, kRetryAddedMs = 60000, kShownAgainMs = 1000;
+constexpr Uint32 kSettleMs = 250;   // a drag this long ago is over
 
 // A clip that is the intersection of `want` and the band the content may use.
 void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
@@ -34,11 +35,10 @@ void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
 // "62% · 5 MB of 8 MB · 2.1 MB/s · 2 s", "Paused · 19%".
 std::string HomeIds::StatusOf(const Downloads::Entry& e) {
     using Downloads::State;
-    const std::string dot = " \xC2\xB7 ";
     const std::string pct = e.bytesTotal > 0 ? std::to_string((int)(100 * e.bytesDone / e.bytesTotal)) + "%" : "";
     switch (e.state) {
-        case State::Downloading: return (pct.empty() ? "" : pct + dot) + Downloads::ProgressLine(e);
-        case State::Paused: return "Paused" + (pct.empty() ? "" : dot + pct);
+        case State::Downloading: return (pct.empty() ? "" : pct + kDot) + Downloads::ProgressLine(e);
+        case State::Paused: return "Paused" + (pct.empty() ? "" : kDot + pct);
         case State::Queued: return "Waiting";
         case State::Finishing: return e.status.empty() ? "Installing\xE2\x80\xA6" : e.status;
         default: return e.status;
@@ -56,7 +56,8 @@ HomeScreen::HomeScreen(const ui::RecentGames* recent, Actions actions) : recent_
 // ===================== Data ===================== //
 void HomeScreen::rebuild(bool force) {
     const Uint32 now = SDL_GetTicks();
-    const auto& rec = recent_ ? recent_->all() : std::vector<ui::RecentGame>{};
+    static const std::vector<ui::RecentGame> kNone;
+    const auto& rec = recent_ ? recent_->all() : kNone;
     const long long top = rec.empty() ? -1 : rec.front().openedAt;
     if (!force && now - builtAt_ < kRebuildMs && rec.size() == recentSeen_ && top == recentTop_) return;
     builtAt_ = now;
@@ -72,6 +73,10 @@ void HomeScreen::rebuild(bool force) {
 
 void HomeScreen::maybeLoadAdded() {
     if (!recent_ || recent_->all().empty() || loading_ || !actions_.loadRecentlyAdded) return;
+    // Nothing came back (offline, a site hiccup): ask again after a minute, or when Home shows again.
+    const Uint32 now = SDL_GetTicks();
+    if (added_.empty() && !loadSite_.empty() && (now - answeredAt_ > kRetryAddedMs || now - renderedAt_ > kShownAgainMs))
+        loadSite_.clear();
     const ui::RecentGame& last = recent_->all().front();
     if (last.site.empty() || last.site == loadSite_) return;
     loadSite_ = last.site;
@@ -81,6 +86,7 @@ void HomeScreen::maybeLoadAdded() {
 
 void HomeScreen::setRecentlyAdded(const std::string& site, std::vector<ListItem> games) {
     loading_ = false;
+    answeredAt_ = SDL_GetTicks();
     if (site != loadSite_) return;   // asked for another site since
     addedSite_ = site;
     added_ = std::move(games);
@@ -151,6 +157,8 @@ bool HomeScreen::scrollBy(int dy) {
     if (maxScroll_ <= 0) return false;
     scroll_ = std::max(0.0f, std::min(scroll_ - dy, maxScroll_));
     scrollTarget_ = scroll_;
+    draggedAt_ = SDL_GetTicks();
+    settle_ = true;
     return true;
 }
 
@@ -202,9 +210,8 @@ void HomeScreen::handleTap(int id, MenuSystem& ms) {
         return;
     }
     if (id == kTapHeroCover) {   // the hero's picture: its game page (or Rom Sites on first run)
-        const auto buttons = heroButtons();
-        for (const auto& hb : buttons)
-            if (hb.label == "Details" || hb.label == "Rom Sites") { hb.run(ms); return; }
+        for (const auto& hb : heroButtons())
+            if (hb.opensPage && hb.run) { hb.run(ms); return; }
         return;
     }
     if (id >= kTapRow) {
@@ -252,6 +259,7 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     rebuild(false);
     maybeLoadAdded();
     const Uint32 now = SDL_GetTicks();
+    renderedAt_ = now;
     if (now - sweptAt_ > kSweepMs) { covers_.sweep(); sweptAt_ = now; }
 
     const ui::LayoutInfo& L = ui::Layout();
@@ -259,7 +267,7 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     const int W = SCREEN_W, M = L.marginX;
     Metrics m = metrics();
     if (portrait) {
-        m.heroH = std::min(SCREEN_H * 47 / 100, 470);
+        m.heroH = std::min(SCREEN_H * 47 / 100, W * 9 / 8);   // HomePhone: 430 tall on 390 wide
         m.cover = (W - 2 * M - 2 * m.coverGap) / 3;
         m.dlW = W - 2 * M;
     }
@@ -270,14 +278,20 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     // Where everything goes, in content units (scroll 0).
     TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 5 / 6, Weight::Bold);
     const int headingH = TextHeight(hf);
+    auto rowH = [&](Section s) { return headingH + m.headingGap + (s == Section::Downloading ? m.dlH : m.cover) + 2 * ui::kGridLift; };
+    const auto shown = sections();
+    if (L.cls == ui::SizeClass::Compact && shown.size() > 1) {
+        // Compact: the hero and exactly one row fill the view at rest.
+        const int fill = viewBottom() - m.contentTop - m.sectionGap - rowH(shown[1]);
+        m.heroH = std::max(m.heroH * 7 / 8, std::min(fill, m.heroH * 3 / 2));
+    }
     placed_.clear();
     int y = m.contentTop;
     placed_.push_back({Section::Hero, y, y + m.heroH});
     y += m.heroH + m.sectionGap;
-    for (Section s : sections()) {
+    for (Section s : shown) {
         if (s == Section::Hero) continue;
-        const int itemH = s == Section::Downloading ? m.dlH : m.cover;
-        const int bottom = y + headingH + m.headingGap + itemH + 2 * ui::kGridLift;
+        const int bottom = y + rowH(s);
         placed_.push_back({s, y, bottom});
         y = bottom + m.sectionGap;
     }
@@ -291,12 +305,26 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
         if (std::fabs(scrollTarget_ - scroll_) < 0.5f) scroll_ = scrollTarget_;
         scroll_ = std::min(scroll_, maxScroll_);
     }
+    // At rest only whole rows show above the footer: a row the view would cut is left out
+    // (it shows while the page moves, under the fade). After a drag the page settles on
+    // whole rows: the cut row comes fully in if most of it showed, else goes out.
+    const bool moving = std::fabs(scrollTarget_ - scroll_) > 0.5f || now - draggedAt_ < kSettleMs;
+    auto cutAtFooter = [&](const Placed& p, int o) { return p.s != Section::Hero && p.top - o < viewBottom() && p.bottom - o > viewBottom(); };
+    if (!moving && settle_) {
+        settle_ = false;
+        const int o = (int)std::lround(scroll_);
+        for (const Placed& p : placed_) {
+            if (!cutAtFooter(p, o)) continue;
+            const bool mostlyIn = 2 * (viewBottom() - (p.top - o)) > p.bottom - p.top;
+            scrollTarget_ = std::max(0.0f, std::min((float)(mostlyIn ? p.bottom - viewBottom() : p.top - viewBottom()), maxScroll_));
+        }
+    }
     const int off = (int)std::lround(scroll_);
     const SDL_Rect band{0, 0, W, viewBottom()};
 
     clipTo(r, band, band);
     for (const Placed& p : placed_) {
-        if (p.bottom - off < 0 || p.top - off > band.h) continue;
+        if (p.bottom - off < 0 || p.top - off > band.h || (!moving && cutAtFooter(p, off))) continue;
         if (p.s == Section::Hero) {
             drawHero(r, portrait ? SDL_Rect{0, p.top - off, W, m.heroH} : SDL_Rect{M, p.top - off, W - 2 * M, m.heroH});
             clipTo(r, band, band);
@@ -306,7 +334,7 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
     SDL_RenderSetClipRect(r, nullptr);
     // More below: the content fades out above the footer instead of stopping at a hard edge.
-    if (scroll_ < maxScroll_ - 1) {
+    if (moving && scroll_ < maxScroll_ - 1) {
         const int fh = std::min(56, band.h / 8);
         FillVerticalGradient(r, SDL_Rect{0, band.h - fh, W, fh}, WithAlpha(T().backgroundDark, 0), WithAlpha(T().backgroundDark, 235));
     }

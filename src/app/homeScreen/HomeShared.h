@@ -4,6 +4,7 @@
 #include "../../downloads/DownloadQueue.h"
 
 namespace HomeIds {
+constexpr const char* kDot = " \xC2\xB7 ";   // " · " between parts of a line
 constexpr int kTapMenu = 10;           // the header's menu button (touch, landscape)
 constexpr int kTapHeroButton = 20;     // + the hero button's index
 constexpr int kTapHeroCover = 40;      // the hero's picture

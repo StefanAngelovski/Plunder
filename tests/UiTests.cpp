@@ -363,8 +363,8 @@ int main() {
         HomeModel m = BuildHome(queue, recents, {added});
         CHECK(m.heroKind == HomeModel::HeroKind::Download);
         CHECK(m.heroDownload.gameUrl == "downloading");                 // downloading beats queued
-        CHECK(m.downloading.size() == 2);                               // the queued and the paused one, not the hero, not done
-        CHECK(m.downloading.size() == 2 && m.downloading[0].gameUrl == "queued" && m.downloading[1].gameUrl == "paused");   // active first
+        // The queued and the paused one (not the hero, not the finished one), active first.
+        CHECK(m.downloading.size() == 2 && m.downloading[0].gameUrl == "queued" && m.downloading[1].gameUrl == "paused");
         CHECK(m.recentlyAdded.size() == 1 && m.recentlyAdded[0].downloadUrl == "https://site/new");
         CHECK(m.continueBrowsing.size() == 2);                          // the hero isn't a recent: all of them
         CHECK(BuildHome({entry("q", State::Queued)}, {}, {}).heroKind == HomeModel::HeroKind::Download);
@@ -388,7 +388,6 @@ int main() {
         rg.add(recentGame("a", 1));
         rg.add(recentGame("b", 2));
         rg.add(recentGame("a", 3));                                     // opened again: moves to the front, once
-        CHECK(rg.all().size() == 2);
         CHECK(rg.all().size() == 2 && rg.all()[0].gameUrl == "a" && rg.all()[0].openedAt == 3 && rg.all()[1].gameUrl == "b");
         rg.add(recentGame("", 4));                                      // no URL: ignored
         CHECK(rg.all().size() == 2);
@@ -421,7 +420,6 @@ int main() {
               << R"({"gameUrl":"u1","title":"One again","openedAt":7},{"gameUrl":"u3","coverUrl":"@DIR@/c.png","openedAt":1}]})";
         }
         back.load(path, "/fx");
-        CHECK(back.all().size() == 3);
         CHECK(back.all().size() == 3 && back.all()[0].gameUrl == "u2" && back.all()[1].gameUrl == "u1" && back.all()[1].openedAt == 7);
         CHECK(back.all().size() == 3 && back.all()[2].coverUrl == "/fx/c.png");
         { std::ofstream f(path); f << "not json"; }

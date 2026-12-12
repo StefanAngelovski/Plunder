@@ -11,6 +11,7 @@
 #include "../../utils/include/ImageLoader.h"
 
 namespace {
+constexpr Uint32 kRetryMs = 5000;   // a cover that failed to load is tried again this much later
 constexpr int kWashW = 40;   // the wash's width in pixels: stretched over the hero, it reads as a strong blur
 
 bool cached(const std::string& path) {
@@ -116,7 +117,13 @@ void HomeCovers::drop(Pic& p) {
 SDL_Texture* HomeCovers::get(SDL_Renderer*, const std::string& url) {
     if (url.empty() || (url[0] != '/' && url.rfind("http", 0) != 0)) return nullptr;
     auto it = pics_.find(url);
-    if (it != pics_.end()) { it->second.used = true; return it->second.tex; }
+    if (it != pics_.end()) {
+        Pic& p = it->second;
+        p.used = true;
+        if (p.tex || SDL_GetTicks() - p.failedAt < kRetryMs) return p.tex;
+        drop(p);   // failed a while ago: ask again
+        pics_.erase(it);
+    }
     if (asked_.insert(url).second) {
         std::lock_guard<std::mutex> lock(s_->m);
         s_->want.push_back(url);
@@ -168,6 +175,7 @@ void HomeCovers::pump(SDL_Renderer* renderer) {
             if (p.tex) SDL_SetTextureBlendMode(p.tex, SDL_BLENDMODE_BLEND);
             SDL_FreeSurface(d.full);
         }
+        if (!p.tex) p.failedAt = SDL_GetTicks();
         p.small = d.small;
     }
 }
