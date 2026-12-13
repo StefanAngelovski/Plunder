@@ -169,4 +169,30 @@ int MenuStep(int index, int count, int delta) {
     return ((i + delta) % count + count) % count;
 }
 
+ListWindow ListWindowFor(int count, int rowH, int gap, int viewH, float offset, int cursor, bool reveal) {
+    ListWindow w{0.0f, 0.0f, 0, -1, 0, -1};
+    const int step = std::max(1, rowH + gap);
+    const int contentH = count > 0 ? count * step - gap : 0;
+    w.maxScroll = (float)std::max(0, contentH - viewH);
+    if (reveal && count > 0) {
+        const int c = std::max(0, std::min(count - 1, cursor));
+        offset = RevealScroll((float)(c * step), (float)rowH, (float)viewH, 0.0f, offset, w.maxScroll);
+    }
+    w.offset = std::max(0.0f, std::min(offset, w.maxScroll));
+    if (count <= 0) return w;
+    auto row = [count](float f) { return std::max(0, std::min(count - 1, (int)f)); };
+    const float s = (float)step;
+    w.first = row(std::floor((w.offset - rowH) / s) + 1.0f);
+    w.last = row(std::ceil((w.offset + viewH) / s) - 1.0f);
+    w.firstFull = row(std::ceil(w.offset / s));
+    w.lastFull = row(std::floor((w.offset + viewH - rowH) / s));
+    if (w.firstFull > w.lastFull) w.firstFull = w.lastFull = row(std::round(w.offset / s));
+    return w;
+}
+
+int KeepInWindow(int cursor, const ListWindow& w) {
+    if (w.lastFull < w.firstFull) return cursor;
+    return std::max(w.firstFull, std::min(w.lastFull, cursor));
+}
+
 }  // namespace ui

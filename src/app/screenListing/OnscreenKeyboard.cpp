@@ -2,9 +2,11 @@
 #include "../../platform/Platform.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/Theme.h"
+#include "../../ui/Components.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
+#include "KeyboardMath.h"
 
 OnscreenKeyboard::OnscreenKeyboard()
     : mode(Mode::Letters), caps(false), row(0), col(0) {
@@ -113,14 +115,22 @@ void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, 
         else { SDL_StartTextInput(); g_started = true; }
     }
     g_panelDrawn = true;
-    SDL_Rect panel{x, y, w, 96};
+    // The two lines at the left, Done at the right (the lines ellipsized to leave it room).
+    TTF_Font* tf = ui::Font(ui::Style::Body, Weight::SemiBold);
+    TTF_Font* cf = ui::Font(ui::Style::Caption);
+    const int pad = ui::space::s5, bh = ui::Kit().buttonH;
+    const int textH = TextHeight(tf) + ui::space::s1 + TextHeight(cf);
+    const SDL_Rect panel{x, y, w, 2 * pad + std::max(textH, bh)};
     FillRoundedRect(renderer, panel, ui::radius::lg, Darken(t.cardBackground, 0.25f));
     StrokeRoundedRect(renderer, panel, ui::radius::lg, 1, ui::PanelBorder());
-    DrawText(renderer, ui::Font(ui::Style::Body, Weight::SemiBold), "Type with the Android keyboard", panel.x + 22, panel.y + 18, t.textPrimary);
-    DrawText(renderer, ui::Font(ui::Style::Caption), "Keyboard hidden? Tap here to show it.", panel.x + 22, panel.y + 52, t.textSecondary);
-    SDL_Rect done{panel.x + panel.w - 22 - 130, panel.y + (panel.h - 48) / 2, 130, 48};
-    FillRoundedRect(renderer, done, 12, t.accentPrimary);
-    RenderTextCenteredInBox(renderer, ui::Font(ui::Style::Body, Weight::SemiBold), "Done", done, Color(t.backgroundDark));
+    const int doneW = std::max(bh * 2, ui::ButtonWidth(ui::ButtonKind::Primary, 0, "Done"));
+    const SDL_Rect done{panel.x + panel.w - pad - doneW, panel.y + (panel.h - bh) / 2, doneW, bh};
+    const int tx = panel.x + pad, textW = std::max(0, done.x - ui::space::s4 - tx);
+    const int ty = panel.y + (panel.h - textH) / 2;
+    DrawText(renderer, tf, Ellipsize(tf, "Type with the Android keyboard", textW), tx, ty, t.textPrimary);
+    DrawText(renderer, cf, Ellipsize(cf, "Keyboard hidden? Tap here to show it.", textW), tx, ty + TextHeight(tf) + ui::space::s1,
+             t.textSecondary);
+    ui::Button(renderer, done.x, done.y, ui::ButtonKind::Primary, 0, "Done", false, -1, -1, doneW);
     Touch::AddButton(panel, BUTTON_A);   // show the keyboard again
     Touch::AddButton(done, BUTTON_B);    // finish
 }
@@ -157,10 +167,10 @@ SDL_Rect OnscreenKeyboard::Docked() {
 }
 
 bool OnscreenKeyboard::HandleTap(int id) {
-    if (id < kTapKeys) return false;
+    int r = 0, c = 0;
+    if (!KeyboardMath::FromTapId(id, r, c)) return false;
     OnscreenKeyboard* k = g_shown;
     if (!k) return true;
-    const int r = (id - kTapKeys) / 32, c = (id - kTapKeys) % 32;
     if (r >= (int)k->currentRows.size() || c >= (int)k->currentRows[r].size()) return true;
     k->row = r;
     k->col = c;
@@ -217,28 +227,13 @@ void OnscreenKeyboard::render(SDL_Renderer* renderer, int x, int y, int w) {
                 DrawIcon(renderer, 0xe5d8, cx, cy, icon, caps && !sel ? t.accentPrimary : fg);
             else if (special) RenderTextCentered(renderer, specialFont, code == 0x18 || mode == Mode::Special ? "ABC" : "?123", cx, cy, Color(fg));
             else RenderTextCentered(renderer, keyFont, std::string(1, keys[c]), cx, cy, Color(fg));
-            Touch::AddItem(key, kTapKeys + r * 32 + c);
+            Touch::AddItem(key, KeyboardMath::TapId(r, c));
             c = last;
         }
     }
 }
 
-void OnscreenKeyboard::moveAcross(int delta) {
-    const std::string& keys = currentRows[row];
-    const int n = (int)keys.size();
-    if (delta > 0) {
-        int c = col;
-        while (keys[c] == ' ' && c + 1 < n && keys[c + 1] == ' ') ++c;   // to the end of the space bar
-        col = std::min(c + 1, n - 1);
-    } else {
-        int c = std::max(col - 1, 0);
-        while (c > 0 && keys[c] == ' ' && keys[c - 1] == ' ') --c;       // to the start of the space bar
-        if (keys[col] == ' ' && keys[c] == ' ') {                        // was on it: past it
-            while (c > 0 && keys[c] == ' ') --c;
-        }
-        col = c;
-    }
-}
+void OnscreenKeyboard::moveAcross(int delta) { col = KeyboardMath::MoveAcross(currentRows[row], col, delta); }
 
 bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& showOnscreenKeyboard) {
     if (Platform::UseSystemKeyboard()) {

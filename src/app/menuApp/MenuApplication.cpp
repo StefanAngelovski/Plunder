@@ -819,12 +819,18 @@ void MenuApplication::showNoInternetAndExit() {
     while (!HttpUtils::hasInternet()) {
         Touch::BeginFrame();
         ui::Backdrop(renderer, nullptr);
-        ui::Dialog(renderer, "No internet connection", {"Connect to Wi-Fi to browse ROM sites.", "Press any button to exit."}, {"Exit"}, 0, -1);
+        constexpr int kTapExit = 1;   // the dialog's Exit button
+        ui::Dialog(renderer, "No internet connection", {"Connect to Wi-Fi to browse ROM sites.", "Press any button to exit."}, {"Exit"}, 0,
+                   kTapExit);
         SDL_RenderPresent(renderer);
         SDL_Event e; bool exitLoop = false;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) { running = false; exitLoop = true; break; }
-            if (e.type == SDL_KEYDOWN || e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { running = false; exitLoop = true; break; }
+            const bool tapExit = e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT && [&] {
+                const Touch::Hit hit = Touch::HitTest(e.button.x, e.button.y);
+                return hit.kind == Touch::Hit::Item && hit.value == kTapExit;
+            }();
+            if (e.type == SDL_KEYDOWN || e.type == SDL_CONTROLLERBUTTONDOWN || tapExit) { running = false; exitLoop = true; break; }
         }
         if (exitLoop) return;
         SDL_Delay(16);
@@ -1037,12 +1043,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         openFixtureSearch(start);
         return;
     }
-    // Its Filters sheet ("search-filters"), with the Console list open ("search-filters-list").
-    if ((start == "search-filters" || start == "search-filters-list") && !fixtureItems_.empty()) {
+    // Its Filters sheet ("search-filters"), with the Console list open ("search-filters-list"), or a
+    // long Console list dragged down ("search-filters-scrolled").
+    if ((start == "search-filters" || start == "search-filters-list" || start == "search-filters-scrolled") &&
+        !fixtureItems_.empty()) {
         destinations.at("search")();
         openFixtureSearch("search");
         if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen()))
-            list->showFiltersForScreenshot(start == "search-filters-list" ? "list" : "");
+            list->showFiltersForScreenshot(start.size() > 15 ? start.substr(15) : "");
         return;
     }
     // Settings: "settings-scrolled" (About in view), "settings-clear" (the cache dialog),
@@ -1088,8 +1096,10 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         return;
     }
     // The game grid's Search & filter sheet (sample fields): "grid-filter", "grid-filter-typing"
-    // (the keyboard up), "grid-filter-list" (a field's options open).
-    if (start == "grid-filter" || start == "grid-filter-typing" || start == "grid-filter-list") {
+    // (the keyboard up), "grid-filter-list" (a field's options open), "grid-filter-scrolled" (a long
+    // list of options dragged down), "grid-filter-many" (more fields than fit, dragged down).
+    if (start == "grid-filter" || start == "grid-filter-typing" || start == "grid-filter-list" ||
+        start == "grid-filter-scrolled" || start == "grid-filter-many") {
         openFixtureGames(false);
         if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen()))
             list->showFiltersForScreenshot(start.size() > 11 ? start.substr(12) : "");
@@ -1125,12 +1135,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         return;
     }
     if (start == "menu") { menuSystem->toggleMenu(); return; }
-    // Settings > Artwork with the sample pack list; "artwork-typing": its search keyboard up.
-    if (start == "artwork" || start == "artwork-typing") {
+    // Settings > Artwork with the sample pack list; "artwork-typing": its search keyboard up;
+    // "artwork-downloading": a pack downloading (its progress bar).
+    if (start == "artwork" || start == "artwork-typing" || start == "artwork-downloading") {
         std::ifstream in(Platform::AppPath("fixtures/ui/art-manifest.json"));
         std::stringstream json;
         json << in.rdbuf();
         auto art = std::make_shared<ArtworkScreen>(json.str());
+        if (start == "artwork-downloading") art->showDownloadingForScreenshot("SFC", 0.42f);
         menuSystem->pushScreen(art);
         if (start == "artwork-typing") {
             SDL_Event y;

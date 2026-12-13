@@ -1,7 +1,9 @@
 #include "Sheet.h"
 #include <algorithm>
+#include <cmath>
 #include "Components.h"
 #include "Layout.h"
+#include "LayoutMath.h"
 #include "Tokens.h"
 #include "Type.h"
 #include "../utils/include/Theme.h"
@@ -35,7 +37,7 @@ int SheetPad() {
 SDL_Rect SheetPanel(const std::string& subtitle, int contentH) {
     const LayoutInfo& L = Layout();
     const int p = pad();
-    const int top = portrait() ? kOverlayPillBottom + space::s2 : space::s2;   // Portrait: below the downloads pill
+    const int top = kOverlayPillBottom + space::s2;   // below the downloads pill (a tall sheet ran under it)
     const int bottom = SCREEN_H - L.footerH;
     const int w = portrait() ? SCREEN_W : std::min(SCREEN_W - 2 * L.marginX, L.cls == SizeClass::TV ? 860 : 680);
     const int h = std::min(bottom - top, p + headH(subtitle) + std::max(0, contentH) + p);
@@ -117,32 +119,71 @@ void SheetSegmented(SDL_Renderer* r, SDL_Rect row, const std::string& label, con
 
 int SheetOptionsHeight(int count, int maxRows) { return SheetRowsHeight(std::max(1, std::min(count, maxRows))); }
 
-int SheetOptions(SDL_Renderer* r, SDL_Rect area, const std::vector<std::string>& options, int cursor, int chosen,
-                 int touchIdBase) {
-    const int total = (int)options.size();
-    const int rowH = SheetRowHeight(), gap = SheetRowGap(), step = rowH + gap;
-    const int visible = std::max(1, std::min(total, (area.h + gap) / step));
-    const int first = std::min(std::max(0, cursor - visible / 2), std::max(0, total - visible));
-    const bool bar = total > visible;
-    const int barW = bar ? space::s4 : 0;
+bool SheetScroll::scrollBy(int dyPixels) {
+    // Kept within the last drawn range (the next draw clamps it too: before the first draw
+    // the range isn't known yet).
+    offset = std::max(0.0f, offset - (float)dyPixels);
+    if (maxScroll > 0.0f) offset = std::min(offset, maxScroll);
+    reveal = false;
+    dragged = true;
+    return true;
+}
+
+bool SheetScroll::scrollToFraction(float fraction) {
+    if (maxScroll <= 0.0f) return false;
+    offset = std::max(0.0f, std::min(1.0f, fraction)) * maxScroll;
+    reveal = false;
+    dragged = true;
+    return true;
+}
+
+int SheetScrollbarW() { return space::s4; }
+
+void SheetList(SDL_Renderer* r, SDL_Rect area, int count, int rowH, int& cursor, SheetScroll& scroll,
+               const std::function<void(int index, SDL_Rect row, bool whole)>& drawRow) {
+    const int gap = SheetRowGap(), step = rowH + gap;
+    const ListWindow w = ListWindowFor(count, rowH, gap, area.h, scroll.offset, cursor, scroll.reveal && cursor >= 0);
+    scroll.offset = w.offset;
+    scroll.maxScroll = w.maxScroll;
+    scroll.reveal = false;
+    if (scroll.dragged && cursor >= 0) cursor = KeepInWindow(cursor, w);
+    scroll.dragged = false;
+    const bool bar = w.maxScroll > 0.0f;
+    const int rowW = area.w - (bar ? SheetScrollbarW() : 0);
+    // The focus ring's glow may spill sideways; rows are cut at the area's top and bottom only.
+    const SDL_Rect clip{area.x - space::s3, area.y, area.w + 2 * space::s3, area.h};
+    const int off = (int)std::lround(w.offset);
+    for (int i = w.first; i <= w.last; ++i) {
+        const SDL_Rect row{area.x, area.y + i * step - off, rowW, rowH};
+        const bool whole = row.y >= area.y && row.y + row.h <= area.y + area.h;
+        ClipTo(r, clip, clip);
+        drawRow(i, row, whole);
+    }
+    SDL_RenderSetClipRect(r, nullptr);
+    if (bar) {
+        const SDL_Rect track{area.x + area.w - space::s2, area.y, space::s2, area.h};
+        const int contentH = count * step - gap;
+        DrawScrollbar(r, track.x, track.y, track.h, (float)area.h / std::max(1, contentH), w.offset / w.maxScroll);
+        Touch::AddScrollbar(track);
+    }
+}
+
+void SheetOptions(SDL_Renderer* r, SDL_Rect area, const std::vector<std::string>& options, int& cursor, int chosen,
+                  int touchIdBase, SheetScroll& scroll) {
+    const int rowH = SheetRowHeight();
     TTF_Font* vf = Font(Style::Body);
-    for (int i = 0; i < visible && first + i < total; ++i) {
-        const int idx = first + i;
-        const SDL_Rect row{area.x, area.y + i * step, area.w - barW, rowH};
+    SheetList(r, area, (int)options.size(), rowH, cursor, scroll, [&](int idx, SDL_Rect row, bool whole) {
         const bool on = idx == chosen;
         const int check = on ? rowH * 2 / 5 : 0;
-        ListRow(r, row, nullptr, "", "", {}, -1, idx == cursor, touchIdBase >= 0 ? touchIdBase + idx : -1, "");
+        const int id = touchIdBase >= 0 ? touchIdBase + idx : -1;
+        ListRow(r, row, nullptr, "", "", {}, -1, idx == cursor, whole ? id : -1, "");
+        if (!whole && id >= 0) TouchIn(row, area, id);
         const int inset = ListRowTextInset(rowH);
         const int textW = row.w - 2 * inset - (check ? check + space::s2 : 0);
         DrawText(r, vf, Ellipsize(vf, options[idx], textW), row.x + inset, row.y + (rowH - TextHeight(vf)) / 2,
                  on || idx == cursor ? T().textPrimary : lo());
         if (check) DrawIcon(r, Icon::Check, row.x + row.w - inset - check / 2, row.y + rowH / 2, check, T().accentPrimary);
-    }
-    if (bar) {
-        const int h = visible * step - gap;
-        DrawScrollbar(r, area.x + area.w - space::s2, area.y, h, (float)visible / total, (float)first / std::max(1, total - visible));
-    }
-    return visible;
+    });
 }
 
 }  // namespace ui

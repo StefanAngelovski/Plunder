@@ -114,7 +114,9 @@ bool UseSystemKeyboard() {
 #if defined(PLUNDER_PLATFORM_ANDROID)
     return true;
 #else
-    return false;
+    // The screenshot harness: PLUNDER_SYSTEM_KEYBOARD=1 draws Android's panel instead of the keys.
+    static const bool forced = std::getenv("PLUNDER_SYSTEM_KEYBOARD") != nullptr;
+    return forced;
 #endif
 }
 

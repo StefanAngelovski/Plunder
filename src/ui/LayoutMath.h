@@ -110,6 +110,18 @@ float CenterScroll(float itemStart, float itemSize, float viewSize, float maxScr
 // on each side, within [0, maxScroll].
 float RevealScroll(float itemStart, float itemSize, float viewSize, float peek, float current, float maxScroll);
 
+// A vertical list of `count` rows, rowH tall and gap apart, in a view viewH tall: its scroll
+// offset (clamped to [0, maxScroll]) and the rows in view. reveal: the offset moved the least
+// that shows row `cursor` whole (the D-pad moved it); else left where a drag put it.
+struct ListWindow {
+    float offset, maxScroll;
+    int first, last;           // rows at least partly in view (none: last < first)
+    int firstFull, lastFull;   // rows wholly in view (a view shorter than a row: the nearest row)
+};
+ListWindow ListWindowFor(int count, int rowH, int gap, int viewH, float offset, int cursor, bool reveal);
+// The cursor moved onto the nearest row wholly in view (after a drag scrolled it away).
+int KeepInWindow(int cursor, const ListWindow& w);
+
 // After a drag to `scroll`: the focused item, moved (in its column) to the nearest row
 // that is at least ~80% in view. Items are `step` apart (card + gap) from `lift` on;
 // the view is viewSize long.

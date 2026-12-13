@@ -231,6 +231,7 @@ void GlobalSearchController::openPulldown() {
     else if (sheetFocus_ == 1) { pullOptions_ = siteOptions(); pullIdx_ = siteIdx_; }
     else { pullOptions_ = sortOptions(); pullIdx_ = sortIdx_; }
     pulldown_ = true;
+    pullScroll_.reset();
 }
 
 // A choice in the sheet's pull-down. A console there replaces the chips' choice (the results
@@ -278,6 +279,7 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
             else if (b == BUTTON_LEFTSHOULDER) pullIdx_ = std::max(0, pullIdx_ - 8);
             else if (b == BUTTON_A) choose(pullIdx_);
             else if (b == BUTTON_B) pulldown_ = false;
+            pullScroll_.reveal = true;   // the cursor moved: into view
             return true;
         }
         const bool onSort = sheetFocus_ == 2 && sortSegmented_;   // Sort's options side by side
@@ -380,6 +382,14 @@ bool GlobalSearchController::tap(int id) {
     return true;   // kTapPanel and anything else on the panel: swallowed
 }
 
+bool GlobalSearchController::scrollBy(int dyPixels) {
+    return mode_ == Mode::Filters && pulldown_ && pullScroll_.scrollBy(dyPixels);
+}
+
+bool GlobalSearchController::scrollToFraction(float fraction) {
+    return mode_ == Mode::Filters && pulldown_ && pullScroll_.scrollToFraction(fraction);
+}
+
 bool GlobalSearchController::dragChips(int dx) {
     if (mode_ == Mode::Filters || !showChips() || chips_.empty() || chipsViewW_ <= 0) return false;
     std::vector<int> widths;
@@ -403,13 +413,20 @@ void GlobalSearchController::showFixture(const std::string& text, const std::vec
     focus_ = !typing && !console.empty() ? Focus::Chips : Focus::Results;
 }
 
-void GlobalSearchController::showFiltersFixture(bool list) {
+void GlobalSearchController::showFiltersFixture(const std::string& what) {
     openFilters();
-    if (list) {
-        // No catalog in the harness: a few consoles stand in for its list.
+    if (what == "list" || what == "scrolled") {
+        // No catalog in the harness: consoles stand in for its list ("scrolled": a long one,
+        // dragged down a way, the cursor carried along into view).
         groups_.clear();
-        for (const char* n : {"Game Boy Advance", "Super Nintendo", "PlayStation", "Nintendo 64", "Mega Drive", "Game Boy",
-                              "Nintendo DS", "PSP", "Dreamcast"}) {
+        std::vector<const char*> names{"Game Boy Advance", "Super Nintendo", "PlayStation", "Nintendo 64", "Mega Drive",
+                                       "Game Boy", "Nintendo DS", "PSP", "Dreamcast"};
+        if (what == "scrolled")
+            names.insert(names.end(), {"Game Boy Color", "NES", "Master System", "Game Gear", "Saturn", "PlayStation 2",
+                                       "GameCube", "Wii", "Atari 2600", "Atari 7800", "Neo Geo", "Neo Geo Pocket",
+                                       "TurboGrafx-16", "WonderSwan", "Virtual Boy", "Sega CD", "32X", "3DO", "Jaguar",
+                                       "Lynx", "ColecoVision", "Intellivision"});
+        for (const char* n : names) {
             Catalog::ConsoleGroup g;
             g.name = n;
             g.key = n;
@@ -418,6 +435,7 @@ void GlobalSearchController::showFiltersFixture(bool list) {
         }
         openPulldown();
         pullIdx_ = 2;
+        if (what == "scrolled") pullScroll_.scrollBy(-9 * (ui::SheetRowHeight() + ui::SheetRowGap()));
     }
 }
 
@@ -585,7 +603,7 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
         const SDL_Rect area = ui::Sheet(r, labels[sheetFocus_], "", ui::SheetOptionsHeight(n), kTapBase + kTapClosePull,
                                         kTapBase + kTapPanel);
         const int chosen = sheetFocus_ == 0 ? consoleIdx_ : sheetFocus_ == 1 ? siteIdx_ : sortIdx_;
-        ui::SheetOptions(r, area, pullOptions_, pullIdx_, chosen, kTapBase + kTapOption);
+        ui::SheetOptions(r, area, pullOptions_, pullIdx_, chosen, kTapBase + kTapOption, pullScroll_);
         ui::HintBar(r, {{"DPAD", "Choose"}, {"LR", "Jump"}, {"A", "Select"}, {"B", "Cancel"}});
         return;
     }

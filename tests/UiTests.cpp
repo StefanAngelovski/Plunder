@@ -20,6 +20,8 @@
 #include "../src/app/globalSearch/SearchGroups.h"
 #include "../src/ui/Grid.h"
 #include "../src/app/settingsScreen/SettingsModel.h"
+#include "../src/app/screenListing/KeyboardMath.h"
+#include "../src/app/screenListing/FilterFormIds.h"
 #include "../src/utils/include/Theme.h"
 #include "../src/platform/Platform.h"
 #include <sys/stat.h>
@@ -1082,6 +1084,85 @@ int main() {
         CHECK(read(tpath).find("\"gold\"") != std::string::npos);
         unlink(tpath.c_str());
         CHECK(Theme::accentPresets().size() == 5);
+    }
+
+    // ListWindowFor: a scrolling list's offset and the rows in view (sheet option lists).
+    {
+        // 20 rows 40 tall, 10 apart (step 50) in a 230 view: content 990, max scroll 760.
+        ListWindow w = ListWindowFor(20, 40, 10, 230, 0.0f, 0, false);
+        CHECK(w.maxScroll == 760.0f && w.offset == 0.0f);
+        CHECK(w.first == 0 && w.last == 4);            // row 4 at 200..240: partly in view
+        CHECK(w.firstFull == 0 && w.lastFull == 3);    // row 3 at 150..190
+        w = ListWindowFor(20, 40, 10, 230, 125.0f, 0, false);   // dragged: the cursor stays where it was
+        CHECK(w.offset == 125.0f);
+        CHECK(w.first == 2 && w.last == 7);            // row 2 ends at 140 > 125; row 7 starts at 350 < 355
+        CHECK(w.firstFull == 3 && w.lastFull == 6);    // row 3 at 150; row 6 ends at 340 <= 355
+        CHECK(KeepInWindow(0, w) == 3 && KeepInWindow(19, w) == 6 && KeepInWindow(5, w) == 5);
+        w = ListWindowFor(20, 40, 10, 230, 9999.0f, 0, false);  // clamped
+        CHECK(w.offset == 760.0f && w.last == 19 && w.lastFull == 19);
+        w = ListWindowFor(20, 40, 10, 230, -50.0f, 0, false);
+        CHECK(w.offset == 0.0f);
+        // reveal: the least scroll that shows the cursor's row whole.
+        w = ListWindowFor(20, 40, 10, 230, 0.0f, 10, true);     // row 10 at 500..540
+        CHECK(w.offset == 310.0f && w.lastFull == 10);
+        w = ListWindowFor(20, 40, 10, 230, 600.0f, 10, true);   // from below: row 10 at the top
+        CHECK(w.offset == 500.0f && w.firstFull == 10);
+        w = ListWindowFor(20, 40, 10, 230, 125.0f, 4, true);    // already whole in view: unchanged
+        CHECK(w.offset == 125.0f);
+        // Fits: nothing to scroll; empty list; a view shorter than a row.
+        w = ListWindowFor(3, 40, 10, 230, 40.0f, 2, true);
+        CHECK(w.maxScroll == 0.0f && w.offset == 0.0f && w.first == 0 && w.last == 2 && w.lastFull == 2);
+        w = ListWindowFor(0, 40, 10, 230, 0.0f, 0, true);
+        CHECK(w.maxScroll == 0.0f && w.last < w.first);
+        w = ListWindowFor(5, 40, 10, 30, 55.0f, 0, false);
+        CHECK(w.firstFull >= 0 && w.firstFull == w.lastFull && KeepInWindow(4, w) == w.firstFull);
+    }
+
+    // The on-screen keyboard: tap ids <-> keys, and Left / Right over the space bar.
+    {
+        using namespace KeyboardMath;
+        int row = -1, col = -1;
+        CHECK(FromTapId(TapId(0, 0), row, col) && row == 0 && col == 0);
+        CHECK(FromTapId(TapId(3, 9), row, col) && row == 3 && col == 9);
+        CHECK(FromTapId(TapId(2, 31), row, col) && row == 2 && col == 31);
+        CHECK(!FromTapId(kTapKeys - 1, row, col));
+        CHECK(!FromTapId(0, row, col));
+        CHECK(!FromTapId(TapId(kMaxRows, 0), row, col));       // past the last row: not a key
+        CHECK(TapId(1, 0) != TapId(0, 31) && TapId(1, 0) > TapId(0, 31));
+        const std::string keys = std::string("\x19/") + "     " + ".\x1a";   // ?123 / [space x5] . done
+        // Right: onto the space bar, then over all of it in one step.
+        CHECK(MoveAcross(keys, 0, 1) == 1);
+        CHECK(MoveAcross(keys, 1, 1) == 2);
+        CHECK(MoveAcross(keys, 2, 1) == 7);
+        CHECK(MoveAcross(keys, 4, 1) == 7);    // from the middle of the bar too
+        CHECK(MoveAcross(keys, 8, 1) == 8);    // the last key: stays
+        // Left: onto the bar lands at its start; from the bar, past it.
+        CHECK(MoveAcross(keys, 7, -1) == 2);
+        CHECK(MoveAcross(keys, 2, -1) == 1);
+        CHECK(MoveAcross(keys, 5, -1) == 1);
+        CHECK(MoveAcross(keys, 0, -1) == 0);
+        CHECK(MoveAcross("qwerty", 2, 1) == 3 && MoveAcross("qwerty", 2, -1) == 1);
+        CHECK(MoveAcross("   ab", 3, -1) == 0);       // a bar at the start: its start
+        CHECK(MoveAcross("   ab", 1, -1) == 0);
+    }
+
+    // FilterForm tap ids: every kind decodes back, and the ranges never meet.
+    {
+        namespace F = FilterFormIds;
+        using F::Kind;
+        auto is = [](int id, Kind k, int a, int b) { const F::Tap t = F::Decode(id); return t.kind == k && t.a == a && t.b == b; };
+        CHECK(is(F::Row(0), Kind::Row, 0, 0));
+        CHECK(is(F::Row(F::kMaxRows - 1), Kind::Row, F::kMaxRows - 1, 0));
+        CHECK(is(F::kClosePull, Kind::ClosePull, 0, 0) && is(F::kPanel, Kind::Panel, 0, 0) && is(F::kOutside, Kind::Outside, 0, 0));
+        CHECK(is(F::Option(0), Kind::Option, 0, 0) && is(F::Option(F::kMaxOptions - 1), Kind::Option, F::kMaxOptions - 1, 0));
+        CHECK(is(F::Segment(0, 0), Kind::Segment, 0, 0));
+        CHECK(is(F::Segment(3, 2), Kind::Segment, 3, 2));
+        CHECK(is(F::Segment(F::kMaxFields - 1, F::kMaxSegments - 1), Kind::Segment, F::kMaxFields - 1, F::kMaxSegments - 1));
+        // The field count that used to reach F::kClosePull (old scheme: 500 + field * 16 hit 900 at field 25).
+        for (int f = 0; f < 64; ++f)
+            for (int o = 0; o < F::kMaxSegments; ++o) CHECK(F::Decode(F::Segment(f, o)).kind == Kind::Segment);
+        CHECK(F::Decode(-1).kind == Kind::None && F::Decode(F::kEnd).kind == Kind::None);
+        CHECK(F::Segment(F::kMaxFields - 1, F::kMaxSegments - 1) < F::kEnd);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

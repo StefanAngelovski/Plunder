@@ -12,8 +12,8 @@ class SearchBar {
 public:
     explicit SearchBar(std::string placeholder) : placeholder_(std::move(placeholder)) {}
 
-    // While typing, the keyboard is docked at the bottom above the footer, with a line of its
-    // controls over it (not in touch mode): where that starts. Lists end above it.
+    // While typing, the keyboard is docked at the bottom above the footer (its controls are in the
+    // footer's hints): its top. Lists end above it.
     int keyboardTop() const;
 
     bool typing() const { return typing_; }
@@ -34,7 +34,9 @@ public:
     // ring (the screen's own focus; typing always shows it). Tapping it types (Y), or brings
     // the keyboard back (A).
     void renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing);
-    void renderKeyboard(SDL_Renderer* r);   // call last (on top); only draws while typing
+    // Call last (on top); only draws while typing: the keyboard, and the footer's hints for it
+    // (the controller's keyboard only: none in touch mode, or with Android's own keyboard).
+    void renderKeyboard(SDL_Renderer* r);
 
 private:
     std::string placeholder_;

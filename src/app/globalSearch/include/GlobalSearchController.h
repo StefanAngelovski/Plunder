@@ -1,4 +1,5 @@
 #pragma once
+#include "../../../ui/Sheet.h"
 #include <SDL2/SDL.h>
 
 #include <functional>
@@ -51,6 +52,10 @@ public:
     static constexpr int kTapBase = 2000000;   // ids from kTapBase up are the controller's
     // A sideways finger drag (+ = right): scrolls the chips when they don't fit. True if taken.
     bool dragChips(int dx);
+    // A vertical drag / a finger on the scrollbar while the Filters sheet's list of options is
+    // open: scrolls that list. False otherwise (the hosting screen scrolls its own).
+    bool scrollBy(int dyPixels);
+    bool scrollToFraction(float fraction);
 
     Mode mode() const { return mode_; }
     bool compact() const { return mode_ == Mode::Typing; }
@@ -87,8 +92,9 @@ public:
     // browsing, with `console` chosen (and the focus on the chips) when not "".
     void showFixture(const std::string& text, const std::vector<ListItem>& results, size_t sites, bool typing,
                      const std::string& console);
-    // The screenshot harness: the Filters sheet open (with the Console list when `list`).
-    void showFiltersFixture(bool list);
+    // The screenshot harness: the Filters sheet open; "list": with the Console list open;
+    // "scrolled": a long Console list, dragged down.
+    void showFiltersFixture(const std::string& what);
 
 private:
     struct LiveState {
@@ -144,6 +150,7 @@ private:
     bool pulldown_ = false;
     int pullIdx_ = 0;
     std::vector<std::string> pullOptions_;
+    ui::SheetScroll pullScroll_;   // the open list's scroll
     bool sortSegmented_ = false;  // Sort's options fit side by side (Segmented; set while drawing)
 
     bool liveMode_ = false;

@@ -7,6 +7,7 @@
 #include "../../ui/Type.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Components.h"
+#include "../../platform/Platform.h"
 
 using namespace UiUtils;
 
@@ -73,7 +74,7 @@ void SearchBar::renderKeyboard(SDL_Renderer* r) {
     if (!typing_) return;
     const SDL_Rect k = OnscreenKeyboard::Docked();
     // The hosting screens draw no hints while typing: the keyboard's controls go in the
-    // footer, with the glyphs of the pad in use.
-    ui::HintBar(r, {{"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
+    // footer, with the glyphs of the pad in use (not for a finger, nor Android's keyboard).
+    if (!TouchMode() && !Platform::UseSystemKeyboard()) ui::HintBar(r, {{"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
     keyboard_.render(r, k.x, k.y, k.w);
 }

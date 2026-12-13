@@ -21,6 +21,8 @@ public:
     ArtworkScreen();
     // The screenshot harness: this manifest (JSON) instead of the network's.
     explicit ArtworkScreen(const std::string& fixtureManifest);
+    // The screenshot harness: this pack shown downloading, `progress` of the way.
+    void showDownloadingForScreenshot(const std::string& key, float progress) { fixtureDownloading_[key] = progress; }
     ~ArtworkScreen() override;
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
@@ -58,6 +60,7 @@ private:
     static const char* label(Action a);
     bool moved_ = false;            // the user has moved focus (don't jump to the top buttons)
     std::shared_ptr<Loaded> loaded_;
+    std::map<std::string, float> fixtureDownloading_;   // showDownloadingForScreenshot
     std::map<std::string, bool> hasGames_;   // pack key -> ROM folder has games (checked once)
     bool hasGamesChecked_ = false;
     std::thread loader_;

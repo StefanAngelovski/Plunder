@@ -10,6 +10,7 @@
 // Other imports
 #include "../../../utils/include/UiUtils.h"
 #include "../../ControllerButtons.h"
+#include "../KeyboardMath.h"
 
 
 // OnscreenKeyboard handles state, rendering, and input for the virtual keyboard: a panel of
@@ -31,7 +32,7 @@ public:
     void render(SDL_Renderer* renderer, int x, int y, int w);
     // Touch ids from kTapKeys up are the keys of the keyboard drawn last (MenuSystem::handleTap
     // passes them here first): true if it was one.
-    static constexpr int kTapKeys = 0x7F000000;
+    static constexpr int kTapKeys = KeyboardMath::kTapKeys;
     static bool HandleTap(int id);
     bool handleInput(const SDL_Event& e, std::string& text, bool& showOnscreenKeyboard);
     void setCaps(bool caps);

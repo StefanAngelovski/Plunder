@@ -109,6 +109,8 @@ std::vector<ArtworkScreen::Row> ArtworkScreen::rows() const {
         row.state = Art::StateFor(p, installed, m.keyVersion, qs);
         if (q != queued.end() && q->second.bytesTotal > 0)
             row.progress = std::min(1.0f, (float)q->second.bytesDone / (float)q->second.bytesTotal);
+        auto fixture = fixtureDownloading_.find(p.key);
+        if (fixture != fixtureDownloading_.end()) { row.state = Art::RowState::Downloading; row.progress = fixture->second; }
         switch (row.state) {
             case Art::RowState::Download: row.actions = {Action::Download}; break;
             case Art::RowState::Queued: case Art::RowState::Downloading: row.actions = {Action::View}; break;
@@ -345,12 +347,20 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     // The list, in its band: under the buttons, above the footer (or the keyboard).
     const int bottom = search_.typing() ? search_.keyboardTop() - L.gap : H - L.footerH;
     const SDL_Rect band{0, y, W, std::max(1, bottom - y)};
-    const int rowH = kit.rowH, gap = ui::space::s3, step = rowH + gap;
-    const int contentH = list.empty() ? 0 : (int)list.size() * step - gap;
+    // Rows: two lines; one downloading is a little taller, for its progress bar (as on Downloads).
+    const int rowH = kit.rowH, gap = ui::space::s3;
+    std::vector<int> tops(list.size()), heights(list.size());
+    int contentH = 0;
+    for (size_t i = 0; i < list.size(); ++i) {
+        heights[i] = list[i].state == Art::RowState::Downloading ? ui::ListRowBarHeight(rowH) : rowH;
+        tops[i] = contentH;
+        contentH += heights[i] + gap;
+    }
+    if (!list.empty()) contentH -= gap;
     maxScrollPx_ = std::max(0, contentH - band.h);
     // Controller moves: bring the focused row into view (touch scrolling leaves it alone).
-    if (focus_ >= 0 && focus_ != scrolledToFocus_ && !TouchMode())
-        scrollPx_ = ui::RevealScroll((float)(focus_ * step), (float)rowH, (float)band.h, 0.0f, scrollPx_, (float)maxScrollPx_);
+    if (focus_ >= 0 && focus_ < (int)list.size() && focus_ != scrolledToFocus_ && !TouchMode())
+        scrollPx_ = ui::RevealScroll((float)tops[focus_], (float)heights[focus_], (float)band.h, 0.0f, scrollPx_, (float)maxScrollPx_);
     scrolledToFocus_ = focus_;
     scrollPx_ = std::max(0.0f, std::min(scrollPx_, (float)maxScrollPx_));
 
@@ -363,8 +373,9 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     const int rowW = W - 2 * M - (maxScrollPx_ > 0 ? ui::space::s4 : 0);
     const bool listFocus = !search_.focused() && !search_.typing() && confirmRemove_.empty();
     ui::ClipTo(r, band, band);
-    for (int idx = std::max(0, (int)scrollPx_ / step); idx < (int)list.size(); ++idx) {
-        const SDL_Rect box{M, band.y + idx * step - (int)scrollPx_, rowW, rowH};
+    for (int idx = 0; idx < (int)list.size(); ++idx) {
+        const SDL_Rect box{M, band.y + tops[idx] - (int)scrollPx_, rowW, heights[idx]};
+        if (box.y + box.h <= band.y) continue;
         if (box.y >= band.y + band.h) break;
         const Row& row = list[idx];
         const bool focused = idx == focus_ && listFocus;
@@ -389,15 +400,10 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         ui::ListRow(r, box, nullptr, row.pack.name, info, buttons, row.actions.empty() ? -1 : focusAction_, focused, base, "", 0,
                     infoColor, row.state == Art::RowState::Installed ? Icon::CheckCircle : 0);
         if (!whole) ui::TouchIn(box, band, idx * 10);   // half in view: its visible part focuses it
-        if (row.state == Art::RowState::Downloading) {
-            // A bar after the percentage on the second line.
+        if (row.state == Art::RowState::Downloading) {   // the bar under the two lines, as on Downloads
             const SDL_Rect text = ui::ListRowTextArea(box, false, buttons);
-            TTF_Font* tf = ui::Font(ui::Style::Body, Weight::Bold);
-            const int th = TextHeight(tf), sh = TextHeight(small) + 2;
-            const int sy = box.y + (rowH - th - sh) / 2 + th + 2;
-            const int bx = text.x + TextWidth(small, info) + ui::space::s2;
-            const int bw = std::min(kit.buttonH * 3, text.x + text.w - bx);
-            if (bw > ui::space::s5) ui::Progress(r, SDL_Rect{bx, sy + TextHeight(small) / 2 - 2, bw, ui::space::s1}, row.progress);
+            const int barH = std::max(4, kit.chipH / 5);
+            ui::Progress(r, SDL_Rect{text.x, box.y + box.h - ui::ListRowPad(box.h) - barH, text.w, barH}, row.progress);
         }
     }
     SDL_RenderSetClipRect(r, nullptr);

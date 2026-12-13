@@ -5,6 +5,7 @@
 //  - Asynchronous image downloading & texture creation
 // Drawing is in ListScreenDraw.cpp.
 
+#include "FilterFormIds.h"
 #include <cmath>
 #include "../../utils/include/Touch.h"
 #include "include/ListScreen.h"
@@ -388,10 +389,14 @@ void ListScreen::appendItems(const std::vector<ListItem>& newItems, const Pagina
     // The view stays where it is; the new rows appear below (the grid sees them next frame).
 }
 
+static_assert(FilterForm::kTapBase + FilterFormIds::kEnd <= GlobalSearchController::kTapBase,
+              "FilterForm's tap ids run into global search's");
+
 // --- Scrolling ------------------------------------------------------------------------------
 bool ListScreen::scrollToFraction(float fraction) {
-    if (modalOpen()) return false;
-    if (global && global->mode() == GlobalSearchController::Mode::Filters) return false;
+    // A sheet up: its scrollbar (an open list of options, or the fields), not the grid's.
+    if (modalOpen()) return filterForm->scrollToFraction(fraction);
+    if (global && global->mode() == GlobalSearchController::Mode::Filters) return global->scrollToFraction(fraction);
     fraction = std::max(0.0f, std::min(1.0f, fraction));
     return grid_.scrollBy((int)std::lround(grid_.scroll() - fraction * grid_.maxScroll()));
 }
@@ -403,9 +408,9 @@ bool ListScreen::dragX(int dxPixels) {
 }
 
 bool ListScreen::scrollBy(int dyPixels) {
-    if (modalOpen()) return false;
-    // Filter panel up: drags step through its dropdown (D-pad), not the grid behind.
-    if (global && global->mode() == GlobalSearchController::Mode::Filters) return false;
+    // A sheet up: drags scroll its open list of options (or its fields), not the grid behind.
+    if (modalOpen()) return filterForm->scrollBy(dyPixels);
+    if (global && global->mode() == GlobalSearchController::Mode::Filters) return global->scrollBy(dyPixels);
     return grid_.scrollBy(dyPixels);
 }
 
@@ -450,11 +455,14 @@ void ListScreen::showFiltered(const std::string& search) {
 }
 
 void ListScreen::showFiltersForScreenshot(const std::string& what) {
-    if (global) { global->showFiltersFixture(what == "list"); return; }
-    filterForm = std::make_unique<FilterForm>(
-        std::vector<FilterField>{{"Sort by", {"Most downloaded", "Title A-Z", "Newest"}},
-                                 {"Region", {"Any region", "USA", "Europe", "Japan", "World", "Korea", "China", "Brazil", "Spain"}}},
-        [](const std::string&, const std::vector<int>&) {});
+    if (global) { global->showFiltersFixture(what); return; }
+    std::vector<FilterField> fields{{"Sort by", {"Most downloaded", "Title A-Z", "Newest"}},
+                                    {"Region", {"Any region", "USA", "Europe", "Japan", "World", "Korea", "China", "Brazil", "Spain",
+                                                "Italy", "Germany", "France", "Australia", "Netherlands", "Sweden", "Asia"}}};
+    if (what == "many")   // more fields than fit: the rows scroll
+        for (const char* label : {"Genre", "Language", "Year", "Players", "Rating", "Size"})
+            fields.push_back({label, {std::string("Any ") + label, "One", "Two", "Three", "Four", "Five"}});
+    filterForm = std::make_unique<FilterForm>(std::move(fields), [](const std::string&, const std::vector<int>&) {});
     filterForm->showForScreenshot(what);
 }
 
