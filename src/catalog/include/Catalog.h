@@ -26,7 +26,7 @@ namespace Catalog {
     // Consoles of a site ("Hexrom", "Romspedia"); empty if the site isn't covered.
     std::vector<ListItem> Consoles(const std::string& site);
 
-    // All games of a console (by its URL). Returns false if not covered.
+    // All games of a console (by its URL). Returns false if not covered, or listed without games.
     bool Games(const std::string& site, const std::string& consoleUrl, std::vector<ListItem>& out);
 
     // Games of a console whose title contains every word of `query`

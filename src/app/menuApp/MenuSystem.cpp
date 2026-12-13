@@ -30,8 +30,9 @@ void MenuSystem::render() {
     SDL_RenderPresent(renderer);
 }
 void MenuSystem::openMenuItem(int index) {
-    guide_.close();
+    // No item chosen (a D-pad move, a tap on the panel): the menu stays as it is.
     if (index < 0 || index >= (int)guide_.items().size()) return;
+    guide_.close();
     nav_.bump();   // loads still running belong to the screens being dropped
     if (screenStack.size() > 1) screenStack.resize(1);   // back to Home
     auto open = guide_.items()[index].open;   // copied: the item may rebuild the menu

@@ -450,6 +450,14 @@ void testSteamMedia() {
     checkEq(Art::SteamSearchTerm("Grand. Theft. Auto. V.v 1.0.3179.zip"), "Grand Theft Auto V", "steam term: dotted words, v + version");
     checkEq(Art::SteamSearchTerm("Some.Game.v1.2.3"), "Some Game", "steam term: scene dots");
     checkEq(Art::SteamSearchTerm("Dr. Mario 64"), "Dr. Mario 64", "steam term: a dot in the name stays");
+    // A site's edition Steam doesn't list under that name: the game's own name, tried next.
+    checkEq(Art::SteamBaseName("Warhammer 40,000: Rogue Trader \xE2\x80\x93 Voidfarer Edition"), "Warhammer 40,000: Rogue Trader", "steam base: '- X Edition'");
+    checkEq(Art::SteamBaseName("The Witcher 3: Wild Hunt - Game of the Year Edition"), "The Witcher 3: Wild Hunt", "steam base: '- GOTY Edition'");
+    checkEq(Art::SteamBaseName("Fallout 4: Game of the Year Edition"), "Fallout 4", "steam base: ': X Edition'");
+    checkEq(Art::SteamBaseName("Cyberpunk 2077 Ultimate Edition"), "Cyberpunk 2077", "steam base: 'X Edition' at the end");
+    checkEq(Art::SteamBaseName("Dark Souls Remastered"), "", "steam base: no edition");
+    checkEq(Art::SteamBaseName("Hollow Knight"), "", "steam base: a plain name");
+    checkEq(Art::SteamBaseName("Edition"), "", "steam base: nothing left");
 
     const std::string search = R"({"total":3,"items":[
         {"type":"app","name":"Hollow Knight: Silksong - Official Soundtrack","id":3928720},
@@ -521,7 +529,8 @@ void testSteamMedia() {
         urls.push_back(url);
         if (!online) return std::nullopt;
         if (url.find("storesearch") != std::string::npos)
-            return url.find("Nothing") != std::string::npos ? std::string(R"({"total":0,"items":[]})")
+            return url.find("Nothing") != std::string::npos || url.find("Edition") != std::string::npos ? std::string(R"({"total":0,"items":[]})")
+                 : url.find("Rogue%20Trader") != std::string::npos ? std::string(R"({"total":1,"items":[{"type":"app","name":"Rogue Trader","id":77}]})")
                  : url.find("Old%20Game") != std::string::npos ? std::string(R"({"total":1,"items":[{"type":"app","name":"Old Game Remastered","id":42}]})")
                  : search;
         // The details reply is keyed by the app asked for.
@@ -566,6 +575,13 @@ void testSteamMedia() {
     check(remaster && !remaster->heroUrls.empty() && remaster->logoUrl.empty(), "steam: an edition's logo isn't used");
     auto remaster2 = restarted.Find("Old Game");
     check(remaster2 && remaster2->logoUrl.empty() && urls.size() == 11, "steam: ... nor from the cache");
+    // Not on Steam under the site's edition name: the game's own name instead.
+    auto voidfarer = restarted.Find("Rogue Trader - Voidfarer Edition");
+    check(voidfarer && !voidfarer->heroUrls.empty() && urls.size() == 14 && urls[11].find("Voidfarer") != std::string::npos &&
+          urls[12].find("term=Rogue%20Trader&") != std::string::npos && urls[13].find("appids=77") != std::string::npos,
+          "steam: an edition found under the game's name", urls.size() > 12 ? urls[12] : "");
+    check(voidfarer && voidfarer->logoUrl.empty(), "steam: ... without the logo (it doesn't name the edition)");
+    check(restarted.Find("Rogue Trader - Voidfarer Edition") && urls.size() == 14, "steam: ... cached");
 }
 
 int main() {

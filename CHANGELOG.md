@@ -30,10 +30,19 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Exit is in the menu.** Exit is no longer a tile on Home: open the menu (Guide, or B on Home) and pick Exit, the last item. On Trimui and Knulli that's how you leave Plunder.
 - **Patch notes in Settings.** Patch notes moved from Home to Settings → About, next to Check for updates.
 - **Back on Home opens the menu (Android).** The Back button or gesture on Home opens the menu, the way B does with a controller.
-- **Typing.** The on-screen keyboard fits phones held upright and leaves more room for results on small screens. Long option lists in filter sheets scroll by touch.
+- **Typing.** The on-screen keyboard fits phones held upright and leaves more room for results on small screens. Long option lists in the search Filters sheet scroll by touch.
+- **Filters as chips.** A site's filters (Region, Sort by, Order, Genre) are chips in the same row as the search field, so the games keep all the room. Press Right from the search field to reach them; A opens a chip's list right under it, and a chosen filter lights up. Clear resets them all. On a site's console, the search runs when you press Done.
+- **Faster game pages.** The top of a game page (Steam's wide art and logo) shows as soon as it's downloaded; the screenshots and trailer load after it, all at once.
+- **Smoother backgrounds.** The blurred picture behind the screens is smooth, without blocky steps, even when it comes from a small picture.
 
 ### Fixes
 - Search no longer closes Plunder when a site answers with an error.
+- Hexrom consoles with no games in the catalog (Amiga 500, Amstrad GX4000, Acorn Electron, ...) now list the site's games instead of "Nothing here". Hexrom's new page layout is read too, and its Sort by and Order filters work again (Ascending was ignored).
+- Games a site has no cover for show the site's logo, not a blurry "no cover" picture stretched over the card.
+- Steam art for games named with an edition Steam doesn't list ("Warhammer 40,000: Rogue Trader – Voidfarer Edition" finds "Warhammer 40,000: Rogue Trader").
+- On Home, "Continue browsing" shows as soon as it fits, without scrolling down first.
+- The menu stays open while you move through it with the D-pad (any button used to close it).
+- Android: no more coloured frame around the screen after using a keyboard or some controllers.
 - Leaving Settings while it checks for updates no longer crashes.
 
 ### Improvements in this update

@@ -89,6 +89,38 @@ int main() {
         }
         check(find(page.first, "Pokemon Sword & Shield") != nullptr, "entities decoded in titles");
     });
+    // Hexrom's layout of December 2026: the cards are <article>s, the page links in a <nav>,
+    // the covers in src (no lazy-load data-src).
+    test("hexrom: game list (article cards)", [&] {
+        auto page = hexrom.parseCards(fixture("hexrom/list_amiga.html"), hexrom.definition().games);
+        checkCount(page.first.size(), 12, "games on the page");
+        checkCount(page.second, 326, "page count");
+        if (!page.first.empty()) {
+            checkEq(page.first[0].label, "ThunderCats", "first game");
+            checkEq(page.first[0].downloadUrl, "https://hexrom.com/thundercats/", "its page");
+            checkEq(page.first[0].imagePath, "", "Hexrom's 'no cover' picture dropped (the app shows the site logo)");
+        }
+        const ListItem* withCover = nullptr;
+        for (const auto& g : page.first) if (!g.imagePath.empty()) { withCover = &g; break; }
+        check(withCover && withCover->imagePath.rfind("https://hexrom.com/", 0) == 0, "real covers kept (src)");
+    });
+    // The filter form's values: Hexrom ignores "Ascending" (and sorts descending) — it takes ASC/DESC.
+    test("hexrom: filter url", [&] {
+        const auto& f = hexrom.definition().filters;
+        checkEq(f.url("https://hexrom.com/roms/gameboy-advance/", "zelda", {4, 1, 0, 0}),
+                "https://hexrom.com/roms/gameboy-advance/?search=zelda&genre=&region=Europe&sort_by=title&order=ASC",
+                "Europe, by title, ascending");
+        checkEq(f.url("https://hexrom.com/roms/gameboy-advance/", "", {0, 2, 1, 3}),
+                "https://hexrom.com/roms/gameboy-advance/?search=&genre=Fighting&region=&sort_by=views&order=DESC",
+                "Fighting, most popular, descending");
+    });
+    test("hexrom: game details (December 2026 page)", [&] {
+        GameDetails d = hexrom.parseDetails(fixture("hexrom/details_thundercats.html"));
+        checkEq(d.title, "ThunderCats", "title");
+        check(!d.consoleName.empty(), "console");
+        checkEq(hexrom.parseDownloadLink(fixture("hexrom/download_thundercats.html")),
+                "http://dl4.hexrom.com/rom/amiga500/thundercats-1988-elite-cr-defjam-ccs-_hexrom.com_.zip", "archive link");
+    });
     test("hexrom: game details", [&] {
         GameDetails d = hexrom.parseDetails(fixture("hexrom/details_firered.html"));
         checkEq(d.title, "Pokemon FireRed", "title");

@@ -1,3 +1,4 @@
+#include <cctype>
 #include "GridModel.h"
 #include <algorithm>
 #include "../sitesScreen/SitesModel.h"
@@ -84,6 +85,32 @@ ui::GridMetrics CardMetrics(const ui::GridMetrics& grid, Art::CoverShape shape, 
     m.artH = shape == Art::CoverShape::Wide ? w * 11 / 16 : shape == Art::CoverShape::Square ? w : w * 3 / 2;
     m.cardH = m.artH + std::max(0, textH);
     return m;
+}
+
+// --- Filter chips -------------------------------------------------------------------------
+bool FilterIsPlaceholder(const std::string& option) {
+    std::string low;
+    for (char c : option) low += (char)std::tolower((unsigned char)c);
+    const size_t a = low.find_first_not_of(" -"), b = low.find_last_not_of(' ');
+    if (a == std::string::npos) return true;   // "", "-", "--"
+    low = low.substr(a, b - a + 1);
+    auto word = [&](const char* w) {   // the whole word, alone or followed by more ("Any region")
+        const size_t n = std::char_traits<char>::length(w);
+        return low.compare(0, n, w) == 0 && (low.size() == n || low[n] == ' ');
+    };
+    return word("select") || word("any") || word("all") || word("none") || word("choose");
+}
+
+std::string FilterChipLabel(const FilterField& field, int choice) {
+    if (field.options.empty()) return field.label;
+    const int c = std::max(0, std::min(choice, (int)field.options.size() - 1));
+    if (c == 0 && FilterIsPlaceholder(field.options[0])) return field.label;
+    return field.label + ": " + field.options[c];
+}
+
+bool FiltersChosen(const std::vector<int>& choices) {
+    for (int c : choices) if (c != 0) return true;
+    return false;
 }
 
 }  // namespace GridModel

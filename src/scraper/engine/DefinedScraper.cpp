@@ -37,6 +37,16 @@ int parsePageNumber(const std::string& text) {
     for (char c : text) if (!std::isdigit((unsigned char)c)) return 0;
     return std::stoi(text);
 }
+// A site's stand-in for a missing cover, e.g. Hexrom's ".../images/icon/n/nocover.jpg".
+bool IsPlaceholderCover(const std::string& url) {
+    const size_t slash = url.find_last_of('/');
+    std::string file = url.substr(slash == std::string::npos ? 0 : slash + 1);
+    for (char& c : file) c = (char)std::tolower((unsigned char)c);
+    for (const char* name : {"nocover.", "no-cover.", "no_cover.", "noimage.", "no-image."})
+        if (file.rfind(name, 0) == 0) return true;
+    return false;
+}
+
 }  // namespace
 
 DefinedScraper::DefinedScraper(SiteDefinition definition) : def_(std::move(definition)) {}
@@ -89,6 +99,7 @@ std::pair<std::vector<ListItem>, int> DefinedScraper::parseCards(const std::stri
         g.downloadUrl = pickUrl(page, card, rules.link);
         if (g.label.empty() || g.downloadUrl.empty() || !seen.insert(g.downloadUrl).second) continue;
         g.imagePath = pickUrl(page, card, rules.image);
+        if (IsPlaceholderCover(g.imagePath)) g.imagePath.clear();   // the site's "no cover" picture: show ours
         g.console = pick(page, card, rules.console);
         games.push_back(g);
     }

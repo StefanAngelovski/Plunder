@@ -21,7 +21,6 @@
 #include "../src/ui/Grid.h"
 #include "../src/app/settingsScreen/SettingsModel.h"
 #include "../src/app/screenListing/KeyboardMath.h"
-#include "../src/app/screenListing/FilterFormIds.h"
 #include "../src/utils/include/Theme.h"
 #include "../src/platform/Platform.h"
 #include <sys/stat.h>
@@ -1159,23 +1158,32 @@ int main() {
         CHECK(joined(TypingHints(true, "Done", {{"Y", "Filters"}})) == "A=Keyboard Y=Filters B=Done ");
     }
 
-    // FilterForm tap ids: every kind decodes back, and the ranges never meet.
+    // Filter chips: the label while on the site's "any" option, else "Label: choice"; a field
+    // whose first option is a real choice (Sort by: Date) always shows it.
     {
-        namespace F = FilterFormIds;
-        using F::Kind;
-        auto is = [](int id, Kind k, int a, int b) { const F::Tap t = F::Decode(id); return t.kind == k && t.a == a && t.b == b; };
-        CHECK(is(F::Row(0), Kind::Row, 0, 0));
-        CHECK(is(F::Row(F::kMaxRows - 1), Kind::Row, F::kMaxRows - 1, 0));
-        CHECK(is(F::kClosePull, Kind::ClosePull, 0, 0) && is(F::kPanel, Kind::Panel, 0, 0) && is(F::kOutside, Kind::Outside, 0, 0));
-        CHECK(is(F::Option(0), Kind::Option, 0, 0) && is(F::Option(F::kMaxOptions - 1), Kind::Option, F::kMaxOptions - 1, 0));
-        CHECK(is(F::Segment(0, 0), Kind::Segment, 0, 0));
-        CHECK(is(F::Segment(3, 2), Kind::Segment, 3, 2));
-        CHECK(is(F::Segment(F::kMaxFields - 1, F::kMaxSegments - 1), Kind::Segment, F::kMaxFields - 1, F::kMaxSegments - 1));
-        // The field count that used to reach F::kClosePull (old scheme: 500 + field * 16 hit 900 at field 25).
-        for (int f = 0; f < 64; ++f)
-            for (int o = 0; o < F::kMaxSegments; ++o) CHECK(F::Decode(F::Segment(f, o)).kind == Kind::Segment);
-        CHECK(F::Decode(-1).kind == Kind::None && F::Decode(F::kEnd).kind == Kind::None);
-        CHECK(F::Segment(F::kMaxFields - 1, F::kMaxSegments - 1) < F::kEnd);
+        using namespace GridModel;
+        const FilterField region{"Region", {"Select Region", "USA", "Europe"}};
+        CHECK(FilterChipLabel(region, 0) == "Region");
+        CHECK(FilterChipLabel(region, 2) == "Region: Europe");
+        CHECK(FilterChipLabel(region, 9) == "Region: Europe");   // clamped
+        CHECK(FilterChipLabel(region, -1) == "Region");
+        CHECK(FilterChipLabel({"Region", {"Any region", "Japan"}}, 0) == "Region");
+        CHECK(FilterChipLabel({"Genre", {"All", "RPG"}}, 0) == "Genre");
+        CHECK(FilterChipLabel({"Genre", {"all genres", "RPG"}}, 0) == "Genre");
+        CHECK(FilterChipLabel({"Sort by", {"Date", "Title"}}, 0) == "Sort by: Date");
+        CHECK(FilterChipLabel({"Sort by", {"Date", "Title"}}, 1) == "Sort by: Title");
+        CHECK(FilterChipLabel({"Order", {}}, 0) == "Order");
+        CHECK(FilterIsPlaceholder("Select Genre") && FilterIsPlaceholder("Any") && FilterIsPlaceholder("") && FilterIsPlaceholder("-"));
+        CHECK(!FilterIsPlaceholder("Date") && !FilterIsPlaceholder("Allegro") && !FilterIsPlaceholder("Anyway"));
+        // Any choice off its first option: the chips are filtering (the Clear chip shows).
+        CHECK(!FiltersChosen({0, 0}) && FiltersChosen({0, 2}) && !FiltersChosen({}));
+        // Touch ids: chips, the open list's options and the outside never meet.
+        CHECK(FilterTapOf(FilterTapChip(0)).kind == FilterTap::Chip && FilterTapOf(FilterTapChip(0)).index == 0);
+        CHECK(FilterTapOf(FilterTapChip(kFilterMaxChips - 1)).index == kFilterMaxChips - 1);
+        CHECK(FilterTapOf(FilterTapOption(0)).kind == FilterTap::Option && FilterTapOf(FilterTapOption(0)).index == 0);
+        CHECK(FilterTapOf(FilterTapOption(kFilterMaxOptions - 1)).index == kFilterMaxOptions - 1);
+        CHECK(FilterTapOf(kFilterTapOutside).kind == FilterTap::Outside);
+        CHECK(FilterTapOf(-1).kind == FilterTap::None && FilterTapOf(kFilterTapEnd).kind == FilterTap::None);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

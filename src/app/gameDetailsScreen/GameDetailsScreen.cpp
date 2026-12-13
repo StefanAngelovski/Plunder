@@ -641,68 +641,72 @@ bool GameDetailsScreen::startMedia() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(250));
             }
         }
-        SDL_Surface* shots[kMaxShots] = {};
-        std::string captions[kMaxShots];
-        if (m) {
-            const std::string dir = Platform::AppPath("cache");
-            mkdir(dir.c_str(), 0755);
-            mkdir((dir + "/media").c_str(), 0755);
-            std::vector<std::pair<std::string, std::string>> urls;   // url, caption
-            if (!m->titleUrl.empty()) urls.push_back({m->titleUrl, "Title screen"});
-            if (!m->snapUrl.empty()) urls.push_back({m->snapUrl, "Gameplay"});
-            for (const auto& u : m->shots) urls.push_back({u, "Screenshot"});
-            int n = 0;
-            for (const auto& [url, caption] : urls) {
-                if (n == kMaxShots) break;
-                const std::string path = dir + "/media/" + std::to_string(std::hash<std::string>{}(url)) + ".img";
-                struct stat st{};
-                if (stat(path.c_str(), &st) != 0 || st.st_size == 0) {
-                    Http::Request r;
-                    r.url = url;
-                    r.timeoutSeconds = 30;
-                    r.compressed = false;
-                    if (Http::Download(r, path) != Http::Result::Ok) continue;
-                }
-                SDL_Surface* img = ImageLoader::Load(path);
-                if (!img) { std::remove(path.c_str()); continue; }   // not an image: fetch again next time
-                shots[n] = img;
-                captions[n] = caption;
-                ++n;
+        const std::string dir = Platform::AppPath("cache");
+        mkdir(dir.c_str(), 0755);
+        mkdir((dir + "/media").c_str(), 0755);
+        // A picture from the cache, else downloaded into it; a failed or broken one isn't kept.
+        auto fetchImage = [dir](const std::string& url) -> SDL_Surface* {
+            const std::string path = dir + "/media/" + std::to_string(std::hash<std::string>{}(url)) + ".img";
+            struct stat st{};
+            if (stat(path.c_str(), &st) != 0 || st.st_size == 0) {
+                Http::Request r;
+                r.url = url;
+                r.timeoutSeconds = 30;
+                r.compressed = false;
+                if (Http::Download(r, path) != Http::Result::Ok) { std::remove(path.c_str()); return nullptr; }
             }
-        }
-        // Steam: the wide art for the top of the page (big enough to show sharp), and the logo.
+            SDL_Surface* img = ImageLoader::Load(path);
+            if (!img) std::remove(path.c_str());
+            return img;
+        };
+
+        // 1. The top of the page first (Steam's wide art, big enough to show sharp, and the logo),
+        //    both at once: the page shows them without waiting for the screenshots.
         SDL_Surface* hero = nullptr;
         SDL_Surface* logo = nullptr;
-        SDL_Surface* thumb = nullptr;
         if (m) {
-            const std::string dir = Platform::AppPath("cache") + "/media/";
-            auto fetchImage = [&dir](const std::string& url) -> SDL_Surface* {
-                const std::string path = dir + std::to_string(std::hash<std::string>{}(url)) + ".img";
-                struct stat st{};
-                if (stat(path.c_str(), &st) != 0 || st.st_size == 0) {
-                    Http::Request r;
-                    r.url = url;
-                    r.timeoutSeconds = 30;
-                    r.compressed = false;
-                    if (Http::Download(r, path) != Http::Result::Ok) { std::remove(path.c_str()); return nullptr; }
-                }
-                SDL_Surface* img = ImageLoader::Load(path);
-                if (!img) std::remove(path.c_str());
-                return img;
-            };
+            std::thread logoWorker([&] { if (!m->logoUrl.empty()) logo = fetchImage(m->logoUrl); });
             for (const auto& url : m->heroUrls) {
                 hero = fetchImage(url);
                 if (hero && hero->w >= 800) break;
                 if (hero) { SDL_FreeSurface(hero); hero = nullptr; }
             }
-            if (!m->logoUrl.empty()) logo = fetchImage(m->logoUrl);
-            if (!m->youtubeId.empty()) thumb = fetchImage("https://i.ytimg.com/vi/" + m->youtubeId + "/mqdefault.jpg");
+            logoWorker.join();
+        }
+        {
+            std::lock_guard<std::mutex> lock(job->mutex);
+            job->hero = hero;
+            job->logo = logo;
+            job->media = m;
+            job->done = true;
+        }
+        if (!m) return;
+
+        // 2. The screenshots and the trailer's thumbnail, all downloading at once. The page
+        //    keeps the first kMaxShots that load, in the list's order.
+        std::vector<std::pair<std::string, std::string>> urls;   // url, caption
+        if (!m->titleUrl.empty()) urls.push_back({m->titleUrl, "Title screen"});
+        if (!m->snapUrl.empty()) urls.push_back({m->snapUrl, "Gameplay"});
+        for (const auto& u : m->shots)
+            if (std::none_of(urls.begin(), urls.end(), [&](const auto& e) { return e.first == u; })) urls.push_back({u, "Screenshot"});
+        std::vector<SDL_Surface*> got(urls.size(), nullptr);
+        SDL_Surface* thumb = nullptr;
+        std::vector<std::thread> workers;
+        for (size_t i = 0; i < urls.size(); ++i) workers.emplace_back([&, i] { got[i] = fetchImage(urls[i].first); });
+        if (!m->youtubeId.empty()) workers.emplace_back([&] { thumb = fetchImage("https://i.ytimg.com/vi/" + m->youtubeId + "/mqdefault.jpg"); });
+        for (auto& w : workers) w.join();
+        SDL_Surface* shots[kMaxShots] = {};
+        std::string captions[kMaxShots];
+        int n = 0;
+        for (size_t i = 0; i < urls.size(); ++i) {
+            if (!got[i]) continue;
+            if (n == kMaxShots) { SDL_FreeSurface(got[i]); continue; }
+            shots[n] = got[i];
+            captions[n] = urls[i].second;
+            ++n;
         }
         std::lock_guard<std::mutex> lock(job->mutex);
-        job->hero = hero;
-        job->logo = logo;
         job->trailerThumb = thumb;
-        job->media = m;
         for (int i = 0; i < kMaxShots; ++i) {
             job->shots[i] = shots[i];
             job->captions[i] = captions[i];

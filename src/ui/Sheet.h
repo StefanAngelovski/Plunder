@@ -1,6 +1,5 @@
 #pragma once
-// Form sheets: the Search & filter forms over a game list (FilterForm) and global search's
-// Filters. The kit's look (Dialog's panel, ListRow's glass rows, Segmented, Button), laid out
+// Form sheets: global search's Filters. The kit's look (Dialog's panel, ListRow's glass rows, Segmented, Button), laid out
 // above ui::Layout().footerH: a centred panel on landscape, a bottom sheet on Portrait.
 #include <functional>
 #include <string>

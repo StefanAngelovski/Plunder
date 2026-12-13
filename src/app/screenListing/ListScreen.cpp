@@ -5,7 +5,6 @@
 //  - Asynchronous image downloading & texture creation
 // Drawing is in ListScreenDraw.cpp.
 
-#include "FilterFormIds.h"
 #include <cmath>
 #include "../../utils/include/Touch.h"
 #include "include/ListScreen.h"
@@ -18,6 +17,9 @@
 #include "../../catalog/include/Catalog.h"
 #include "../../scraper/Sites.h"
 #include "GridModel.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
 #include <algorithm>
 
 // --- Constructor ----------------------------------------------------------------------------
@@ -44,8 +46,14 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
             grid_.replace((int)items.size(), keep, found && update && (UiUtils::TouchMode() || keep == before));
         });
     } else if ((scraper = Sites::Create(romSite))) {
-        filterForm = std::make_unique<FilterForm>(scraper->filterFields(),
-            [this](const std::string& search, const std::vector<int>& choices) { runSiteFilter(search, choices); });
+        // The search field searches the site; its filters are chips that apply as they change.
+        searchBar_ = std::make_unique<SearchBar>("Search " + title);
+        siteSearch_ = true;
+        std::vector<FilterField> fields = scraper->filterFields();
+        if (!fields.empty())
+            filterBar_ = std::make_unique<FilterBar>(std::move(fields), [this](const std::vector<int>& choices) {
+                runSiteFilter(searchBar_->text(), choices);
+            });
     }
     textures.resize(items.size(), nullptr);
     resetPages();
@@ -59,10 +67,12 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
         if (pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages && onPageChange && !loadingMore)
             requestPage(pagination.currentPage + 1);
     };
-    // Up from the first row: global search's chips (or field), else the controls row.
+    // Up from the first row: global search's chips (or field), else the filter chips when they
+    // have a line of their own (Portrait), else the controls row (the chips are in it).
     grid_.onLeaveUp = [this]() {
         playMove();
         if (global) { global->focusUp(); return; }
+        if (filterBar_ && ui::Layout().cls == ui::SizeClass::Portrait) { onChips_ = true; filterBar_->focus(); return; }
         onControls_ = true;
         controlsCursor_ = GridModel::EntryCursor(hasSearchSlot(), Art::CurrentCardSize());
     };
@@ -156,6 +166,14 @@ void ListScreen::runSiteFilter(const std::string& search, const std::vector<int>
     filterActive = true;
     auto result = scraper->filterGames(consoleUrl, search, choices, 1);
     applyNewResult(result.first, result.second, true);
+}
+
+// Typing in the search field is done: the site searched when the text changed (with the chips'
+// choices). True when it did (the list was replaced).
+bool ListScreen::finishSiteSearch() {
+    if (!searchBar_ || searchBar_->text() == filterSearch) return false;
+    runSiteFilter(searchBar_->text(), filterBar_ ? filterBar_->choices() : std::vector<int>{});
+    return true;
 }
 
 // The next page: of the site's search / filter results while they're shown, else of the
@@ -293,6 +311,7 @@ SDL_Texture* ListScreen::logoFor(SDL_Renderer* renderer, const std::string& site
 
 void ListScreen::enableGameSearch(const std::string& consoleKey) {
     searchBar_ = std::make_unique<SearchBar>("Search games");
+    siteSearch_ = false;
     searchGames_ = true;
     searchConsoleKey_ = consoleKey;
 }
@@ -391,27 +410,28 @@ void ListScreen::appendItems(const std::vector<ListItem>& newItems, const Pagina
     // The view stays where it is; the new rows appear below (the grid sees them next frame).
 }
 
-static_assert(FilterForm::kTapBase + FilterFormIds::kEnd <= GlobalSearchController::kTapBase,
-              "FilterForm's tap ids run into global search's");
+static_assert(FilterBar::kTapBase + GridModel::kFilterTapEnd < GlobalSearchController::kTapBase,
+              "the filter chips' tap ids run into global search's");
 
 // --- Scrolling ------------------------------------------------------------------------------
 bool ListScreen::scrollToFraction(float fraction) {
     // A sheet up: its scrollbar (an open list of options, or the fields), not the grid's.
-    if (modalOpen()) return filterForm->scrollToFraction(fraction);
+    if (modalOpen()) return filterBar_->scrollToFraction(fraction);
     if (global && global->mode() == GlobalSearchController::Mode::Filters) return global->scrollToFraction(fraction);
     fraction = std::max(0.0f, std::min(1.0f, fraction));
     return grid_.scrollBy((int)std::lround(grid_.scroll() - fraction * grid_.maxScroll()));
 }
 
-// A sideways drag: global search's chip row, when it is wider than the screen.
+// A sideways drag: a chip row (global search's, or the filters), when it is wider than the screen.
 bool ListScreen::dragX(int dxPixels) {
     if (modalOpen()) return false;
+    if (filterBar_) return filterBar_->dragX(dxPixels);
     return global && global->dragChips(dxPixels);
 }
 
 bool ListScreen::scrollBy(int dyPixels) {
     // A sheet up: drags scroll its open list of options (or its fields), not the grid behind.
-    if (modalOpen()) return filterForm->scrollBy(dyPixels);
+    if (modalOpen()) return filterBar_->scrollBy(dyPixels);
     if (global && global->mode() == GlobalSearchController::Mode::Filters) return global->scrollBy(dyPixels);
     return grid_.scrollBy(dyPixels);
 }
@@ -429,7 +449,7 @@ void ListScreen::updateAnalogScroll() {
     const int px = (int)stickCarry_;
     if (px != 0) {
         stickCarry_ -= px;
-        onControls_ = false;
+        onControls_ = onChips_ = false;
         grid_.scrollBy(-px);
     }
 }
@@ -453,7 +473,8 @@ void ListScreen::playMove() {
 
 void ListScreen::showFiltered(const std::string& search) {
     filterSearch = search;
-    filterActive = (bool)filterForm;
+    filterActive = siteSearch_;
+    if (siteSearch_) searchBar_->setText(search);
 }
 
 void ListScreen::showFiltersForScreenshot(const std::string& what) {
@@ -464,8 +485,17 @@ void ListScreen::showFiltersForScreenshot(const std::string& what) {
     if (what == "many")   // more fields than fit: the rows scroll
         for (const char* label : {"Genre", "Language", "Year", "Players", "Rating", "Size"})
             fields.push_back({label, {std::string("Any ") + label, "One", "Two", "Three", "Four", "Five"}});
-    filterForm = std::make_unique<FilterForm>(std::move(fields), [](const std::string&, const std::vector<int>&) {});
-    filterForm->showForScreenshot(what);
+    filterBar_ = std::make_unique<FilterBar>(std::move(fields), [](const std::vector<int>&) {});
+    if (!searchBar_) searchBar_ = std::make_unique<SearchBar>("Search " + title);
+    siteSearch_ = true;
+    onChips_ = true;
+    if (what == "typing") { searchBar_->setText("zel"); searchBar_->startTyping(); onChips_ = false; }
+    if (what == "list" || what == "scrolled") {
+        filterBar_->setChoices({0, 2});   // Region: Europe chosen, so the chip and Clear show it
+        filterBar_->openForScreenshot(1);
+        if (what == "scrolled") filterBar_->scrollBy(-4 * (ui::Kit().chipH + ui::space::s3));
+    }
+    if (what == "many") { filterBar_->setChoices({1, 3}); filterBar_->dragX(-400); }
 }
 
 void ListScreen::showSearchFixture(const std::string& text, const std::vector<ListItem>& results, size_t sites, bool typing,
@@ -492,8 +522,7 @@ void ListScreen::chooseShape(int option) {
 }
 
 void ListScreen::openSearch() {
-    if (searchBar_) searchBar_->startTyping();
-    else if (filterForm) filterForm->show(true);
+    if (searchBar_) { onChips_ = false; searchBar_->startTyping(); }
 }
 
 // The controls row has the focus: Left / Right move along it, A chooses, Down or B go back
@@ -505,12 +534,28 @@ bool ListScreen::handleControls(const SDL_Event& e) {
     switch (e.cbutton.button) {
         case BUTTON_DPAD_LEFT:
         case BUTTON_DPAD_RIGHT: {
-            const int next = StepCursor(controlsCursor_, e.cbutton.button == BUTTON_DPAD_LEFT ? -1 : 1, search);
+            const bool right = e.cbutton.button == BUTTON_DPAD_RIGHT;
+            // The filter chips sit between the search field and the size (on Portrait, under the row).
+            const Slot at = SlotAt(controlsCursor_, search);
+            const bool chipsInRow = filterBar_ && ui::Layout().cls != ui::SizeClass::Portrait;
+            if (chipsInRow && ((right && at.part == Part::Search) || (!right && at.part == Part::Size && at.option == 0))) {
+                onControls_ = false;
+                onChips_ = true;
+                if (right) filterBar_->focusFirst();
+                else filterBar_->focusLast();
+                playMove();
+                return true;
+            }
+            const int next = StepCursor(controlsCursor_, right ? 1 : -1, search);
             if (next != controlsCursor_) playMove();
             controlsCursor_ = next;
             return true;
         }
-        case BUTTON_DPAD_DOWN:
+        case BUTTON_DPAD_DOWN:   // the filter chips when they have a line of their own (Portrait), else the grid
+            onControls_ = false;
+            if (filterBar_ && ui::Layout().cls == ui::SizeClass::Portrait) { onChips_ = true; filterBar_->focus(); }
+            playMove();
+            return true;
         case BUTTON_B:   // back to the grid (B on the grid leaves the screen)
             onControls_ = false;
             playMove();
@@ -532,14 +577,17 @@ void ListScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (global && global->tap(id)) return;
     // A game tapped while the keyboard is up: close it, then open the game.
     if (global && global->compact()) global->finishTyping();
-    if (searchBar_) searchBar_->finishTyping();
-    if (modalOpen()) { filterForm->tap(id); return; }
+    if (searchBar_ && searchBar_->typing()) {
+        searchBar_->finishTyping();
+        if (siteSearch_ && finishSiteSearch()) return;   // a new list: the tap was on the old one
+    }
+    if (modalOpen()) { filterBar_->tap(id); return; }
+    if (filterBar_ && filterBar_->tap(id)) return;
     if (id == kTapBack) { menuSystem.popScreen(); return; }
-    if (id == kTapFilter) { if (filterForm) filterForm->show(true); return; }
     if (id >= kTapSize && id < kTapSize + GridModel::kOptions) { chooseSize(id - kTapSize); return; }
     if (id >= kTapShape && id < kTapShape + GridModel::kOptions) { chooseShape(id - kTapShape); return; }
     if (id < 0 || id >= (int)items.size()) return;
-    onControls_ = false;
+    onControls_ = onChips_ = false;
     grid_.setFocused(id);
     sendA(*this, menuSystem);
 }
@@ -549,12 +597,39 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     // Typing in the search field: it gets everything.
     if (searchBar_ && searchBar_->typing()) {
         searchBar_->handleInput(e);
-        if (searchBar_->changed()) applySearch();
+        const bool changed = searchBar_->changed();
+        if (siteSearch_) { if (!searchBar_->typing()) finishSiteSearch(); }   // the site: when done
+        else if (changed) applySearch();                                      // the catalog: as you type
         return;
     }
-    // Search & filter dialog: gets all input while open.
-    if (modalOpen()) { filterForm->handleInput(e); return; }
+    // A filter chip's list: gets all input while open.
+    if (modalOpen()) { filterBar_->handleInput(e, true); return; }
     if (onControls_ && handleControls(e)) return;
+    if (onChips_ && filterBar_) {
+        if (filterBar_->handleInput(e, true)) return;
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+            const Uint8 b = e.cbutton.button;
+            const bool portrait = ui::Layout().cls == ui::SizeClass::Portrait;
+            if (b == BUTTON_DPAD_UP && portrait) {   // the controls row, above
+                onChips_ = false;
+                onControls_ = true;
+                controlsCursor_ = GridModel::EntryCursor(hasSearchSlot(), Art::CurrentCardSize());
+                playMove();
+                return;
+            }
+            if (b == BUTTON_DPAD_UP) return;   // the top already
+            if ((b == BUTTON_DPAD_LEFT || b == BUTTON_DPAD_RIGHT) && !portrait) {   // past an end: the field, or the size
+                onChips_ = false;
+                onControls_ = true;
+                controlsCursor_ = b == BUTTON_DPAD_LEFT ? GridModel::CursorOf(GridModel::Part::Search, 0, hasSearchSlot())
+                                                        : GridModel::CursorOf(GridModel::Part::Size, 0, hasSearchSlot());
+                playMove();
+                return;
+            }
+            if (b == BUTTON_DPAD_LEFT || b == BUTTON_DPAD_RIGHT) return;
+            if (b == BUTTON_DPAD_DOWN || b == BUTTON_B) { onChips_ = false; playMove(); return; }   // the grid
+        }
+    }
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
     const bool morePages = pagination.totalPages > 1 && pagination.currentPage < pagination.totalPages;
     switch (e.cbutton.button) {
@@ -567,7 +642,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         case BUTTON_LEFTSHOULDER: {   // the previous page's first item
             if (pagination.totalPages <= 1) return;
             const int target = GridModel::PageJump(grid_.focused(), perPage_, (int)items.size(), -1);
-            if (target >= 0) { onControls_ = false; grid_.setFocused(target); playMove(); return; }
+            if (target >= 0) { onControls_ = onChips_ = false; grid_.setFocused(target); playMove(); return; }
             // On the first loaded page: load the one before it in its place.
             if (firstPage_ <= 1 || !scraper) return;
             const int page = firstPage_ - 1;
@@ -579,7 +654,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         case BUTTON_RIGHTSHOULDER: {   // the next page's first item; not loaded yet: load it
             if (pagination.totalPages <= 1) return;
             const int target = GridModel::PageJump(grid_.focused(), perPage_, (int)items.size(), 1);
-            onControls_ = false;
+            onControls_ = onChips_ = false;
             if (target < (int)items.size()) { grid_.setFocused(target); playMove(); }
             else {
                 if (!items.empty()) grid_.setFocused((int)items.size() - 1);
@@ -588,7 +663,7 @@ void ListScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
             return;
         }
     }
-    if (onControls_) return;
+    if (onControls_ || onChips_) return;
     if (e.cbutton.button == BUTTON_DPAD_LEFT || e.cbutton.button == BUTTON_DPAD_RIGHT ||
         e.cbutton.button == BUTTON_DPAD_DOWN || e.cbutton.button == BUTTON_DPAD_UP) {
         const int before = grid_.focused();

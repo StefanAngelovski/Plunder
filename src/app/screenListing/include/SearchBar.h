@@ -24,6 +24,7 @@ public:
     // changed() then says whether the text changed (re-filter).
     bool handleInput(const SDL_Event& e);
     bool changed() { bool c = changed_; changed_ = false; return c; }
+    void setText(const std::string& text) { text_ = text; }   // without changed() (the screenshot harness)
     void startTyping();
     void finishTyping();     // a list item was tapped while typing
     // Controller: Up from the top of the list moves onto the field (A types, Down leaves).

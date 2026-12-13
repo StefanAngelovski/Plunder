@@ -97,7 +97,8 @@ std::string decodeEntities(std::string s) {
 
 const char* kSteamAssets = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/";
 // Version of the cache file format: files without it are fetched again.
-constexpr int kCacheFormat = 5;   // 4: editions and dotted names match (misses retried); 5: no edition logos
+constexpr int kCacheFormat = 6;   // 4: editions and dotted names match (misses retried); 5: no edition logos;
+                                  // 6: "Name – X Edition" found as "Name" (misses retried)
 }  // namespace
 
 bool UsesSteam(const std::string& folderKey) {
@@ -158,6 +159,32 @@ std::string SteamSearchTerm(const std::string& siteTitle) {
     std::string out;
     for (const auto& w : words) out += (out.empty() ? "" : " ") + w;
     return trim(out, " .,-_:");
+}
+
+std::string SteamBaseName(const std::string& term) {
+    auto isEdition = [](const std::string& part) {
+        const std::string l = " " + lower(part) + " ";
+        return l.find(" edition ") != std::string::npos || l.find(" goty ") != std::string::npos;
+    };
+    // "Name – X Edition", "Name - X Edition", "Name: X Edition": the part after the last separator.
+    size_t cut = std::string::npos, after = 0;
+    for (const char* sep : {" \xE2\x80\x93 ", " \xE2\x80\x94 ", " - ", ": "}) {
+        const size_t at = term.rfind(sep);
+        if (at != std::string::npos && (cut == std::string::npos || at > cut)) { cut = at; after = at + std::strlen(sep); }
+    }
+    if (cut != std::string::npos && cut > 0 && isEdition(term.substr(after))) return trim(term.substr(0, cut), " .,-_:");
+    // "Name Ultimate Edition": the last two words.
+    std::vector<std::string> words;
+    {
+        std::istringstream in(term);
+        for (std::string w; in >> w;) words.push_back(w);
+    }
+    if (words.size() >= 3 && lower(words.back()) == "edition") {
+        std::string out;
+        for (size_t i = 0; i + 2 < words.size(); ++i) out += (out.empty() ? "" : " ") + words[i];
+        return trim(out, " .,-_:");
+    }
+    return "";
 }
 
 long long SteamPickApp(const std::string& searchJson, const std::string& term, bool* edition) {
@@ -281,10 +308,21 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
             return m;
         }
     }
-    auto found = fetch_("https://store.steampowered.com/api/storesearch/?term=" + urlEncode(term) + "&l=english&cc=US");
+    auto search = [&](const std::string& t) {
+        return fetch_("https://store.steampowered.com/api/storesearch/?term=" + urlEncode(t) + "&l=english&cc=US");
+    };
+    auto found = search(term);
     if (!found) return std::nullopt;
     bool edition = false;
-    const long long id = SteamPickApp(*found, term, &edition);
+    long long id = SteamPickApp(*found, term, &edition);
+    // "Name – Voidfarer Edition" not on Steam under that name: the game itself ("Name").
+    const std::string base = id == 0 ? SteamBaseName(term) : "";
+    if (!base.empty()) {
+        auto again = search(base);
+        if (!again) return std::nullopt;
+        id = SteamPickApp(*again, base);
+        edition = true;   // its logo names the game, not the site's edition
+    }
     std::optional<Media> m;
     if (id != 0) {
         auto details = fetch_("https://store.steampowered.com/api/appdetails?appids=" + std::to_string(id) +

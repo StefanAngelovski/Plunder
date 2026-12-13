@@ -11,7 +11,7 @@ namespace ui {
 
 // Touch ids are one int space for the whole frame. Ranges in use:
 //   below 1 << 20       screens' own rows, items and buttons (index * 10 + n, 100000+, 1000000+)
-//   1 << 20 ...         FilterForm (FilterFormIds)
+//   1 << 20 ...         FilterBar (GridModel::FilterTap*)
 //   2000000 ...         GlobalSearchController (its items, chips, options)
 //   3000000 ...         ListScreen's controls
 //   kChromeTapBase ...  the app's own chrome over every screen: the Guide menu, the tab bar

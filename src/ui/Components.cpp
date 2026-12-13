@@ -92,7 +92,9 @@ void prune(Uint32 now) {
 }
 
 SDL_Texture* makeCopy(SDL_Renderer* r, SDL_Texture* src, int w, int h, int radius) {
-    return radius >= 0 ? MakeRoundedTexture(r, src, w, h, radius) : MakeBlurredTexture(r, src);
+    // Backdrops: shrunk to 16 pixels across before the blur, so a small cover stretched over the
+    // screen reads as a wash of its colours, not as a blown-up picture.
+    return radius >= 0 ? MakeRoundedTexture(r, src, w, h, radius) : MakeBlurredTexture(r, src, 16);
 }
 
 // The kit's copy of src: rounded to w x h (radius >= 0) or blurred (radius < 0).
@@ -368,14 +370,19 @@ SDL_Rect Toggle(SDL_Renderer* r, int x, int y, bool on, bool focused, int touchI
 }
 
 // ===================== Chips, pills, progress ===================== //
-int ChipWidth(const std::string& label) {
+namespace {
+int chipPad(int h) { return h * 15 / 32; }
+int chipIcon(int h) { return h * 18 / 32; }   // the icon after the label, and its gap
+}  // namespace
+
+int ChipWidth(const std::string& label, Uint32 icon) {
     const int h = Kit().chipH;
-    return TextWidth(Font(Style::Label), label) + 2 * (h * 15 / 32);
+    return TextWidth(Font(Style::Label), label) + 2 * chipPad(h) + (icon ? chipIcon(h) : 0);
 }
 
-SDL_Rect Chip(SDL_Renderer* r, int x, int y, const std::string& label, bool selected, bool focused, int touchId) {
+SDL_Rect Chip(SDL_Renderer* r, int x, int y, const std::string& label, bool selected, bool focused, int touchId, Uint32 icon) {
     const int h = Kit().chipH;
-    const SDL_Rect c{x, y, ChipWidth(label), h};
+    const SDL_Rect c{x, y, ChipWidth(label, icon), h};
     const bool f = showFocus(focused);
     const SDL_Color accent = T().accentPrimary;
     TTF_Font* font = Font(Style::Label);
@@ -386,8 +393,11 @@ SDL_Rect Chip(SDL_Renderer* r, int x, int y, const std::string& label, bool sele
         StrokeRoundedRect(r, c, h / 2, 1, WithAlpha(hi(), 30));
     }
     if (f) DrawFocusRing(r, c, h / 2, hi(), 2, 3);
-    DrawText(r, font, label, c.x + (c.w - TextWidth(font, label)) / 2, c.y + (h - TextHeight(font)) / 2,
-             selected ? onFill(accent) : hi());
+    const SDL_Color fg = selected ? onFill(accent) : hi();
+    const int tw = TextWidth(font, label);
+    const int tx = icon ? c.x + chipPad(h) : c.x + (c.w - tw) / 2;
+    DrawText(r, font, label, tx, c.y + (h - TextHeight(font)) / 2, fg);
+    if (icon) DrawIcon(r, icon, tx + tw + chipIcon(h) / 2 + 1, c.y + h / 2, chipIcon(h), WithAlpha(fg, 200));
     addTouch(c, touchId);
     return c;
 }

@@ -26,7 +26,7 @@
 #include "../../../model/PaginationInfo.h"
 #include "../../../utils/include/HttpUtils.h"   
 #include "../../../scraper/SiteScraper.h"
-#include "FilterForm.h"
+#include "FilterBar.h"
 #include "SearchBar.h"
 #include "../../../utils/include/StringUtils.h"
 #include "../../../utils/include/UiUtils.h"
@@ -38,9 +38,10 @@
 #include "../../../ui/InlineTrailerMath.h"
 
 // A list of games (a console's games on a site, All Sites, a ROM pack's files, global search
-// results): a ui::Grid of ui::Card covers under a ui::Header with a page pill, and above the grid
-// a controls row (Up from the first row): the search field (or the Search & filter button), the
-// card size (S M L) and the cover shape (Portrait Square Wide). Drawing: ListScreenDraw.cpp.
+// results): a ui::Grid of ui::Card covers under a ui::Header with a page pill. Above the grid
+// (Up from the first row): the site's filter chips (FilterBar), and above them the controls
+// row: the search field, the card size (S M L) and the cover shape (Portrait Square Wide).
+// Drawing: ListScreenDraw.cpp.
 class ListScreen : public Screen {
 public:
     SDL_Renderer* renderer;
@@ -58,20 +59,22 @@ private:
     float stickCarry_ = 0.0f;     // sub-pixel stick scrolling left over from the last frame
     Uint32 lastStickTick = 0;
 
-    // The controls row: focused (Up from the first row), and the cursor in it (GridModel slots).
+    // The controls row: focused (Up from the chips, or the first row), and the cursor in it
+    // (GridModel slots). The filter chips' row: focused (Up from the first row).
     bool onControls_ = false;
+    bool onChips_ = false;
     int controlsCursor_ = 0;
     bool hasControls() const { return !global; }
-    bool hasSearchSlot() const { return (bool)searchBar_ || (bool)filterForm; }
+    bool hasSearchSlot() const { return (bool)searchBar_; }
     bool handleControls(const SDL_Event& e);
     void chooseSize(int option);
     void chooseShape(int option);
-    void openSearch();            // the search field types, or the Search & filter dialog opens
+    void openSearch();            // the search field types
     void playMove();
 
-    // Touch ids (cards are 0..n-1; FilterForm and GlobalSearchController have their own ranges).
-    static constexpr int kTapControls = 3000000, kTapBack = kTapControls, kTapFilter = kTapControls + 1,
-                         kTapSize = kTapControls + 10, kTapShape = kTapControls + 20;
+    // Touch ids (cards are 0..n-1; FilterBar and GlobalSearchController have their own ranges).
+    static constexpr int kTapControls = 3000000, kTapBack = kTapControls, kTapSize = kTapControls + 10,
+                         kTapShape = kTapControls + 20;
 
     // Drawing (ListScreenDraw.cpp).
     SDL_Rect drawTop(SDL_Renderer* r);   // header, pill, controls row / search bar; returns the grid's area
@@ -83,7 +86,7 @@ private:
     void drawEmpty(SDL_Renderer* r, const SDL_Rect& area);
     bool imageMode() const;
     bool manySites() const;
-    bool modalOpen() const { return filterForm && filterForm->visible(); }
+    bool modalOpen() const { return filterBar_ && filterBar_->listOpen(); }   // a chip's list
 
     void loadTexture(SDL_Renderer* renderer, int index);
 
@@ -119,10 +122,10 @@ private:
 
     Mix_Chunk* moveSound = nullptr;
 
-    // The site this list belongs to (null for global search), and its
-    // search & filter dialog (Y) with the last search/choices applied.
+    // The site this list belongs to (null for global search), its filter chips (when it has
+    // filters), and the last search / choices applied.
     std::shared_ptr<SiteScraper> scraper;
-    std::unique_ptr<FilterForm> filterForm;
+    std::unique_ptr<FilterBar> filterBar_;
     std::string filterSearch;
     std::vector<int> filterChoices;
     bool filterActive = false;            // the list currently shows filter results from the site
@@ -139,9 +142,13 @@ private:
     void queueCover(int index);
     std::map<std::string, SDL_Texture*> logoTextures;
     SDL_Texture* logoFor(SDL_Renderer* renderer, const std::string& site);
-    // Search field in the controls row. All Sites game lists (searchGames_): searches the catalog for the console's
-    // games; the browsed list (browseItems_) comes back when the field is cleared.
+    // Search field in the controls row. A site's list (siteSearch_): searches the site when typing
+    // is done (Done, or a tap elsewhere). All Sites game lists (searchGames_): searches the catalog
+    // for the console's games as you type; the browsed list (browseItems_) comes back when the
+    // field is cleared.
     std::unique_ptr<SearchBar> searchBar_;
+    bool siteSearch_ = false;
+    bool finishSiteSearch();   // the site searched for the field's new text; false: unchanged
     bool searchGames_ = false;
     std::string searchConsoleKey_;
     bool showingSearch_ = false;            // items are search results; browse list saved below
@@ -174,9 +181,9 @@ public:
     void focusControls();
     // The screenshot harness: the list as if the site's filter had searched for `search`.
     void showFiltered(const std::string& search);
-    // The screenshot harness: the Search & filter sheet open with sample fields ("", "typing",
-    // "list": FilterForm::showForScreenshot), or global search's Filters sheet ("list": its
-    // Console list open).
+    // The screenshot harness: sample filter chips ("" the chips focused, "typing" the search
+    // field typing, "list" the Region chip's list open, "scrolled" that list dragged, "many"
+    // more chips than fit, dragged), or global search's Filters sheet ("list": its Console list open).
     void showFiltersForScreenshot(const std::string& what);
 
     // Allow setting the item selected callbacks after construction

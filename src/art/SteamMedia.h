@@ -17,6 +17,11 @@ bool UsesSteam(const std::string& folderKey);
 // "... GOG. 7z", "... [0100...][v0] NSP", "Name (PC ISO)", "Name | 中文" -> the name.
 std::string SteamSearchTerm(const std::string& siteTitle);
 
+// The game's own name when the search term names an edition Steam may not list:
+// "Name – Voidfarer Edition", "Name: Game of the Year Edition", "Name Ultimate Edition"
+// -> "Name". "" when there is no edition to drop.
+std::string SteamBaseName(const std::string& term);
+
 // The app id of the storesearch result that is the same game (same Key), else of the
 // game re-released ("... Enhanced", "... The Definitive Edition"; *edition = true), 0 if none.
 long long SteamPickApp(const std::string& searchJson, const std::string& term, bool* edition = nullptr);

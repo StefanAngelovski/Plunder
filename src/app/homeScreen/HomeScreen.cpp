@@ -274,6 +274,13 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
         // Compact: the hero and exactly one row fill the view at rest.
         const int fill = viewBottom() - m.contentTop - m.sectionGap - rowH(shown[1]);
         m.heroH = std::max(m.heroH * 7 / 8, std::min(fill, m.heroH * 3 / 2));
+    } else if (!portrait && shown.size() > 1) {
+        // The rows nearly fit: the hero gives up to an eighth of its height so the last one
+        // shows whole at rest, rather than starting below the footer.
+        int total = m.contentTop + m.heroH;
+        for (Section s : shown) if (s != Section::Hero) total += m.sectionGap + rowH(s);
+        const int over = total - viewBottom();
+        if (over > 0 && over <= m.heroH / 8) m.heroH -= over;
     }
     placed_.clear();
     int y = m.contentTop;
@@ -295,9 +302,9 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
         if (std::fabs(scrollTarget_ - scroll_) < 0.5f) scroll_ = scrollTarget_;
         scroll_ = std::min(scroll_, maxScroll_);
     }
-    // At rest only whole rows show above the footer: a row the view would cut is left out
-    // (it shows while the page moves, under the fade). After a drag the page settles on
-    // whole rows: the cut row comes fully in if most of it showed, else goes out.
+    // A row the footer cuts shows in part, fading out above it: there is more below. After a
+    // drag the page settles on whole rows: the cut row comes fully in if most of it showed,
+    // else goes out.
     const bool moving = std::fabs(scrollTarget_ - scroll_) > 0.5f || now - draggedAt_ < kSettleMs;
     auto cutAtFooter = [&](const Placed& p, int o) { return p.s != Section::Hero && p.top - o < viewBottom() && p.bottom - o > viewBottom(); };
     if (!moving && settle_) {
@@ -314,7 +321,7 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
 
     ui::ClipTo(r, band, band);
     for (const Placed& p : placed_) {
-        if (p.bottom - off < 0 || p.top - off > band.h || (!moving && cutAtFooter(p, off))) continue;
+        if (p.bottom - off < 0 || p.top - off > band.h) continue;
         if (p.s == Section::Hero) {
             drawHero(r, portrait ? SDL_Rect{0, p.top - off, W, m.heroH} : SDL_Rect{M, p.top - off, W - 2 * M, m.heroH});
             ui::ClipTo(r, band, band);
@@ -324,7 +331,8 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
     SDL_RenderSetClipRect(r, nullptr);
     // More below: the content fades out above the footer instead of stopping at a hard edge.
-    if (moving && scroll_ < maxScroll_ - 1) {
+    const bool cut = std::any_of(placed_.begin(), placed_.end(), [&](const Placed& p) { return cutAtFooter(p, off); });
+    if ((moving || cut) && scroll_ < maxScroll_ - 1) {
         const int fh = std::min(56, band.h / 8);
         FillVerticalGradient(r, SDL_Rect{0, band.h - fh, W, fh}, WithAlpha(T().backgroundDark, 0), WithAlpha(T().backgroundDark, 235));
     }

@@ -69,9 +69,10 @@ int ToggleHeight();
 
 // --- Chips, pills, progress ---------------------------------------------------------
 // Chip: a tag (genre, size) or, selected, an active filter (accent fill).
+// icon: drawn after the label (a filter chip's dropdown arrow, Clear's cross).
 SDL_Rect Chip(SDL_Renderer* renderer, int x, int y, const std::string& label, bool selected = false,
-              bool focused = false, int touchId = -1);
-int ChipWidth(const std::string& label);
+              bool focused = false, int touchId = -1, Uint32 icon = 0);
+int ChipWidth(const std::string& label, Uint32 icon = 0);
 // Pill: a glass status capsule ("2 downloading · 64%", "Newest", "All downloads").
 // dot.a > 0: a glowing status dot before the text; icon: drawn after the text.
 SDL_Rect Pill(SDL_Renderer* renderer, int x, int y, const std::string& text, SDL_Color dot = SDL_Color{0, 0, 0, 0},

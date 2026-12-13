@@ -7,6 +7,7 @@
 #include <vector>
 #include "../../art/CoverShape.h"
 #include "../../ui/LayoutMath.h"
+#include "../../model/FilterField.h"
 
 namespace GridModel {
 
@@ -47,5 +48,29 @@ int PageJump(int focused, int perPage, int count, int delta);
 // ui::GridFor's columns and card width, with the card as tall as a cover of this shape
 // (Wide ~3:2, Square, Portrait 2:3, as wide as the card) plus textH for its title strip.
 ui::GridMetrics CardMetrics(const ui::GridMetrics& grid, Art::CoverShape shape, int textH);
+
+// --- Filter chips -------------------------------------------------------------------------
+// A site's filter fields, as chips under the search field. A chip reads its label while on the
+// site's "any" option ("Select Region", "Any region", "All"), else "Label: choice"; a field
+// whose first option is a real choice ("Sort by: Date") always shows it.
+bool FilterIsPlaceholder(const std::string& option);
+std::string FilterChipLabel(const FilterField& field, int choice);
+// Any choice off its first option: the chips filter the list (the Clear chip shows).
+bool FiltersChosen(const std::vector<int>& choices);
+
+// The chips' touch ids (offsets from FilterBar::kTapBase): chip i, option j of the open list,
+// and the screen outside the open list.
+constexpr int kFilterMaxChips = 1000, kFilterMaxOptions = 100000;
+constexpr int kFilterOptionBase = kFilterMaxChips, kFilterTapOutside = kFilterOptionBase + kFilterMaxOptions;
+constexpr int kFilterTapEnd = kFilterTapOutside + 1;
+constexpr int FilterTapChip(int i) { return i; }
+constexpr int FilterTapOption(int j) { return kFilterOptionBase + j; }
+struct FilterTap { enum Kind { None, Chip, Option, Outside } kind; int index; };
+constexpr FilterTap FilterTapOf(int id) {
+    if (id < 0 || id >= kFilterTapEnd) return {FilterTap::None, 0};
+    if (id < kFilterOptionBase) return {FilterTap::Chip, id};
+    if (id < kFilterTapOutside) return {FilterTap::Option, id - kFilterOptionBase};
+    return {FilterTap::Outside, 0};
+}
 
 }  // namespace GridModel

@@ -588,7 +588,7 @@ SDL_Texture* MakeBlurredTexture(SDL_Renderer* renderer, SDL_Texture* src, int sm
     SDL_GetTextureScaleMode(src, &prevMode);
     SDL_SetTextureScaleMode(src, SDL_ScaleModeLinear);
     // Halve step by step (each step averages 2x2 pixels: a real box filter), then
-    // stretch back up 4x in one more step so the final upscale is smooth.
+    // grow back up in small steps (below) so the final upscale is smooth.
     SDL_Texture* cur = src;
     auto step = [&](int nw, int nh) -> bool {
         SDL_Texture* t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, nw, nh);
@@ -612,7 +612,13 @@ SDL_Texture* MakeBlurredTexture(SDL_Renderer* renderer, SDL_Texture* src, int sm
         h = std::max(1, h / 2);
         ok = step(w, h);
     }
-    if (ok) ok = step(w * 4, h * 4);
+    // Grow back in 2x steps (each a bilinear pass) to a few hundred pixels: one big stretch
+    // leaves soft squares, small steps give a smooth blur. The last stretch to the screen is small.
+    do {
+        w *= 2;
+        h *= 2;
+        ok = step(w, h);
+    } while (ok && w * 2 <= 640);
     SDL_SetRenderTarget(renderer, prevTarget);
     SDL_SetTextureBlendMode(src, srcBlend);
     SDL_SetTextureScaleMode(src, prevMode);

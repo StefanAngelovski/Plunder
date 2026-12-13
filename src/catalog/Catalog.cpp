@@ -454,6 +454,9 @@ bool Games(const std::string& site, const std::string& consoleUrl, std::vector<L
     if (s == data->sites.end()) return false;
     auto c = s->second.byUrl.find(consoleUrl);
     if (c == s->second.byUrl.end()) return false;
+    // A console listed without its games wasn't crawled: not covered (the site's own list is
+    // fetched), rather than an empty list for a console with thousands of games.
+    if (s->second.consoles[c->second].games.empty()) return false;
     out = s->second.consoles[c->second].games;
     return true;
 }

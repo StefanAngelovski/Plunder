@@ -113,6 +113,13 @@ void testSourcesFor() {
             "https://h/gs https://r/gs https://v/gs", "a known page matches by its catalog title");
     checkEq(urls(Catalog::SourcesFor("Hexrom", "https://h/mmx", "Mega Man X")), "https://h/mmx", "Mega Man X alone");
     checkEq(urls(Catalog::SourcesFor("Hexrom", "https://nowhere", "Golden Sun")), "https://nowhere", "unknown page: only itself");
+
+    // A console the catalog lists without its games (not crawled) isn't covered: the site's own
+    // list is fetched instead of showing an empty one.
+    std::vector<ListItem> games;
+    check(Catalog::Games("Hexrom", "https://h/gba/", games) && games.size() == 5, "a crawled console's games");
+    check(!Catalog::Games("Hexrom", "https://h/uncrawled/", games), "a console without games: not covered");
+    check(!Catalog::Search("Hexrom", "https://h/uncrawled/", "lemmings", games), "searching it: not covered");
 }
 
 void testSiteStats() {

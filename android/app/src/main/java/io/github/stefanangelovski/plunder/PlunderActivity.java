@@ -84,6 +84,9 @@ public class PlunderActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // SDL's surface keeps the focus; after key or D-pad input Android outlines the
+        // focused view, a coloured frame round the whole screen. The app draws its own focus.
+        if (mSurface != null) mSurface.setDefaultFocusHighlightEnabled(false);
         if (savedInstanceState == null) playIntro();
         requestFilesAccess();
         handleOpenDownloads(getIntent());
