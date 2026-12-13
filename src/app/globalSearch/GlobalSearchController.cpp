@@ -6,6 +6,7 @@
 #include "../../catalog/include/LiveSearch.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
+#include "../../ui/Sheet.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
@@ -25,10 +26,7 @@ bool hasText(const std::string& s) { return s.find_first_not_of(' ') != std::str
 
 // Tap ids (offsets from kTapBase): the filter panel, the Filters button, the chips.
 constexpr int kTapOutside = 0, kTapPanel = 1, kTapField = 10, kTapLive = 20, kTapDone = 21, kTapClosePull = 22,
-              kTapFiltersButton = 30, kTapOption = 1000, kTapChip = 100000;
-
-// The on-screen keyboard's panel: 4 rows of 50 + 3 gaps of 8, 16 padding above and below.
-constexpr int kKeyboardH = 256;
+              kTapFiltersButton = 30, kTapSortOption = 40, kTapOption = 1000, kTapChip = 100000;
 
 // Sheet fields: Console, Site, Sort; then the two buttons.
 constexpr int kSheetFields = 3, kSheetLive = 3, kSheetDone = 4, kSheetItems = 5;
@@ -282,10 +280,18 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
             else if (b == BUTTON_B) pulldown_ = false;
             return true;
         }
+        const bool onSort = sheetFocus_ == 2 && sortSegmented_;   // Sort's options side by side
+        const int sorts = (int)sortOptions().size();
         if (b == BUTTON_DPAD_DOWN) sheetFocus_ = (sheetFocus_ + 1) % kSheetItems;
         else if (b == BUTTON_DPAD_UP) sheetFocus_ = (sheetFocus_ + kSheetItems - 1) % kSheetItems;
+        else if (onSort && (b == BUTTON_DPAD_LEFT || b == BUTTON_DPAD_RIGHT)) {
+            const int to = std::max(0, std::min(sorts - 1, sortIdx_ + (b == BUTTON_DPAD_RIGHT ? 1 : -1)));
+            if (to != sortIdx_) { sortIdx_ = to; refresh(); }
+        } else if (b == BUTTON_DPAD_LEFT && sheetFocus_ == kSheetDone) sheetFocus_ = kSheetLive;
+        else if (b == BUTTON_DPAD_RIGHT && sheetFocus_ == kSheetLive) sheetFocus_ = kSheetDone;
         else if (b == BUTTON_A) {
-            if (sheetFocus_ < kSheetFields) openPulldown();
+            if (onSort) { sortIdx_ = (sortIdx_ + 1) % sorts; refresh(); }
+            else if (sheetFocus_ < kSheetFields) openPulldown();
             else if (sheetFocus_ == kSheetLive) { startLive(); mode_ = Mode::Browsing; keyboardOpen_ = false; }
             else mode_ = keyboardOpen_ ? Mode::Typing : Mode::Browsing;
         } else if (b == BUTTON_B || b == BUTTON_X) {
@@ -354,6 +360,9 @@ bool GlobalSearchController::tap(int id) {
     if (t >= kTapOption) {
         const int idx = t - kTapOption;
         if (pulldown_ && idx < (int)pullOptions_.size()) choose(idx);
+    } else if (t >= kTapSortOption && t < kTapSortOption + (int)sortOptions().size()) {
+        sheetFocus_ = 2;
+        if (sortIdx_ != t - kTapSortOption) { sortIdx_ = t - kTapSortOption; refresh(); }
     } else if (t >= kTapField && t < kTapField + kSheetFields) {
         const int field = t - kTapField;
         if (pulldown_ && sheetFocus_ == field) pulldown_ = false;   // tap the open field again: close it
@@ -394,11 +403,29 @@ void GlobalSearchController::showFixture(const std::string& text, const std::vec
     focus_ = !typing && !console.empty() ? Focus::Chips : Focus::Results;
 }
 
+void GlobalSearchController::showFiltersFixture(bool list) {
+    openFilters();
+    if (list) {
+        // No catalog in the harness: a few consoles stand in for its list.
+        groups_.clear();
+        for (const char* n : {"Game Boy Advance", "Super Nintendo", "PlayStation", "Nintendo 64", "Mega Drive", "Game Boy",
+                              "Nintendo DS", "PSP", "Dreamcast"}) {
+            Catalog::ConsoleGroup g;
+            g.name = n;
+            g.key = n;
+            g.games = 1200;
+            groups_.push_back(g);
+        }
+        openPulldown();
+        pullIdx_ = 2;
+    }
+}
+
 // ---- Layout and text for the host screen -------------------------------------------------
 
 int GlobalSearchController::barHeight() const { return ui::Kit().buttonH; }
 int GlobalSearchController::chipsHeight() const { return ui::Kit().chipH + 2 * ui::space::s1; }
-int GlobalSearchController::keyboardTop() const { return SCREEN_H - ui::Layout().footerH - kKeyboardH; }
+int GlobalSearchController::keyboardTop() const { return OnscreenKeyboard::Docked().y; }
 
 std::string GlobalSearchController::title() const { return "Search"; }
 
@@ -543,84 +570,44 @@ void GlobalSearchController::renderChips(SDL_Renderer* r, SDL_Rect band) {
 }
 
 void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
-    const ThemeColors& t = Theme::getInstance().colors();
     if (mode_ == Mode::Typing) {
         // Keyboard docked above the footer, which lists its controls (ListScreen::drawFooter).
-        const int kbW = PanelWidth(712);
-        keyboard_.render(r, GetFont(20), (SCREEN_W - kbW) / 2, keyboardTop() + 16, kbW, 224);
+        const SDL_Rect k = OnscreenKeyboard::Docked();
+        keyboard_.render(r, k.x, k.y, k.w);
         return;
     }
     if (mode_ != Mode::Filters) return;
 
-    DrawScrim(r);
-    const int w = PanelWidth(640), h = 420;
-    const int x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 10;
-    // Taps: nothing behind the panel (the game grid) can be hit; outside closes it.
-    Touch::Block();
-    Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, kTapBase + kTapOutside);
-    Touch::AddItem(SDL_Rect{x, y, w, h}, kTapBase + kTapPanel);
-    DrawPanel(r, SDL_Rect{x, y, w, h}, 24);
-    DrawText(r, GetFont(24, true), "Filters", x + 32, y + 26, t.textPrimary);
-    DrawText(r, GetFont(15), "Apply to every site", x + 32, y + 60, t.textSecondary);
-
-    TTF_Font* lf = GetFont(17);
-    TTF_Font* vf = GetFont(18);
-    const char* labels[kSheetFields] = {"Console", "Site", "Sort"};
-    const std::string values[kSheetFields] = {consoleOptions()[consoleIdx_], siteOptions()[siteIdx_], sortOptions()[sortIdx_]};
-    const int fieldX = x + 150, fieldW = w - 150 - 32, rowsTop = y + 96, step = 58;
-    for (int i = 0; i < kSheetFields; ++i) {
-        SDL_Rect field{fieldX, rowsTop + i * step, fieldW, 46};
-        bool f = sheetFocus_ == i && !pulldown_;
-        DrawText(r, lf, labels[i], x + 32, field.y + (field.h - TextHeight(lf)) / 2, f ? t.textPrimary : t.textSecondary);
-        FillRoundedRect(r, field, 12, f ? Lighten(t.backgroundDark, 0.06f) : WithAlpha(t.backgroundDark, 170));
-        if (f) DrawFocusRing(r, field, 12, t.accentPrimary, 2, 2);
-        DrawText(r, vf, Ellipsize(vf, values[i], fieldW - 50), field.x + 16, field.y + (field.h - TextHeight(vf)) / 2, t.textPrimary);
-        for (int k = 0; k < 5; ++k)   // chevron
-            FillRoundedRect(r, SDL_Rect{field.x + field.w - 29 + k, field.y + field.h / 2 - 2 + k, 11 - 2 * k, 2}, 0, t.textSecondary);
-        Touch::AddItem(SDL_Rect{x + 16, field.y - 4, fieldX + fieldW - x - 16, field.h + 8}, kTapBase + kTapField + i);
-    }
-
-    // Buttons
-    SDL_Rect live{x + 32, y + h - 32 - 50, 260, 50};
-    SDL_Rect done{x + w - 32 - 160, y + h - 32 - 50, 160, 50};
-    bool fLive = sheetFocus_ == kSheetLive && !pulldown_, fDone = sheetFocus_ == kSheetDone && !pulldown_;
-    FillRoundedRect(r, live, 14, fLive ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
-    if (fLive) DrawFocusRing(r, live, 14, t.accentPrimary, 3, 3);
-    RenderTextCenteredInBox(r, GetFont(17, true), "Search sites live", live, Color(fLive ? t.backgroundDark : t.textPrimary));
-    FillRoundedRect(r, done, 14, fDone ? t.accentPrimary : Lighten(t.cardBackground, 0.10f));
-    if (fDone) DrawFocusRing(r, done, 14, t.accentPrimary, 3, 3);
-    RenderTextCenteredInBox(r, GetFont(17, true), "Done", done, Color(fDone ? t.backgroundDark : t.textPrimary));
-    Touch::AddItem(live, kTapBase + kTapLive);
-    Touch::AddItem(done, kTapBase + kTapDone);
-
+    static const char* const labels[kSheetFields] = {"Console", "Site", "Sort"};
     if (pulldown_) {
-        const int maxVisible = 7, itemH = 40;
-        int total = (int)pullOptions_.size();
-        int visible = std::min(maxVisible, total);
-        int first = std::min(std::max(0, pullIdx_ - visible / 2), std::max(0, total - visible));
-        SDL_Rect list{fieldX, rowsTop + sheetFocus_ * step + 50, fieldW, visible * itemH + 12};
-        if (list.y + list.h > SCREEN_H - 20) list.y = rowsTop + sheetFocus_ * step - list.h - 4;
-        // An open list: a tap anywhere else closes it (the fields stay tappable).
-        Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, kTapBase + kTapClosePull);
-        for (int i = 0; i < kSheetFields; ++i)
-            Touch::AddItem(SDL_Rect{x + 16, rowsTop + i * step - 4, fieldX + fieldW - x - 16, 54}, kTapBase + kTapField + i);
-        Touch::AddItem(list, kTapBase + kTapPanel);
-        DrawShadow(r, list, 14, 24, 150, 8);
-        FillRoundedRect(r, list, 14, Lighten(t.cardBackground, 0.06f));
-        StrokeRoundedRect(r, list, 14, 1, WithAlpha(t.textPrimary, 26));
-        for (int i = 0; i < visible; ++i) {
-            int idx = first + i;
-            SDL_Rect row{list.x + 6, list.y + 6 + i * itemH, list.w - 12 - (total > visible ? 12 : 0), itemH};
-            bool sel = idx == pullIdx_;
-            if (sel) FillRoundedRect(r, row, 10, WithAlpha(t.accentPrimary, 60));
-            Touch::AddItem(row, kTapBase + kTapOption + idx);
-            DrawText(r, vf, Ellipsize(vf, pullOptions_[idx], row.w - 24), row.x + 14, row.y + (itemH - TextHeight(vf)) / 2,
-                     sel ? t.textPrimary : t.textSecondary);
-        }
-        if (total > visible)
-            DrawScrollbar(r, list.x + list.w - 14, list.y + 8, list.h - 16, (float)visible / total, (float)first / std::max(1, total - visible));
-        DrawHints(r, {{"DPAD", "Choose"}, {"LR", "Jump"}, {"A", "Select"}, {"B", "Cancel"}});
-    } else {
-        DrawHints(r, {{"DPAD", "Move"}, {"A", "Select"}, {"B", "Close"}});
+        // The field's options in the sheet: a tap outside goes back to the fields.
+        const int n = (int)pullOptions_.size();
+        const SDL_Rect area = ui::Sheet(r, labels[sheetFocus_], "", ui::SheetOptionsHeight(n), kTapBase + kTapClosePull,
+                                        kTapBase + kTapPanel);
+        const int chosen = sheetFocus_ == 0 ? consoleIdx_ : sheetFocus_ == 1 ? siteIdx_ : sortIdx_;
+        ui::SheetOptions(r, area, pullOptions_, pullIdx_, chosen, kTapBase + kTapOption);
+        ui::HintBar(r, {{"DPAD", "Choose"}, {"LR", "Jump"}, {"A", "Select"}, {"B", "Cancel"}});
+        return;
     }
+
+    const int rowH = ui::SheetRowHeight(), gap = ui::SheetRowGap();
+    const int contentH = ui::SheetRowsHeight(kSheetFields) + ui::space::s5 + ui::Kit().buttonH;
+    const SDL_Rect area = ui::Sheet(r, "Filters", "Apply to every site", contentH, kTapBase + kTapOutside, kTapBase + kTapPanel);
+    const std::string values[kSheetFields] = {consoleOptions()[consoleIdx_], siteOptions()[siteIdx_], sortOptions()[sortIdx_]};
+    sortSegmented_ = ui::SheetSegmentedFits(labels[2], sortOptions(), area.w);
+    for (int i = 0; i < kSheetFields; ++i) {
+        const SDL_Rect row{area.x, area.y + i * (rowH + gap), area.w, rowH};
+        const bool f = sheetFocus_ == i;
+        if (i == 2 && sortSegmented_) ui::SheetSegmented(r, row, labels[i], sortOptions(), sortIdx_, f, kTapBase + kTapSortOption);
+        else ui::SheetField(r, row, labels[i], values[i], f, kTapBase + kTapField + i);
+    }
+    // The buttons along the bottom: Search sites live at the left, Done at the right.
+    const int by = area.y + area.h - ui::Kit().buttonH;
+    const int doneW = std::max(ui::Kit().buttonH * 2, ui::ButtonWidth(ui::ButtonKind::Primary, 0, "Done"));
+    ui::Button(r, area.x + area.w - doneW, by, ui::ButtonKind::Primary, 0, "Done", sheetFocus_ == kSheetDone, kTapBase + kTapDone, -1, doneW);
+    const int liveW = std::min(area.w - doneW - ui::space::s3, ui::ButtonWidth(ui::ButtonKind::Secondary, Icon::Public, "Search sites live"));
+    ui::Button(r, area.x, by, ui::ButtonKind::Secondary, Icon::Public, "Search sites live", sheetFocus_ == kSheetLive,
+               kTapBase + kTapLive, -1, liveW);
+    if (sheetFocus_ == 2 && sortSegmented_) ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Next"}, {"B", "Close"}});
+    else ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Select"}, {"B", "Close"}});
 }

@@ -73,6 +73,22 @@ int ColumnWidth(SizeClass cls) {
     }
 }
 
+KeyboardMetrics KeyboardFor(SizeClass cls, int availW) {
+    KeyboardMetrics k{0, 50, 8, 16, 0, 0};
+    int maxKeyW = 64;
+    switch (cls) {
+        case SizeClass::Compact: k.keyH = 36; k.gap = 5; k.pad = 8; maxKeyW = 56; break;
+        case SizeClass::Portrait: k.keyH = 48; k.gap = 5; k.pad = 8; break;
+        case SizeClass::TV: k.keyH = 60; k.gap = 10; k.pad = 20; maxKeyW = 76; break;
+        case SizeClass::Handheld: break;
+    }
+    constexpr int cols = 10, rows = 4;
+    k.keyW = std::max(1, std::min(maxKeyW, (availW - 2 * k.pad - (cols - 1) * k.gap) / cols));
+    k.width = cols * k.keyW + (cols - 1) * k.gap + 2 * k.pad;
+    k.height = rows * k.keyH + (rows - 1) * k.gap + 2 * k.pad;
+    return k;
+}
+
 GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, SizeClass cls) {
     const int gap = (cls == SizeClass::Compact || cls == SizeClass::Portrait) ? 16 : 24;
     int columns;

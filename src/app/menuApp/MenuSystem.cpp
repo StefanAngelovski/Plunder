@@ -31,6 +31,7 @@ void MenuSystem::openMenuItem(int index) {
     if (open) open();
 }
 void MenuSystem::handleTap(int id) {
+    if (OnscreenKeyboard::HandleTap(id)) return;   // a key of the keyboard on screen
     if (guide_.isOpen()) { openMenuItem(guide_.handleTap(id)); return; }
     const int tab = tabs_.handleTap(id);
     if (tab >= 0) { openMenuItem(tab); return; }

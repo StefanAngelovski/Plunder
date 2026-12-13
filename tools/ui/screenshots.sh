@@ -11,7 +11,11 @@
 #          (the middle rows: accent, effects, intro), settings-themes,
 #          settings-folders, settings-archive, settings-vimm (its sub-screens; settings-folders-edit,
 #          settings-archive-typing, settings-vimm-typing with the keyboard up), patch-notes (sample notes, offline);
-#          search (global search results with the console chips), search-typing (the keyboard up), search-filtered (a console chip chosen);
+#          search (global search results with the console chips), search-typing (the keyboard up), search-filtered (a console chip chosen),
+#          search-filters, search-filters-list (its Filters sheet, the Console list open);
+#          grid-filter, grid-filter-typing, grid-filter-list (the game grid's Search & filter sheet with sample fields: the keyboard
+#          up, a field's options open); artwork, artwork-typing (Settings > Artwork, sample packs); loading (a loading screen);
+#          toast (the "Saved" message over Home);
 #          kit, kit-controls, kit-cards, kit-rows, kit-dialog, kit-touch (the UI kit gallery), kit-grid, kit-grid-scrolled.
 # Sizes:   set SIZES="640x480 1080x2400" to take fewer (default: the 8 below).
 # Grid:    PLUNDER_COVER_SHAPE=wide|square|portrait and PLUNDER_CARD_SIZE=small|medium|big (docker -e)

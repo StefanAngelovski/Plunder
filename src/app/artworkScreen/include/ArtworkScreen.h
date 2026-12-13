@@ -19,6 +19,8 @@
 class ArtworkScreen : public Screen {
 public:
     ArtworkScreen();
+    // The screenshot harness: this manifest (JSON) instead of the network's.
+    explicit ArtworkScreen(const std::string& fixtureManifest);
     ~ArtworkScreen() override;
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;

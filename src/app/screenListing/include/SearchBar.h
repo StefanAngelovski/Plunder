@@ -12,8 +12,9 @@ class SearchBar {
 public:
     explicit SearchBar(std::string placeholder) : placeholder_(std::move(placeholder)) {}
 
-    static constexpr int kHeight = 56;   // bar + gap: shift the list down by this
-    int keyboardTop() const { return UiUtils::SCREEN_H - 268; }   // the keyboard (240 units) sits at the bottom: 452 on 720 tall
+    // While typing, the keyboard is docked at the bottom above the footer, with a line of its
+    // controls over it (not in touch mode): where that starts. Lists end above it.
+    int keyboardTop() const;
 
     bool typing() const { return typing_; }
     const std::string& text() const { return text_; }
@@ -29,7 +30,6 @@ public:
     void focus() { focused_ = true; }
     bool focused() const { return focused_ && !typing_; }
 
-    void renderBar(SDL_Renderer* r, int y, const std::string& rightNote = "");
     // The field in the UI kit's glass look, filling `f` (layout units). focusRing: draw the focus
     // ring (the screen's own focus; typing always shows it). Tapping it types (Y), or brings
     // the keyboard back (A).

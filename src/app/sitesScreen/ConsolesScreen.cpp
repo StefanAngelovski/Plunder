@@ -83,7 +83,7 @@ void ConsolesScreen::drawTile(SDL_Renderer* r, int index, SDL_Rect box, bool foc
         SDL_RenderCopy(r, icon, nullptr, &dst);
     }
     const int tx = c.x + pad + is + pad * 9 / 10, tw = std::max(0, c.x + c.w - pad - tx);
-    TTF_Font* nf = GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size, Weight::Bold);
+    TTF_Font* nf = ui::Font(ui::Style::Body, Weight::Bold);
     TTF_Font* sf = ui::Font(ui::Style::Caption);
     const int nh = TextHeight(nf), sh = e.line.empty() ? 0 : TextHeight(sf) + 3;
     int ty = c.y + (c.h - nh - sh) / 2;
@@ -108,7 +108,7 @@ void ConsolesScreen::render(SDL_Renderer* r, TTF_Font*) {
     const bool typing = bar_.typing();
     const int lift = ui::kGridLift;
     const int top = std::max(hr.y + hr.h, field.y + field.h) + L.gap;
-    const int bottom = typing ? bar_.keyboardTop() - 34 : H - L.footerH;
+    const int bottom = typing ? bar_.keyboardTop() - L.gap : H - L.footerH;
     const ui::GridMetrics gm = SitesModel::ConsolesGridFor(W - 2 * M, L.cls);
     const SDL_Rect area{M - lift, top, W - 2 * M + 2 * lift, std::max(gm.cardH, bottom - top)};
     grid_.layout(area, gm, (int)shown_.size());
@@ -116,7 +116,7 @@ void ConsolesScreen::render(SDL_Renderer* r, TTF_Font*) {
     grid_.render(r, [&](int i, SDL_Rect box, bool f) { drawTile(r, i, box, f && !barFocus); });
 
     if (shown_.empty()) {
-        TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size, Weight::Bold);
+        TTF_Font* hf = ui::Font(ui::Style::Heading);
         TTF_Font* bf = ui::Font(ui::Style::Body);
         const std::string head = all_.empty() ? "No consoles found" : "No consoles match";
         const std::string sub = all_.empty() ? "Check your connection and try again." : "Try another name, like \"snes\" or \"game boy\".";

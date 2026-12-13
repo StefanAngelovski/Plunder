@@ -12,13 +12,27 @@
 #include "../../ControllerButtons.h"
 
 
-// OnscreenKeyboard handles state, rendering, and input for the virtual keyboard
+// OnscreenKeyboard handles state, rendering, and input for the virtual keyboard: a panel of
+// 4 rows of keys (ui::KeyboardFor sizes it for the width it gets). Every key can be tapped:
+// it moves the cursor there and presses A. On Android the system keyboard types instead, and
+// the panel only says so.
 class OnscreenKeyboard {
 public:
     enum class Mode { Letters, Special };
 
     OnscreenKeyboard();
-    void render(SDL_Renderer* renderer, TTF_Font* font, int x, int y, int w, int h);
+    ~OnscreenKeyboard();
+    // The panel's height in a space w units wide.
+    static int Height(int w);
+    // Where the panel goes docked at the bottom of the screen, above the footer (its hints,
+    // the portrait tab bar): the space it is centred in, its height the panel's.
+    static SDL_Rect Docked();
+    // Draws the panel centred in the space from x, w units wide, its top at y.
+    void render(SDL_Renderer* renderer, int x, int y, int w);
+    // Touch ids from kTapKeys up are the keys of the keyboard drawn last (MenuSystem::handleTap
+    // passes them here first): true if it was one.
+    static constexpr int kTapKeys = 0x7F000000;
+    static bool HandleTap(int id);
     bool handleInput(const SDL_Event& e, std::string& text, bool& showOnscreenKeyboard);
     void setCaps(bool caps);
     void setMode(Mode mode);
@@ -34,6 +48,7 @@ public:
 
 private:
     void renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, int y, int w);
+    void moveAcross(int delta);   // Left / Right, over a run of spaces (one wide key) in one step
     Mode mode;
     bool caps;
     int row, col;

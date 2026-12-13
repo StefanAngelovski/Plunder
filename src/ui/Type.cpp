@@ -10,13 +10,15 @@ using W = UiUtils::Weight;
 constexpr Row kHandheld[] = {
     {56, W::ExtraBold},   // Display
     {44, W::ExtraBold},   // Title
+    {35, W::ExtraBold},   // Headline
     {24, W::Bold},        // Heading
+    {20, W::Bold},        // Subheading
     {17, W::Regular},     // Body
     {14, W::SemiBold},    // Label
     {13, W::Medium},      // Caption
 };
 // Compact (640x480-class screens): headlines shrink, small text grows to stay legible.
-constexpr int kCompact[] = {44, 34, 22, 17, 15, 15};
+constexpr int kCompact[] = {44, 34, 28, 22, 18, 17, 15, 15};
 }  // namespace
 
 TextSpec SpecFor(Style style, SizeClass cls) {
@@ -32,6 +34,10 @@ TextSpec SpecFor(Style style, SizeClass cls) {
 TTF_Font* Font(Style style) {
     const TextSpec s = SpecFor(style, Layout().cls);
     return UiUtils::GetFont(s.size, s.weight);
+}
+
+TTF_Font* Font(Style style, UiUtils::Weight weight) {
+    return UiUtils::GetFont(SpecFor(style, Layout().cls).size, weight);
 }
 
 }  // namespace ui

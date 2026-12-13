@@ -103,14 +103,14 @@ void HomeScreen::drawHeader(SDL_Renderer* r, int off) {
     if (cy < -ui::Kit().pillH) return;   // scrolled away with the content
     int hour = 0;
     const std::string clock = clockText(hour);
-    TTF_Font* gf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 11 / 12, Weight::Bold);
+    TTF_Font* gf = ui::Font(ui::Style::Subheading);
     if (L.cls == ui::SizeClass::Portrait) {
         const int d = ui::Kit().pillH;   // the badge lines up with the downloads pill
         const SDL_Rect badge{M, cy - d / 2, d, d};
         FillRoundedRect(r, badge, ui::radius::sm, T().accentPrimary);
-        TTF_Font* pf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 4 / 5, Weight::ExtraBold);
+        TTF_Font* pf = ui::Font(ui::Style::Subheading, Weight::ExtraBold);
         DrawText(r, pf, "P", badge.x + (d - TextWidth(pf, "P")) / 2, cy - TextHeight(pf) / 2, SDL_Color{4, 32, 28, 255});
-        TTF_Font* sf = GetFont(ui::SpecFor(ui::Style::Body, L.cls).size, Weight::Bold);
+        TTF_Font* sf = ui::Font(ui::Style::Body, Weight::Bold);
         const int gx = badge.x + d + 10;
         DrawText(r, sf, Ellipsize(sf, greetingFor(hour), W - M - ui::kOverlayPillReserve - gx), gx, cy - TextHeight(sf) / 2, T().textPrimary);
         return;
@@ -144,7 +144,7 @@ int HomeScreen::heroText(SDL_Renderer* r, int x, int y, int w, int maxH, bool dr
     const ui::LayoutInfo& L = ui::Layout();
     const bool portrait = L.cls == ui::SizeClass::Portrait;
     TTF_Font* ef = ui::Font(ui::Style::Label);
-    TTF_Font* tf = portrait ? GetFont(ui::SpecFor(ui::Style::Title, L.cls).size * 4 / 5, Weight::ExtraBold) : ui::Font(ui::Style::Title);
+    TTF_Font* tf = portrait ? ui::Font(ui::Style::Headline) : ui::Font(ui::Style::Title);
     TTF_Font* bf = ui::Font(ui::Style::Body);
     TTF_Font* cf = ui::Font(ui::Style::Caption);
     std::string eyebrow, title;

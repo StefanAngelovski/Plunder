@@ -191,7 +191,7 @@ void ListScreen::drawEmpty(SDL_Renderer* r, const SDL_Rect& area) {
     const std::string sub = global ? global->emptyHint()
                           : searchGames_ ? "Try other words, or Search on the home screen for live results."
                           : "Try another search or filter.";
-    TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size, Weight::Bold);
+    TTF_Font* hf = ui::Font(ui::Style::Heading);
     TTF_Font* bf = ui::Font(ui::Style::Body);
     if (global && global->liveRunning()) DrawSpinner(r, W / 2, cy - TextHeight(hf) * 2, TextHeight(bf) / 2, T().accentPrimary);
     RenderTextCentered(r, hf, Ellipsize(hf, head, W - 2 * M), W / 2, cy - TextHeight(hf) / 2, Color(T().textPrimary));

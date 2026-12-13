@@ -449,6 +449,15 @@ void ListScreen::showFiltered(const std::string& search) {
     filterActive = (bool)filterForm;
 }
 
+void ListScreen::showFiltersForScreenshot(const std::string& what) {
+    if (global) { global->showFiltersFixture(what == "list"); return; }
+    filterForm = std::make_unique<FilterForm>(
+        std::vector<FilterField>{{"Sort by", {"Most downloaded", "Title A-Z", "Newest"}},
+                                 {"Region", {"Any region", "USA", "Europe", "Japan", "World", "Korea", "China", "Brazil", "Spain"}}},
+        [](const std::string&, const std::vector<int>&) {});
+    filterForm->showForScreenshot(what);
+}
+
 void ListScreen::showSearchFixture(const std::string& text, const std::vector<ListItem>& results, size_t sites, bool typing,
                                    const std::string& console) {
     if (global) global->showFixture(text, results, sites, typing, console);

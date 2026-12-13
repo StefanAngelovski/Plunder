@@ -66,8 +66,13 @@ int SidebarWidth(SizeClass cls, int contentW);
 // The widest a column of text and fields gets (forms, help text): wider than this reads badly.
 // Callers clamp it to the content width.
 int ColumnWidth(SizeClass cls);
-// The gamepad keyboard (OnscreenKeyboard) docked at the bottom: its height in units.
-constexpr int kKeyboardH = 224;
+// The gamepad keyboard (OnscreenKeyboard): 4 rows of at most 10 keys, keyW x keyH with `gap`
+// between them, `pad` around them in its panel; width x height is the whole panel.
+struct KeyboardMetrics { int keyW, keyH, gap, pad, width, height; };
+// Pure: the keyboard for a space availW units wide. The keys narrow to fit it (Portrait's
+// 420-unit canvas) and stop growing on wide screens; Compact's are shorter (its canvas is
+// 540 units tall), never under 36.
+KeyboardMetrics KeyboardFor(SizeClass cls, int availW);
 
 // --- Card grids and focus ----------------------------------------------------------------
 

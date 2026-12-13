@@ -266,7 +266,7 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     ui::Backdrop(r, heroCover, heroUrl);
 
     // Where everything goes, in content units (scroll 0).
-    TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 5 / 6, Weight::Bold);
+    TTF_Font* hf = ui::Font(ui::Style::Subheading);
     const int headingH = TextHeight(hf);
     auto rowH = [&](Section s) { return headingH + m.headingGap + (s == Section::Downloading ? m.dlH : m.cover) + 2 * ui::kGridLift; };
     const auto shown = sections();
@@ -343,7 +343,7 @@ void HomeScreen::drawSection(SDL_Renderer* r, Section s, int top, int clipBottom
     const int rowIdx = (int)s - 1;
 
     // Heading, and on the right: "All downloads", or the focused game's title.
-    TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size * 5 / 6, Weight::Bold);
+    TTF_Font* hf = ui::Font(ui::Style::Subheading);
     const int headingH = TextHeight(hf);
     int rightW = 0;
     if (s == Section::Downloading) {
@@ -388,7 +388,7 @@ void HomeScreen::drawSection(SDL_Renderer* r, Section s, int top, int clipBottom
             const SDL_Rect cv{c.x + pad, c.y + pad, s2, s2};
             ui::Card(r, cv, covers_.get(r, e.coverUrl), "", "", false, -1, e.coverUrl);
             const int tx = cv.x + cv.w + pad + 4, tw = c.x + c.w - pad - 6 - tx;
-            TTF_Font* tf = GetFont(ui::SpecFor(ui::Style::Body, L.cls).size - 1, Weight::SemiBold);
+            TTF_Font* tf = ui::Font(ui::Style::Body, Weight::SemiBold);
             TTF_Font* sf = ui::Font(ui::Style::Caption);
             const int th = TextHeight(tf), sh = TextHeight(sf), barH = 6, g = 6;
             int ty = c.y + (c.h - th - g - barH - g - sh) / 2;

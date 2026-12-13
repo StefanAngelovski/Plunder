@@ -31,7 +31,7 @@ int valueMax(int rowW) { return rowW / 4; }
 int swatchSize() { return ui::Kit().segmentedH * 28 / 40; }
 int swatchGap() { return ui::space::s3; }
 int chevronSize() { return ui::Kit().segmentedH * 24 / 40; }
-TTF_Font* titleFont() { return GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size, Weight::Bold); }
+TTF_Font* titleFont() { return ui::Font(ui::Style::Body, Weight::Bold); }
 }  // namespace
 
 // ===================== Rows and focus ===================== //
@@ -194,7 +194,7 @@ int SettingsList::controlWidth(const Item& it, int rowW) const {
 // on a line of its own.
 void SettingsList::layout(int width) {
     const ui::KitMetrics& kit = ui::Kit();
-    TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size, Weight::Bold);
+    TTF_Font* hf = ui::Font(ui::Style::Body, Weight::Bold);
     const int headH = TextHeight(hf) + ui::space::s2, rowGap = ui::space::s3, groupGap = ui::space::s5;
     placed_.clear();
     headTops_.assign(groups_.size(), 0);
@@ -255,7 +255,7 @@ void SettingsList::render(SDL_Renderer* r, SDL_Rect band, bool interactive) {
     scroll_ = std::max(0.0f, std::min(scroll_, maxScroll_));
     const int off = (int)scroll_;
 
-    TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Body, L.cls).size, Weight::Bold);
+    TTF_Font* hf = ui::Font(ui::Style::Body, Weight::Bold);
     ui::ClipTo(r, band, band);
     for (size_t g = 0; g < groups_.size(); ++g) {
         const int hy = band.y + headTops_[g] - off;
@@ -351,7 +351,7 @@ void SettingsList::drawItem(SDL_Renderer* r, const Item& it, SDL_Rect row, bool 
 void SettingsList::drawSidebar(SDL_Renderer* r, SDL_Rect area, bool interactive) {
     const int focusIdx = focusIndex();
     const int current = focusIdx >= 0 ? flat_[focusIdx].first : 0;
-    TTF_Font* f = GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size, Weight::SemiBold);
+    TTF_Font* f = ui::Font(ui::Style::Body, Weight::SemiBold);
     const int h = ui::Kit().rowH * 50 / 76, gap = ui::space::s1 + 2;
     const int rad = ui::radius::md;
     int y = area.y + ui::space::s2;

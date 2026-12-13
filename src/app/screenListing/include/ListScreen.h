@@ -174,6 +174,10 @@ public:
     void focusControls();
     // The screenshot harness: the list as if the site's filter had searched for `search`.
     void showFiltered(const std::string& search);
+    // The screenshot harness: the Search & filter sheet open with sample fields ("", "typing",
+    // "list": FilterForm::showForScreenshot), or global search's Filters sheet ("list": its
+    // Console list open).
+    void showFiltersForScreenshot(const std::string& what);
 
     // Allow setting the item selected callbacks after construction
     std::function<void(const ListItem&)> onItemSelected1;

@@ -69,7 +69,7 @@ void SitesScreen::drawHero(SDL_Renderer* r, SDL_Rect box, bool focused) {
         textRight = lb.x - pad;
     }
     const int w = std::max(0, textRight - (c.x + pad));
-    TTF_Font* tf = GetFont(ui::SpecFor(ui::Style::Heading, L.cls).size, Weight::ExtraBold);
+    TTF_Font* tf = ui::Font(ui::Style::Heading, Weight::ExtraBold);
     TTF_Font* bf = ui::Font(ui::Style::Body);
     std::vector<std::string> chips;
     if (info_.allConsoles > 0) chips.push_back(SitesModel::ConsolesText(info_.allConsoles));
@@ -100,7 +100,7 @@ void SitesScreen::drawSite(SDL_Renderer* r, int index, SDL_Rect box, bool focuse
     FillRoundedRect(r, lb, ui::radius::md, WithAlpha(T().textPrimary, 20));
     if (SDL_Texture* t = logo(r, s.logoPath)) drawFitted(r, t, SDL_Rect{lb.x + 4, lb.y + 4, lb.w - 8, lb.h - 8}, 255);
     const int tx = lb.x + lb.w + pad * 9 / 10, tw = std::max(0, c.x + c.w - pad - tx);
-    TTF_Font* nf = GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size + 1, Weight::Bold);
+    TTF_Font* nf = ui::Font(ui::Style::Body, Weight::Bold);
     TTF_Font* sf = ui::Font(ui::Style::Caption);
     const int nh = TextHeight(nf), sh = TextHeight(sf), g = 4;
     const int y = c.y + (c.h - nh - g - sh) / 2;

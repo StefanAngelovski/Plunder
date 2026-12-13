@@ -25,8 +25,11 @@
 #include <sys/stat.h>
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
+// It records the last request, so ui::Font(style, weight) can be checked.
+static int g_fontSize = 0;
+static UiUtils::Weight g_fontWeight = UiUtils::Weight::Regular;
 namespace UiUtils {
-TTF_Font* GetFont(int, Weight) { return nullptr; }
+TTF_Font* GetFont(int size, Weight weight) { g_fontSize = size; g_fontWeight = weight; return nullptr; }
 }
 // Theme.cpp finds config.json through Platform::AppPath: a folder that doesn't exist here.
 namespace Platform {
@@ -45,7 +48,36 @@ int main() {
     CHECK((SpecFor(Style::Display, SizeClass::Handheld) == TextSpec{56, W::ExtraBold}));
     CHECK((SpecFor(Style::Heading, SizeClass::Handheld) == TextSpec{24, W::Bold}));
     CHECK((SpecFor(Style::Caption, SizeClass::Handheld) == TextSpec{13, W::Medium}));
-    const Style all[] = {Style::Display, Style::Title, Style::Heading, Style::Body, Style::Label, Style::Caption};
+    // Headline: the portrait hero's title (between Heading and Title); Subheading: section
+    // headings and greetings (between Body and Heading).
+    CHECK((SpecFor(Style::Headline, SizeClass::Handheld) == TextSpec{35, W::ExtraBold}));
+    CHECK((SpecFor(Style::Subheading, SizeClass::Handheld) == TextSpec{20, W::Bold}));
+    CHECK(SpecFor(Style::Headline, SizeClass::Compact).size == 28);
+    CHECK(SpecFor(Style::Subheading, SizeClass::Compact).size == 18);
+    CHECK(SpecFor(Style::Subheading, SizeClass::TV).size == 24);
+    CHECK(SpecFor(Style::Headline, SizeClass::TV).size == 42);
+    {
+        // The scale stays ordered on every class: each style at least as big as the next.
+        const Style order[] = {Style::Display, Style::Title, Style::Headline, Style::Heading, Style::Subheading, Style::Body};
+        const SizeClass classes[] = {SizeClass::Compact, SizeClass::Handheld, SizeClass::TV, SizeClass::Portrait};
+        for (SizeClass c : classes)
+            for (size_t i = 0; i + 1 < sizeof(order) / sizeof(order[0]); ++i)
+                CHECK(SpecFor(order[i], c).size > SpecFor(order[i + 1], c).size);
+    }
+    {
+        // Font(style, weight): the style's size on the current class, another weight.
+        SetLayout(MakeLayout(SizeClass::Compact, 640, 480));
+        Font(Style::Body, W::Bold);
+        CHECK(g_fontSize == SpecFor(Style::Body, SizeClass::Compact).size && g_fontWeight == W::Bold);
+        SetLayout(MakeLayout(SizeClass::TV, 3840, 2160));
+        Font(Style::Heading, W::ExtraBold);
+        CHECK(g_fontSize == SpecFor(Style::Heading, SizeClass::TV).size && g_fontWeight == W::ExtraBold);
+        Font(Style::Caption);
+        CHECK(g_fontSize == SpecFor(Style::Caption, SizeClass::TV).size && g_fontWeight == W::Medium);
+        SetLayout(MakeLayout(SizeClass::Handheld, 1280, 720));
+    }
+    const Style all[] = {Style::Display, Style::Title, Style::Headline, Style::Heading, Style::Subheading,
+                         Style::Body, Style::Label, Style::Caption};
     for (Style s : all) {
         const TextSpec h = SpecFor(s, SizeClass::Handheld);
         CHECK(SpecFor(s, SizeClass::TV).size >= h.size * 1.15);
@@ -996,6 +1028,32 @@ int main() {
         CHECK(ColumnWidth(SizeClass::TV) == 1000);
         CHECK(ColumnWidth(SizeClass::Compact) == 720);
         CHECK(ColumnWidth(SizeClass::Portrait) == 420);
+    }
+    {
+        // The gamepad keyboard: 4 rows of at most 10 keys, fitted to the width it gets.
+        auto fits = [](const KeyboardMetrics& k, int availW) {
+            return k.width == 10 * k.keyW + 9 * k.gap + 2 * k.pad && k.width <= availW &&
+                   k.height == 4 * k.keyH + 3 * k.gap + 2 * k.pad;
+        };
+        const KeyboardMetrics hh = KeyboardFor(SizeClass::Handheld, 1280 - 96);
+        CHECK(fits(hh, 1280 - 96));
+        CHECK(hh.keyW == 64 && hh.keyH == 50);                  // wide screens: the keys stop growing
+        const KeyboardMetrics tv = KeyboardFor(SizeClass::TV, 2400);
+        CHECK(fits(tv, 2400) && tv.keyH > hh.keyH && tv.keyW > hh.keyW);
+        // Portrait (420 wide): narrower keys, still the whole grid on the screen, finger-tall.
+        const KeyboardMetrics ph = KeyboardFor(SizeClass::Portrait, 420 - 16);
+        CHECK(fits(ph, 420 - 16));
+        CHECK(ph.keyW >= 30 && ph.keyH >= 44);
+        const KeyboardMetrics narrow = KeyboardFor(SizeClass::Portrait, 300);
+        CHECK(fits(narrow, 300) && narrow.keyW > 0);
+        // Compact (540 tall): shorter than Handheld's, keys no less than 36 tall.
+        const KeyboardMetrics cp = KeyboardFor(SizeClass::Compact, 720 - 48);
+        CHECK(fits(cp, 720 - 48));
+        CHECK(cp.keyH >= 36 && cp.height < hh.height && cp.height <= 180);
+        // A 640x480 screen keeps room above it for the header, the field and two rows of results.
+        const LayoutInfo C = MakeLayout(SizeClass::Compact, 640, 480);
+        const KitMetrics ck = KitFor(SizeClass::Compact);
+        CHECK(C.canvas.unitsH - C.footerH - cp.height - C.headerH - ck.buttonH >= 2 * (ck.rowH + 12));
     }
 
     // --- Theme accent: saved in config.json, "" removes it, other keys stay ---

@@ -132,8 +132,8 @@ void VimmSessionScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawText(r, label, "Session code", M, y, t.textPrimary);
         y += TextHeight(label) + ui::space::s1;
         SettingsField::Draw(r, SDL_Rect{M, y, colW, SettingsField::Height()}, code_, "PHPSESSID value", true, true);
-        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = ui::kKeyboardH;
-        keyboard_.render(r, GetFont(20), (W - kbW) / 2, H - L.footerH - kbH - ui::space::s3, kbW, kbH);   // its panel reaches a little past the rect
+        const SDL_Rect kb = OnscreenKeyboard::Docked();
+        keyboard_.render(r, kb.x, kb.y, kb.w);
         ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
         return;
     }

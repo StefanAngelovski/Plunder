@@ -30,7 +30,10 @@
 #include "../../ui/KitGallery.h"
 #include "../../ui/KitGrid.h"
 #include "../../ui/Components.h"
+#include "../../ui/Type.h"
 #include <fstream>
+#include <sstream>
+#include "../downloadsScreen/DownloadsOverlay.h"
 #include <regex>
 #include <json-c/json.h>
 
@@ -78,7 +81,7 @@ bool MenuApplication::initialize() {
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
     updateLayoutSize();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    font = UiUtils::GetFont(20);
+    font = ui::Font(ui::Style::Body);
     if (!window || !renderer) {
         std::cerr << "Resource Creation Error" << std::endl;
         return false;
@@ -336,7 +339,7 @@ void MenuApplication::updateLayoutSize() {
         UiUtils::ResetScaleCaches();
         ui::ForgetAllCopies();
         if (font) {
-            font = UiUtils::GetFont(20);
+            font = ui::Font(ui::Style::Body);
             if (menuSystem) menuSystem->setFont(font);
         }
     }
@@ -814,25 +817,14 @@ void MenuApplication::fetchPatchNotesAsync(std::shared_ptr<PatchNotesScreen> pat
 void MenuApplication::showNoInternetAndExit() {
     using namespace UiUtils;
     while (!HttpUtils::hasInternet()) {
-        const ThemeColors& t = Theme::getInstance().colors();
-        DrawBackground(renderer);
-        SDL_Rect panel{SCREEN_W / 2 - 300, SCREEN_H / 2 - 150, 600, 270};
-        DrawPanel(renderer, panel, 24);
-        // warning glyph: "!" in a ring
-        const SDL_Color red{239, 93, 93, 255};
-        int cx = panel.x + panel.w / 2, cy = panel.y + 66;
-        FillCircle(renderer, cx, cy, 32, WithAlpha(red, 45));
-        StrokeRoundedRect(renderer, SDL_Rect{cx - 22, cy - 22, 44, 44}, 22, 4, red);
-        FillRoundedRect(renderer, SDL_Rect{cx - 2, cy - 12, 5, 16}, 2, red);
-        FillCircle(renderer, cx, cy + 10, 3, red);
-        RenderTextCentered(renderer, GetFont(26, true), "No internet connection", cx, panel.y + 132, Color(t.textPrimary));
-        RenderTextCentered(renderer, GetFont(18), "Connect to Wi-Fi to browse ROM sites.", cx, panel.y + 172, Color(t.textSecondary));
-        RenderTextCentered(renderer, GetFont(16), "Press any button to exit", cx, panel.y + 222, Color(WithAlpha(t.textSecondary, 180)));
+        Touch::BeginFrame();
+        ui::Backdrop(renderer, nullptr);
+        ui::Dialog(renderer, "No internet connection", {"Connect to Wi-Fi to browse ROM sites.", "Press any button to exit."}, {"Exit"}, 0, -1);
         SDL_RenderPresent(renderer);
         SDL_Event e; bool exitLoop = false;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) { running = false; exitLoop = true; break; }
-            if (e.type == SDL_KEYDOWN || e.type == SDL_CONTROLLERBUTTONDOWN) { running = false; exitLoop = true; break; }
+            if (e.type == SDL_KEYDOWN || e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { running = false; exitLoop = true; break; }
         }
         if (exitLoop) return;
         SDL_Delay(16);
@@ -1045,6 +1037,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         openFixtureSearch(start);
         return;
     }
+    // Its Filters sheet ("search-filters"), with the Console list open ("search-filters-list").
+    if ((start == "search-filters" || start == "search-filters-list") && !fixtureItems_.empty()) {
+        destinations.at("search")();
+        openFixtureSearch("search");
+        if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen()))
+            list->showFiltersForScreenshot(start == "search-filters-list" ? "list" : "");
+        return;
+    }
     // Settings: "settings-scrolled" (About in view), "settings-clear" (the cache dialog),
     // "settings-effects" (the focus on Reduce effects: the accent, effects and intro rows), and its
     // sub-screens "settings-themes", "settings-folders", "settings-archive", "settings-vimm".
@@ -1087,6 +1087,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen())) list->focusControls();
         return;
     }
+    // The game grid's Search & filter sheet (sample fields): "grid-filter", "grid-filter-typing"
+    // (the keyboard up), "grid-filter-list" (a field's options open).
+    if (start == "grid-filter" || start == "grid-filter-typing" || start == "grid-filter-list") {
+        openFixtureGames(false);
+        if (auto list = std::dynamic_pointer_cast<ListScreen>(menuSystem->getCurrentScreen()))
+            list->showFiltersForScreenshot(start.size() > 11 ? start.substr(12) : "");
+        return;
+    }
     if (start == "consoles") { openFixtureConsoles(); return; }
     if (start == "game") { openFixtureGames(true); return; }
     // The game page's states: "game-installed" (Moonlit Manor, installed), "game-removing" (its Remove under way), and its overlays
@@ -1117,6 +1125,26 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         return;
     }
     if (start == "menu") { menuSystem->toggleMenu(); return; }
+    // Settings > Artwork with the sample pack list; "artwork-typing": its search keyboard up.
+    if (start == "artwork" || start == "artwork-typing") {
+        std::ifstream in(Platform::AppPath("fixtures/ui/art-manifest.json"));
+        std::stringstream json;
+        json << in.rdbuf();
+        auto art = std::make_shared<ArtworkScreen>(json.str());
+        menuSystem->pushScreen(art);
+        if (start == "artwork-typing") {
+            SDL_Event y;
+            SDL_zero(y);
+            y.type = y.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+            y.cbutton.button = BUTTON_Y;
+            y.cbutton.state = SDL_PRESSED;
+            art->handleInput(y, *menuSystem);
+        }
+        return;
+    }
+    // A loading screen; "toast": the "Saved: <game>" message over Home.
+    if (start == "loading") { menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading game details...")); return; }
+    if (start == "toast") { DownloadsOverlay::ShowToastForScreenshot("Moonlit Manor"); return; }
     std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
 }
 

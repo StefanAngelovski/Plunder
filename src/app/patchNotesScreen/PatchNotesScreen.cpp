@@ -48,10 +48,10 @@ void PatchNotesScreen::setNotes(const std::vector<std::string>& n) {
     scrollOffset = 0;
 }
 
-// Level 1: the Heading style; deeper levels: Body, bold.
+// Level 1: the Heading style; level 2 Subheading; deeper levels: Body, bold.
 static TTF_Font* headingFont(int level) {
     if (level <= 1) return ui::Font(ui::Style::Heading);
-    return UiUtils::GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size + (level == 2 ? 2 : 0), UiUtils::Weight::Bold);
+    return level == 2 ? ui::Font(ui::Style::Subheading) : ui::Font(ui::Style::Body, UiUtils::Weight::Bold);
 }
 static TTF_Font* bodyFont() { return ui::Font(ui::Style::Body); }
 

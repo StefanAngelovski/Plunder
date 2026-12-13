@@ -5,6 +5,7 @@
 #include "../ControllerButtons.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
+#include "../../ui/Layout.h"
 
 using namespace UiUtils;
 
@@ -44,38 +45,6 @@ void SearchBar::finishTyping() {
     if (SDL_IsTextInputActive()) SDL_StopTextInput();
 }
 
-void SearchBar::renderBar(SDL_Renderer* r, int y, const std::string& rightNote) {
-    const ThemeColors& t = Theme::getInstance().colors();
-    SDL_Rect bar{MARGIN_X, y, SCREEN_W - 2 * MARGIN_X, kHeight - 8};
-    const bool ring = typing_ || (focused_ && !TouchMode());
-    FillRoundedRect(r, bar, 14, ring ? Lighten(t.backgroundDark, 0.07f) : WithAlpha(t.cardBackground, 220));
-    if (ring) DrawFocusRing(r, bar, 14, t.accentPrimary, 2, typing_ ? 2 : 3);
-    // Tapping the field types: starts typing (Y), or brings the system keyboard back (A).
-    Touch::AddButton(bar, typing_ ? BUTTON_A : BUTTON_Y);
-
-    // Magnifier
-    const SDL_Color mc = typing_ ? t.accentPrimary : t.textSecondary;
-    const int cx = bar.x + 26, cy = bar.y + bar.h / 2;
-    StrokeRoundedRect(r, SDL_Rect{cx - 9, cy - 9, 15, 15}, 7, 2, mc);
-    for (int i = 0; i < 6; ++i) FillRoundedRect(r, SDL_Rect{cx + 3 + i, cy + 3 + i, 3, 3}, 1, mc);
-
-    int right = bar.x + bar.w - 16;
-    if (!rightNote.empty()) {
-        TTF_Font* nf = GetFont(15);
-        right -= TextWidth(nf, rightNote);
-        DrawText(r, nf, rightNote, right, bar.y + (bar.h - TextHeight(nf)) / 2, WithAlpha(t.textSecondary, 200));
-        right -= 16;
-    }
-    TTF_Font* f = GetFont(19);
-    const int textX = bar.x + 50, maxW = right - textX;
-    const bool empty = text_.empty();
-    std::string shown = empty ? placeholder_ : text_;
-    int w = DrawText(r, f, Ellipsize(f, shown, maxW), textX, bar.y + (bar.h - TextHeight(f)) / 2,
-                     empty ? WithAlpha(t.textSecondary, 160) : t.textPrimary);
-    if (typing_ && (SDL_GetTicks() / 500) % 2 == 0)
-        FillRoundedRect(r, SDL_Rect{textX + (empty ? 0 : w) + 2, bar.y + 12, 2, bar.h - 24}, 0, t.accentPrimary);
-}
-
 void SearchBar::renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing) {
     const ThemeColors& t = Theme::getInstance().colors();
     const SDL_Color lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
@@ -97,14 +66,21 @@ void SearchBar::renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing) {
         FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + f.h / 5, 2, f.h - 2 * (f.h / 5)}, 0, t.accentPrimary);
 }
 
+namespace {
+// The keyboard's controls, over it (the hosting screen's footer shows its own hints).
+const std::string kHelp = "A type   X delete   B done";
+int helpH() { return UiUtils::TouchMode() ? 0 : TextHeight(ui::Font(ui::Style::Label)) + ui::space::s2; }
+}  // namespace
+
+int SearchBar::keyboardTop() const { return OnscreenKeyboard::Docked().y - helpH(); }
+
 void SearchBar::renderKeyboard(SDL_Renderer* r) {
     if (!typing_) return;
-    const ThemeColors& t = Theme::getInstance().colors();
+    const SDL_Rect k = OnscreenKeyboard::Docked();
     if (!TouchMode()) {
-        TTF_Font* hf = GetFont(15);
-        std::string help = "A type   X delete   B done";
-        DrawText(r, hf, help, SCREEN_W - MARGIN_X - TextWidth(hf, help), keyboardTop() - 24, t.textSecondary);
+        TTF_Font* hf = ui::Font(ui::Style::Label);
+        DrawText(r, hf, kHelp, SCREEN_W - ui::Layout().marginX - TextWidth(hf, kHelp), k.y - helpH(),
+                 Mix(Theme::getInstance().colors().textSecondary, Theme::getInstance().colors().textPrimary, 0.45f));
     }
-    const int kbW = PanelWidth(712);
-    keyboard_.render(r, GetFont(20), (SCREEN_W - kbW) / 2, keyboardTop() + 16, kbW, ui::kKeyboardH);
+    keyboard_.render(r, k.x, k.y, k.w);
 }

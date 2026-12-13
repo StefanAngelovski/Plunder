@@ -16,13 +16,17 @@
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/UiUtils.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 
 using namespace UiUtils;
 
 namespace {
-constexpr int kRowH = 84, kRowGap = 10;
-constexpr int kAllH = 52;
-constexpr int kTapAll = 1000, kTapConfirmRemove = 1001, kTapConfirmKeep = 1002, kTapEverything = 1003;
+// Touch ids: a row is index * 10, its buttons index * 10 + 1 + i (ListRow's); the rest above any row.
+constexpr int kTapAll = 1000000, kTapEverything = 1000001, kTapBack = 1000002;
+constexpr int kTapConfirmRemove = 1000010, kTapConfirmKeep = 1000011;   // the dialog's buttons, in order
 const char* kManifestUrl = "https://github.com/StefanAngelovski/plunder-art/releases/latest/download/manifest.json";
 
 std::string manifestUrl() {
@@ -44,6 +48,11 @@ bool consoleHasGames(const std::string& packKey) {
     return false;
 }
 }  // namespace
+
+ArtworkScreen::ArtworkScreen(const std::string& fixtureManifest) : loaded_(std::make_shared<Loaded>()) {
+    loaded_->manifest = Art::ParseManifest(fixtureManifest);
+    loaded_->done = true;
+}
 
 ArtworkScreen::ArtworkScreen() : loaded_(std::make_shared<Loaded>()) {
     std::shared_ptr<Loaded> out = loaded_;
@@ -215,13 +224,14 @@ void ArtworkScreen::handleTap(int id, MenuSystem& menuSystem) {
         return;
     }
     search_.finishTyping();
+    if (id == kTapBack) { menuSystem.popScreen(); return; }
     if (id == kTapAll) { act(Row{}, Action::DownloadAll, menuSystem); return; }
     if (id == kTapEverything) { act(Row{}, Action::DownloadEverything, menuSystem); return; }
     auto list = shownRows(rows());
-    int row = id / 10, action = id % 10;
+    const int row = id / 10, action = id % 10 - 1;   // -1: the row itself
     if (row < 0 || row >= (int)list.size() || action >= (int)list[row].actions.size()) return;
     focus_ = row;
-    act(list[row], list[row].actions[action], menuSystem);
+    if (action >= 0) act(list[row], list[row].actions[action], menuSystem);
 }
 
 void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
@@ -265,8 +275,12 @@ void ArtworkScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
 
 void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     const ThemeColors& t = Theme::getInstance().colors();
-    DrawBackground(r);
-    DrawHeader(r, "Artwork", "Cover packs");
+    const ui::LayoutInfo& L = ui::Layout();
+    const ui::KitMetrics& kit = ui::Kit();
+    const bool portrait = L.cls == ui::SizeClass::Portrait;
+    const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
+    const SDL_Color lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
+    ui::Backdrop(r, nullptr);
 
     bool done;
     Art::Manifest m;
@@ -284,22 +298,35 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (hasAll && !moved_) focus_ = -1;   // the list arrives after the screen opens
     focus_ = std::max(first, std::min(focus_, std::max(first, (int)list.size() - 1)));
 
-    int y = HEADER_H + 2 + SearchBar::kHeight;
-    TTF_Font* small = GetFont(15);
+    // The header, and the search field: beside the title on landscape, under it on Portrait.
+    std::string eyebrow = "Settings \xC2\xB7 Artwork";
+    if (search_.hasText()) eyebrow += " \xC2\xB7 " + std::to_string(list.size()) + " of " + std::to_string(all.size());
+    const int fieldH = kit.buttonH * 7 / 8;
+    const int fieldW = portrait ? W - 2 * M : std::max(kit.buttonH * 5, (W - 2 * M) * 3 / 10);
+    const SDL_Rect hr = ui::Header(r, eyebrow, "Cover packs", portrait ? 0 : fieldW + ui::space::s5, kTapBack);
+    SDL_Rect field;
+    if (portrait) field = SDL_Rect{M, hr.y + hr.h + L.gap / 2, fieldW, fieldH};
+    else field = SDL_Rect{W - M - fieldW, std::max(hr.y + hr.h - fieldH, ui::kOverlayPillBottom + ui::space::s1), fieldW, fieldH};
+    int y = std::max(hr.y + hr.h, field.y + field.h) + L.gap;
+
     // Status line: loading / error / newer app needed.
+    TTF_Font* small = ui::Font(ui::Style::Caption);
     std::string note;
     if (!done) note = "Loading the pack list\xE2\x80\xA6";
     else if (!m.ok) note = m.error.empty() ? "Couldn't load the pack list." : m.error;
     else if (m.keyVersion != Art::kKeyVersion) note = "These packs need a newer Plunder. Update it from Settings.";
     if (!note.empty()) {
-        if (!done) DrawSpinner(r, MARGIN_X + 10, y + 12, 9, t.accentPrimary);
-        DrawText(r, small, note, MARGIN_X + (done ? 0 : 28), y + 2, done ? SDL_Color{239, 93, 93, 255} : t.textSecondary);
-        y += 34;
+        const int d = TextHeight(small);
+        if (!done) DrawSpinner(r, M + d / 2, y + d / 2, d / 2, t.accentPrimary);
+        const int nx = M + (done ? 0 : d + ui::space::s2);
+        DrawText(r, small, Ellipsize(small, note, W - M - nx), nx, y, done ? ui::Danger() : lo);
+        y += d + L.gap;
     }
+    // "Download for my consoles" (Primary) and "Download all": side by side, stacked on Portrait.
     if (hasAll) {
         if (focus_ == -1 && focusAction_ >= (int)top.size()) focusAction_ = 0;
-        const int gap = 12, n = (int)top.size();
-        const int bw = (SCREEN_W - 2 * MARGIN_X - gap * (n - 1)) / n;
+        const int gap = ui::space::s3, n = (int)top.size();
+        const int bw = portrait ? W - 2 * M : (W - 2 * M - gap * (n - 1)) / n;
         for (int i = 0; i < n; ++i) {
             const bool mineBtn = top[i] == Action::DownloadAll;
             const auto packs = mineBtn ? myConsolesToGet(all) : everythingToGet(all);
@@ -307,129 +334,89 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
             for (const Row* row : packs) bytes += row->pack.bytes;
             const std::string count = std::to_string(packs.size()) + " \xC2\xB7 " + Downloads::HumanSize(bytes);
             const std::string text = (mineBtn ? "Download for my consoles (" : "Download all (") + count + ")";
-            SDL_Rect btn{MARGIN_X + i * (bw + gap), y, bw, kAllH};
-            const bool on = focus_ == -1 && focusAction_ == i && !TouchMode() && !search_.focused();
-            FillRoundedRect(r, btn, 14, on ? t.accentPrimary : WithAlpha(t.accentPrimary, 36));
-            if (on) DrawFocusRing(r, btn, 14, t.accentPrimary, 2, 2);
-            TTF_Font* bf = GetFont(n > 1 ? 16 : 17, true);
-            RenderTextCenteredInBox(r, bf, Ellipsize(bf, text, bw - 24), btn, Color(on ? t.backgroundDark : t.textPrimary));
-            Touch::AddItem(btn, mineBtn ? kTapAll : kTapEverything);
+            const bool on = focus_ == -1 && focusAction_ == i && !search_.focused() && !search_.typing();
+            const int bx = portrait ? M : M + i * (bw + gap), by = portrait ? y + i * (kit.buttonH + gap) : y;
+            ui::Button(r, bx, by, i == 0 ? ui::ButtonKind::Primary : ui::ButtonKind::Secondary, Icon::Download, text, on,
+                       mineBtn ? kTapAll : kTapEverything, -1, bw);
         }
-        y += kAllH + 12;
+        y += (portrait ? n : 1) * (kit.buttonH + gap) - gap + L.gap;
     }
+
+    // The list, in its band: under the buttons, above the footer (or the keyboard).
+    const int bottom = search_.typing() ? search_.keyboardTop() - L.gap : H - L.footerH;
+    const SDL_Rect band{0, y, W, std::max(1, bottom - y)};
+    const int rowH = kit.rowH, gap = ui::space::s3, step = rowH + gap;
+    const int contentH = list.empty() ? 0 : (int)list.size() * step - gap;
+    maxScrollPx_ = std::max(0, contentH - band.h);
+    // Controller moves: bring the focused row into view (touch scrolling leaves it alone).
+    if (focus_ >= 0 && focus_ != scrolledToFocus_ && !TouchMode())
+        scrollPx_ = ui::RevealScroll((float)(focus_ * step), (float)rowH, (float)band.h, 0.0f, scrollPx_, (float)maxScrollPx_);
+    scrolledToFocus_ = focus_;
+    scrollPx_ = std::max(0.0f, std::min(scrollPx_, (float)maxScrollPx_));
+
     if (list.empty() && done) {
         const char* empty = search_.hasText() && !all.empty() ? "No consoles match"
                           : m.ok ? "No cover packs yet" : "No cover packs installed";
-        RenderTextCentered(r, GetFont(18, true), empty, SCREEN_W / 2, search_.typing() ? y + 60 : SCREEN_H / 2, Color(t.textSecondary));
+        TTF_Font* hf = ui::Font(ui::Style::Heading);
+        DrawText(r, hf, empty, (W - TextWidth(hf, empty)) / 2, band.y + (band.h - TextHeight(hf)) / 2, lo);
     }
-
-    const int listTop = y, listBottom = search_.typing() ? search_.keyboardTop() - 30 : SCREEN_H - FOOTER_H - 8;
-    const int viewH = listBottom - listTop;
-    const int step = kRowH + kRowGap;
-    const int contentH = list.empty() ? 0 : (int)list.size() * step - kRowGap;
-    maxScrollPx_ = std::max(0, contentH - viewH);
-    // Controller moves: bring the focused row into view (touch scrolling leaves it alone).
-    if (focus_ >= 0 && focus_ != scrolledToFocus_ && !TouchMode()) {
-        const int rowTop = focus_ * step, rowBottom = rowTop + kRowH;
-        if (rowTop < scrollPx_) scrollPx_ = (float)rowTop;
-        if (rowBottom > scrollPx_ + viewH) scrollPx_ = (float)(rowBottom - viewH);
-    }
-    scrolledToFocus_ = focus_;
-    scrollPx_ = std::max(0.0f, std::min(scrollPx_, (float)maxScrollPx_));
-    const SDL_Rect view{0, listTop, SCREEN_W, viewH};
-    auto visiblePart = [&](const SDL_Rect& rc) {
-        SDL_Rect out;
-        return SDL_IntersectRect(&rc, &view, &out) ? out : SDL_Rect{0, 0, 0, 0};
-    };
-    SDL_RenderSetClipRect(r, &view);
-
-    TTF_Font* titleFont = GetFont(19, true);
-    TTF_Font* btnFont = GetFont(15, true);
-    const int w = SCREEN_W - 2 * MARGIN_X - (maxScrollPx_ > 0 ? 16 : 0);
-    const int firstRow = std::max(0, (int)scrollPx_ / step);
-    for (int idx = firstRow; idx < (int)list.size(); ++idx) {
-        const int rowY = listTop + idx * step - (int)scrollPx_;
-        if (rowY >= listBottom) break;
+    const int rowW = W - 2 * M - (maxScrollPx_ > 0 ? ui::space::s4 : 0);
+    const bool listFocus = !search_.focused() && !search_.typing() && confirmRemove_.empty();
+    ui::ClipTo(r, band, band);
+    for (int idx = std::max(0, (int)scrollPx_ / step); idx < (int)list.size(); ++idx) {
+        const SDL_Rect box{M, band.y + idx * step - (int)scrollPx_, rowW, rowH};
+        if (box.y >= band.y + band.h) break;
         const Row& row = list[idx];
-        const bool focused = idx == focus_ && !search_.focused();
-        SDL_Rect box{MARGIN_X, rowY, w, kRowH};
-        FillRoundedRect(r, box, 16, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
-        if (focused && !TouchMode()) DrawFocusRing(r, box, 16, t.accentPrimary, 2, 2);
-
+        const bool focused = idx == focus_ && listFocus;
+        const bool whole = box.y >= band.y && box.y + box.h <= band.y + band.h;
         if (focused && focusAction_ >= (int)row.actions.size()) focusAction_ = 0;
-        int bx = box.x + box.w - 14;
-        std::vector<SDL_Rect> buttons(row.actions.size());
-        for (int a = (int)row.actions.size() - 1; a >= 0; --a) {
-            int bw = std::max(110, TextWidth(btnFont, label(row.actions[a])) + 32);
-            bx -= bw;
-            buttons[a] = SDL_Rect{bx, box.y + (kRowH - 40) / 2, bw, 40};
-            bx -= 10;
-        }
-        for (size_t a = 0; a < row.actions.size(); ++a) {
-            const bool on = focused && (int)a == focusAction_ && !TouchMode();
-            const bool danger = row.actions[a] == Action::Remove;
-            SDL_Color tone = danger ? SDL_Color{239, 93, 93, 255} : t.accentPrimary;
-            FillRoundedRect(r, buttons[a], 12, on ? tone : WithAlpha(tone, 36));
-            if (on) DrawFocusRing(r, buttons[a], 12, tone, 2, 2);
-            RenderTextCenteredInBox(r, btnFont, label(row.actions[a]), buttons[a],
-                                    Color(on ? (danger ? SDL_Color{255, 255, 255, 255} : t.backgroundDark) : (danger ? tone : t.textPrimary)));
-            const SDL_Rect hit = visiblePart(buttons[a]);
-            if (hit.w > 0 && hit.h > 0) Touch::AddItem(hit, idx * 10 + (int)a);
-        }
-
-        const int tx = box.x + 20, tw = bx - tx - 12;
-        DrawText(r, titleFont, Ellipsize(titleFont, row.pack.name, tw), tx, box.y + 14, t.textPrimary);
+        std::vector<std::string> buttons;
+        for (Action a : row.actions) buttons.push_back(label(a));
         std::string info;
         if (row.listed) info = withCommas(row.pack.covers) + " covers  \xC2\xB7  " + Downloads::HumanSize(row.pack.bytes);
-        SDL_Color infoColor = t.textSecondary;
+        SDL_Color infoColor{0, 0, 0, 0};
         switch (row.state) {
-            case Art::RowState::Installed: info = "\xE2\x9C\x93 Installed" + (info.empty() ? "" : "  \xC2\xB7  " + info); infoColor = t.accentPrimary; break;
+            case Art::RowState::Installed: info = "Installed" + (info.empty() ? "" : "  \xC2\xB7  " + info); infoColor = t.accentPrimary; break;
             case Art::RowState::Update: info = "Update available  \xC2\xB7  " + info; infoColor = t.accentPrimary; break;
             case Art::RowState::Queued: info = "Queued  \xC2\xB7  " + info; break;
             case Art::RowState::NeedsNewerApp: info = "Needs a newer Plunder"; break;
+            case Art::RowState::Downloading:
+                info = row.progress >= 0 ? std::to_string((int)(row.progress * 100)) + "%" : "Unpacking\xE2\x80\xA6";
+                break;
             default: break;
         }
+        const int base = whole ? idx * 10 : -1;
+        ui::ListRow(r, box, nullptr, row.pack.name, info, buttons, row.actions.empty() ? -1 : focusAction_, focused, base, "", 0,
+                    infoColor, row.state == Art::RowState::Installed ? Icon::CheckCircle : 0);
+        if (!whole) ui::TouchIn(box, band, idx * 10);   // half in view: its visible part focuses it
         if (row.state == Art::RowState::Downloading) {
-            const int barW = std::min(260, tw / 2);
-            DrawProgressBar(r, SDL_Rect{tx, box.y + 54, barW, 8}, row.progress);
-            std::string pct = row.progress >= 0 ? std::to_string((int)(row.progress * 100)) + "%" : "Unpacking\xE2\x80\xA6";
-            DrawText(r, small, pct, tx + barW + 12, box.y + 46, t.textSecondary);
-        } else {
-            DrawText(r, small, Ellipsize(small, info, tw), tx, box.y + 46, infoColor);
+            // A bar after the percentage on the second line.
+            const SDL_Rect text = ui::ListRowTextArea(box, false, buttons);
+            TTF_Font* tf = ui::Font(ui::Style::Body, Weight::Bold);
+            const int th = TextHeight(tf), sh = TextHeight(small) + 2;
+            const int sy = box.y + (rowH - th - sh) / 2 + th + 2;
+            const int bx = text.x + TextWidth(small, info) + ui::space::s2;
+            const int bw = std::min(kit.buttonH * 3, text.x + text.w - bx);
+            if (bw > ui::space::s5) ui::Progress(r, SDL_Rect{bx, sy + TextHeight(small) / 2 - 2, bw, ui::space::s1}, row.progress);
         }
     }
     SDL_RenderSetClipRect(r, nullptr);
-    if (scrollPx_ > 0.5f) DrawEdgeFade(r, listTop - 4, 18, false);
-    if (scrollPx_ < maxScrollPx_ - 0.5f) DrawEdgeFade(r, listBottom - 26, 30, true);
-    if (maxScrollPx_ > 0)
-    {
-        DrawScrollbar(r, SCREEN_W - MARGIN_X - 8, listTop, viewH, (float)viewH / contentH, scrollPx_ / maxScrollPx_);
-        Touch::AddScrollbar(SDL_Rect{SCREEN_W - MARGIN_X - 9, listTop, 8, viewH});
+    if (maxScrollPx_ > 0) {
+        const SDL_Rect track{W - M - ui::space::s2, band.y, 8, band.h};
+        DrawScrollbar(r, track.x, track.y, track.h, (float)band.h / contentH, scrollPx_ / maxScrollPx_);
+        Touch::AddScrollbar(track);
     }
 
-    search_.renderBar(r, HEADER_H + 2, search_.hasText() ? std::to_string(list.size()) + " of " + std::to_string(all.size()) : "");
+    search_.renderField(r, field, search_.focused());
     if (search_.typing()) {
         search_.renderKeyboard(r);
         return;
     }
-
     if (!confirmRemove_.empty()) {
-        DrawScrim(r);
-        Touch::Block();
-        const int pw = PanelWidth(620), px = (SCREEN_W - pw) / 2, ph = 190, py = (SCREEN_H - ph) / 2;
-        DrawPanel(r, SDL_Rect{px, py, pw, ph}, 24);
-        TTF_Font* tf = GetFont(23, true);
-        DrawText(r, tf, Ellipsize(tf, "Remove " + confirmName_ + " covers?", pw - 64), px + 32, py + 28, t.textPrimary);
-        DrawText(r, small, "Games go back to the sites' own covers. You can download it again later.", px + 32, py + 70, t.textSecondary);
-        const SDL_Color red{239, 93, 93, 255};
-        SDL_Rect keep{px + pw - 32 - 150, py + ph - 72, 150, 48}, remove{keep.x - 16 - 170, keep.y, 170, 48};
-        FillRoundedRect(r, remove, 12, red);
-        RenderTextCenteredInBox(r, GetFont(18, true), "Remove", remove, Color(SDL_Color{255, 255, 255, 255}));
-        FillRoundedRect(r, keep, 12, WithAlpha(t.textSecondary, 50));
-        RenderTextCenteredInBox(r, GetFont(18, true), "Keep", keep, Color(t.textPrimary));
-        Touch::AddItem(remove, kTapConfirmRemove);
-        Touch::AddItem(keep, kTapConfirmKeep);
-        DrawHints(r, {{"A", "Remove"}, {"B", "Keep"}});
+        ui::Dialog(r, "Remove " + confirmName_ + " covers?",
+                   {"Games go back to the sites' own covers. You can download it again later."}, {"Remove", "Keep"}, 0,
+                   kTapConfirmRemove, ui::ButtonKind::Danger);
+        ui::HintBar(r, {{"A", "Remove"}, {"B", "Keep"}});
         return;
     }
     std::vector<Hint> hints{{"DPAD", "Move"}};
@@ -438,5 +425,5 @@ void ArtworkScreen::render(SDL_Renderer* r, TTF_Font*) {
         hints.push_back({"A", label(list[focus_].actions[focusAction_])});
     if (!TouchMode()) hints.push_back({"Y", "Search"});   // touch: tap the field
     hints.push_back({"B", "Back"});
-    DrawHints(r, hints);
+    ui::HintBar(r, hints);
 }

@@ -16,9 +16,9 @@
 // - Shapes (rounded fills, outlines, soft shadows, corner masks) are built
 //   from small cached anti-aliased textures drawn as 9-slices, so they are
 //   cheap on the device GPU and have smooth edges.
-// - Components (background, header, button-hint footer, scrollbar, progress
-//   bar, spinner, pills) give all screens one consistent look, coloured by the
-//   active Theme.
+// - A few shared pieces (hint glyphs, scrollbar, spinner, scrim, panel, focus
+//   ring), coloured by the active Theme. Screens' components are the UI kit's
+//   (src/ui/Components.h).
 // ---------------------------------------------------------------------------
 
 namespace UiUtils {
@@ -121,33 +121,18 @@ namespace UiUtils {
     // Legacy name kept for existing callers; now truly rounded and anti-aliased.
     void DrawRoundedRect(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color);
 
-    // --- Components ------------------------------------------------------------
-    // Themed full-screen background (gradient + soft accent glow).
-    void DrawBackground(SDL_Renderer* renderer);
-    // Page header: large title, optional subtitle below it, optional pill on the right.
-    void DrawHeader(SDL_Renderer* renderer, const std::string& title, const std::string& subtitle = "", const std::string& rightPill = "");
-
-    // Controller hint chips shown bottom-right ("A Select", "B Back", ...).
-    // button: "A", "B", "X", "Y", "L", "R", "LR", "DPAD" or "MENU". Drawn in the style of ui::CurrentPadStyle().
+    // --- Shared pieces ---------------------------------------------------------
+    // A controller hint (ui::HintBar draws them): button "A", "B", "X", "Y", "L", "R", "LR",
+    // "DPAD" or "MENU", drawn in the style of ui::CurrentPadStyle().
     struct Hint { std::string button; std::string label; };
-    void DrawHints(SDL_Renderer* renderer, const std::vector<Hint>& hints);
     // One button's glyph, `d` units tall (a disc, a pill for L/R/MENU, or the d-pad), its
     // left edge at x and centred on cy; HintGlyphWidth is how wide it is.
     void DrawHintGlyph(SDL_Renderer* renderer, const std::string& button, int x, int cy, int d = 28);
     int HintGlyphWidth(const std::string& button, int d = 28);
-    // Small status text bottom-left of the footer (page info, loading, ...).
-    void DrawFooterStatus(SDL_Renderer* renderer, const std::string& text, bool spinner = false);
 
     // Vertical scrollbar: viewFrac = visible/total, posFrac = 0..1 scroll position.
     void DrawScrollbar(SDL_Renderer* renderer, int x, int y, int h, float viewFrac, float posFrac);
-    // progress < 0 draws an indeterminate (animated) bar.
-    void DrawProgressBar(SDL_Renderer* renderer, const SDL_Rect& rect, float progress);
     void DrawSpinner(SDL_Renderer* renderer, int cx, int cy, int radius, SDL_Color color);
-    // Rounded pill with text; returns its width. (x, y) is the top-left.
-    int DrawPill(SDL_Renderer* renderer, TTF_Font* font, const std::string& text, int x, int y, SDL_Color bg, SDL_Color fg, int padX = 12, int height = 30);
-    int PillWidth(TTF_Font* font, const std::string& text, int padX = 12);
-    // Fade scrolled content into the background at the top/bottom edge of a list.
-    void DrawEdgeFade(SDL_Renderer* renderer, int y, int h, bool fadeDown);
     // Dim the whole screen behind a modal.
     void DrawScrim(SDL_Renderer* renderer, Uint8 alpha = 170);
     // Elevated panel used for modals and content cards.

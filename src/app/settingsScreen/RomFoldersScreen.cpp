@@ -207,7 +207,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
     TTF_Font* mf = ui::Font(ui::Style::Caption);
     const int messageH = message_.empty() ? 0 : TextHeight(mf) + ui::space::s2;
     const int top = std::max(hr.y + hr.h, field.y + field.h) + L.gap;
-    const int bottom = search_.typing() ? search_.keyboardTop() - 34 : H - L.footerH - messageH;
+    const int bottom = search_.typing() ? search_.keyboardTop() - L.gap : H - L.footerH - messageH;
     const SDL_Rect band{0, top, W, std::max(1, bottom - top)};
 
     const int rowH = kit.rowH, gap = ui::space::s3, inset = ui::space::s2;
@@ -271,10 +271,12 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawScrim(r);
         Touch::Block();
         const int p = L.cls == ui::SizeClass::Compact || portrait ? ui::space::s5 : ui::space::s6;
-        const int pw = std::min(W - 2 * M, ui::ColumnWidth(L.cls) + 2 * ui::space::s6);
+        // Portrait: nearly the whole width, and the keyboard across it (its keys need it).
+        const int pw = portrait ? W - 2 * ui::space::s2 : std::min(W - 2 * M, ui::ColumnWidth(L.cls) + 2 * ui::space::s6);
+        const int kbInset = portrait ? ui::space::s2 : p;
         TTF_Font* tf = ui::Font(ui::Style::Heading);
-        const int kbH = ui::kKeyboardH;
-        const int ph = p + TextHeight(tf) + ui::space::s1 + TextHeight(mf) + ui::space::s3 + SettingsField::Height() + ui::space::s6 + kbH + ui::space::s3 + p;
+        const int kbH = OnscreenKeyboard::Height(pw - 2 * kbInset);
+        const int ph = p + TextHeight(tf) + ui::space::s1 + TextHeight(mf) + ui::space::s3 + SettingsField::Height() + ui::space::s4 + kbH + p;
         const SDL_Rect panel{(W - pw) / 2, std::max(ui::space::s2, (H - ph) / 2), pw, ph};
         DrawPanel(r, panel, ui::radius::xl);
         int y = panel.y + p;
@@ -285,8 +287,8 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawText(r, mf, Ellipsize(mf, usual, pw - 2 * p), panel.x + p, y, Mix(t.textSecondary, t.textPrimary, 0.45f));
         y += TextHeight(mf) + ui::space::s3;
         SettingsField::Draw(r, SDL_Rect{panel.x + p, y, pw - 2 * p, SettingsField::Height()}, text_, "/path/to/folder", true, true, true);
-        y += SettingsField::Height() + ui::space::s6;   // the keyboard's own panel reaches a little above its rect
-        keyboard_.render(r, GetFont(20), panel.x + p, y, pw - 2 * p, kbH);
+        y += SettingsField::Height() + ui::space::s4;
+        keyboard_.render(r, panel.x + kbInset, y, pw - 2 * kbInset);
         ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
         return;
     }

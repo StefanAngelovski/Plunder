@@ -1,0 +1,10 @@
+{"format":1,"keyVersion":1,"generated":"2026-12-13","packs":[
+ {"key":"GBA","name":"Game Boy Advance","covers":2140,"bytes":34512345,"version":"2026-12-13","url":"https://example.invalid/GBA.zip"},
+ {"key":"SFC","name":"Super Nintendo","covers":3410,"bytes":61234567,"version":"2026-12-13","url":"https://example.invalid/SFC.zip"},
+ {"key":"MD","name":"Mega Drive / Genesis","covers":1980,"bytes":40123456,"version":"2026-12-13","url":"https://example.invalid/MD.zip"},
+ {"key":"PS","name":"PlayStation","covers":5120,"bytes":120456789,"version":"2026-12-13","url":"https://example.invalid/PS.zip"},
+ {"key":"N64","name":"Nintendo 64","covers":870,"bytes":21456789,"version":"2026-12-13","url":"https://example.invalid/N64.zip"},
+ {"key":"GB","name":"Game Boy","covers":1460,"bytes":18456789,"version":"2026-12-13","url":"https://example.invalid/GB.zip"},
+ {"key":"GBC","name":"Game Boy Color","covers":1120,"bytes":16456789,"version":"2026-12-13","url":"https://example.invalid/GBC.zip"},
+ {"key":"FC","name":"NES","covers":2560,"bytes":30456789,"version":"2026-12-13","url":"https://example.invalid/FC.zip"}
+]}

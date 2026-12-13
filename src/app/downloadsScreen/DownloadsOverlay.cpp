@@ -8,6 +8,7 @@
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/UiUtils.h"
@@ -17,6 +18,7 @@ namespace {
 std::deque<std::string> g_toasts;   // titles waiting to be shown
 Uint32 g_toastStart = 0;
 const Uint32 kToastMs = 3000;
+bool g_toastPinned = false;   // the screenshot harness's: stays, fully shown
 
 // The kit's pill with a glowing dot, top right above ui::kOverlayPillBottom (other screens keep their
 // right-hand controls below it) and no wider than ui::kOverlayPillReserve.
@@ -33,22 +35,30 @@ void drawPill(SDL_Renderer* renderer, const Downloads::Summary& s) {
     Touch::AddButton(SDL_Rect{x - ui::space::s2, 0, w + 2 * ui::space::s2, ui::kOverlayPillBottom + ui::space::s2}, kOpenDownloadsButton);
 }
 
+// "Saved: <game>": a glass capsule with a tick, centred above the footer (the hints, the
+// portrait tab bar), in the kit's sizes. Fades in and out (alpha 0..1).
 void drawToast(SDL_Renderer* renderer, const std::string& title, float alpha) {
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    TTF_Font* f = GetFont(17, true);
-    std::string text = Ellipsize(f, "Saved: " + title, SCREEN_W * 2 / 3);
-    const int w = TextWidth(f, text) + 48, h = 46;
-    SDL_Rect box{(SCREEN_W - w) / 2, SCREEN_H - FOOTER_H - h - 14, w, h};
-    Uint8 a = (Uint8)(alpha * 255);
+    const ui::LayoutInfo& L = ui::Layout();
+    TTF_Font* f = ui::Font(ui::Style::Body, Weight::SemiBold);
+    const int h = ui::Kit().buttonH, icon = h * 2 / 5, padX = h / 2;
+    const std::string text = Ellipsize(f, "Saved: " + title, std::min(SCREEN_W * 2 / 3, SCREEN_W - 2 * L.marginX - 2 * padX - icon - ui::space::s2));
+    const int w = padX + icon + ui::space::s2 + TextWidth(f, text) + padX;
+    const SDL_Rect box{(SCREEN_W - w) / 2, SCREEN_H - L.footerH - h - ui::space::s3, w, h};
+    auto fade = [alpha](SDL_Color c) { c.a = (Uint8)(c.a * alpha); return c; };
     DrawShadow(renderer, box, h / 2, 18, (Uint8)(alpha * 120), 6);
-    FillRoundedRect(renderer, box, h / 2, WithAlpha(t.cardBackground, (Uint8)(alpha * 245)));
-    StrokeRoundedRect(renderer, box, h / 2, 2, WithAlpha(t.accentPrimary, (Uint8)(alpha * 200)));
-    SDL_Color fg = t.textPrimary;
-    fg.a = a;
-    RenderTextCenteredInBox(renderer, f, text, box, Color(fg));
+    FillRoundedRect(renderer, box, h / 2, fade(ui::PanelFill()));
+    StrokeRoundedRect(renderer, box, h / 2, 1, fade(WithAlpha(t.accentPrimary, 200)));
+    DrawIcon(renderer, Icon::CheckCircle, box.x + padX + icon / 2, box.y + h / 2, icon, fade(t.accentPrimary));
+    DrawText(renderer, f, text, box.x + padX + icon + ui::space::s2, box.y + (h - TextHeight(f)) / 2, fade(t.textPrimary));
 }
 }  // namespace
+
+void ShowToastForScreenshot(const std::string& title) {
+    g_toasts.push_front(title);
+    g_toastPinned = true;
+}
 
 void Draw(SDL_Renderer* renderer) {
     Downloads::Queue* q = Downloads::App();
@@ -58,6 +68,7 @@ void Draw(SDL_Renderer* renderer) {
 
     for (auto& title : q->takeFinishedTitles()) g_toasts.push_back(title);
     if (g_toasts.empty()) return;
+    if (g_toastPinned) { drawToast(renderer, g_toasts.front(), 1.0f); return; }
     Uint32 now = SDL_GetTicks();
     if (g_toastStart == 0) g_toastStart = now;
     Uint32 age = now - g_toastStart;

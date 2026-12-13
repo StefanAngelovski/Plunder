@@ -62,7 +62,7 @@ std::string speedText(double bytesPerSecond) {
 
 // A style's font with another weight (the kit's styles fix size per class; the page bolds some).
 TTF_Font* styleFont(ui::Style style, Weight weight) {
-    return GetFont(ui::SpecFor(style, ui::Layout().cls).size, weight);
+    return ui::Font(style, weight);
 }
 
 SDL_Color loColor() {

@@ -87,6 +87,8 @@ public:
     // browsing, with `console` chosen (and the focus on the chips) when not "".
     void showFixture(const std::string& text, const std::vector<ListItem>& results, size_t sites, bool typing,
                      const std::string& console);
+    // The screenshot harness: the Filters sheet open (with the Console list when `list`).
+    void showFiltersFixture(bool list);
 
 private:
     struct LiveState {
@@ -142,6 +144,7 @@ private:
     bool pulldown_ = false;
     int pullIdx_ = 0;
     std::vector<std::string> pullOptions_;
+    bool sortSegmented_ = false;  // Sort's options fit side by side (Segmented; set while drawing)
 
     bool liveMode_ = false;
     std::string liveMessage_;

@@ -25,7 +25,7 @@ PadStyle PadStyleFor(SDL_GameControllerType type, bool builtIn);
 struct Glyph { std::string text; Uint32 icon; SDL_Color fill; };
 Glyph GlyphFor(PadStyle style, const std::string& action);
 
-// The style DrawHints uses; MenuApplication sets it from the last-used controller.
+// The style the hint glyphs use (ui::HintBar); MenuApplication sets it from the last-used controller.
 void SetPadStyle(PadStyle style);
 PadStyle CurrentPadStyle();
 

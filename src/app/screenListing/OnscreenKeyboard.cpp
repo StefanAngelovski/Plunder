@@ -2,6 +2,9 @@
 #include "../../platform/Platform.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/Theme.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 
 OnscreenKeyboard::OnscreenKeyboard()
     : mode(Mode::Letters), caps(false), row(0), col(0) {
@@ -110,77 +113,130 @@ void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, 
         else { SDL_StartTextInput(); g_started = true; }
     }
     g_panelDrawn = true;
-    SDL_Rect panel{x - 16, y - 16, w + 32, 96};
-    FillRoundedRect(renderer, panel, 18, Darken(t.cardBackground, 0.25f));
-    StrokeRoundedRect(renderer, panel, 18, 1, WithAlpha(t.textPrimary, 22));
-    DrawText(renderer, GetFont(18, true), "Type with the Android keyboard", panel.x + 22, panel.y + 18, t.textPrimary);
-    DrawText(renderer, GetFont(15), "Keyboard hidden? Tap here to show it.", panel.x + 22, panel.y + 52, t.textSecondary);
+    SDL_Rect panel{x, y, w, 96};
+    FillRoundedRect(renderer, panel, ui::radius::lg, Darken(t.cardBackground, 0.25f));
+    StrokeRoundedRect(renderer, panel, ui::radius::lg, 1, ui::PanelBorder());
+    DrawText(renderer, ui::Font(ui::Style::Body, Weight::SemiBold), "Type with the Android keyboard", panel.x + 22, panel.y + 18, t.textPrimary);
+    DrawText(renderer, ui::Font(ui::Style::Caption), "Keyboard hidden? Tap here to show it.", panel.x + 22, panel.y + 52, t.textSecondary);
     SDL_Rect done{panel.x + panel.w - 22 - 130, panel.y + (panel.h - 48) / 2, 130, 48};
     FillRoundedRect(renderer, done, 12, t.accentPrimary);
-    RenderTextCenteredInBox(renderer, GetFont(17, true), "Done", done, Color(t.backgroundDark));
+    RenderTextCenteredInBox(renderer, ui::Font(ui::Style::Body, Weight::SemiBold), "Done", done, Color(t.backgroundDark));
     Touch::AddButton(panel, BUTTON_A);   // show the keyboard again
     Touch::AddButton(done, BUTTON_B);    // finish
+}
+
+namespace {
+OnscreenKeyboard* g_drawing = nullptr;   // the keyboard drawn this frame
+OnscreenKeyboard* g_shown = nullptr;     // the one drawn last frame: its keys are on screen
+
+// The space docked keyboards get: the content width, nearly the whole width on Portrait.
+int dockedWidth() {
+    const ui::LayoutInfo& L = ui::Layout();
+    return L.cls == ui::SizeClass::Portrait ? UiUtils::SCREEN_W - 2 * ui::space::s2 : UiUtils::SCREEN_W - 2 * L.marginX;
+}
+}  // namespace
+
+OnscreenKeyboard::~OnscreenKeyboard() {
+    if (g_drawing == this) g_drawing = nullptr;
+    if (g_shown == this) g_shown = nullptr;
 }
 
 void OnscreenKeyboard::EndFrame() {
     if (!g_panelDrawn && SDL_IsTextInputActive()) SDL_StopTextInput();
     if (!g_panelDrawn) g_started = false;
     g_panelDrawn = false;
+    g_shown = g_drawing;
+    g_drawing = nullptr;
 }
 
-void OnscreenKeyboard::render(SDL_Renderer* renderer, TTF_Font* font, int x, int y, int w, int h) {
-    (void)font; (void)h;
-    // Center the keys in the space given.
-    {
-        const int kw = std::max(36, std::min(64, (w - 9 * 8) / 10));
-        x += std::max(0, (w - (10 * kw + 9 * 8)) / 2);
-    }
+int OnscreenKeyboard::Height(int w) { return ui::KeyboardFor(ui::Layout().cls, w).height; }
+
+SDL_Rect OnscreenKeyboard::Docked() {
+    const int w = dockedWidth(), h = Height(w);
+    return SDL_Rect{(UiUtils::SCREEN_W - w) / 2, UiUtils::SCREEN_H - ui::Layout().footerH - h - ui::space::s2, w, h};
+}
+
+bool OnscreenKeyboard::HandleTap(int id) {
+    if (id < kTapKeys) return false;
+    OnscreenKeyboard* k = g_shown;
+    if (!k) return true;
+    const int r = (id - kTapKeys) / 32, c = (id - kTapKeys) % 32;
+    if (r >= (int)k->currentRows.size() || c >= (int)k->currentRows[r].size()) return true;
+    k->row = r;
+    k->col = c;
+    // Then A, as from the controller (synthetic: it doesn't leave touch mode).
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = ev.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+    ev.cbutton.button = BUTTON_A;
+    ev.cbutton.state = SDL_PRESSED;
+    ev.cbutton.timestamp = SDL_GetTicks();
+    ev.cbutton.which = -1;
+    SDL_PushEvent(&ev);
+    return true;
+}
+
+void OnscreenKeyboard::render(SDL_Renderer* renderer, int x, int y, int w) {
     if (Platform::UseSystemKeyboard()) { renderSystemKeyboardPanel(renderer, x, y, w); return; }
     using namespace UiUtils;
+    g_drawing = this;
     const ThemeColors& t = Theme::getInstance().colors();
-    const int spacing = 8, keyH = 50;
-    const int keyW = std::max(36, std::min(64, (w - 9 * spacing) / 10));   // fits narrow screens
-    const int kbRows = (int)currentRows.size();
-    const int kbCols = 10;
-    const int kbW = kbCols * keyW + (kbCols - 1) * spacing;
-    const int kbH = kbRows * keyH + (kbRows - 1) * spacing;
-    SDL_Rect panel{x - 16, y - 16, kbW + 32, kbH + 32};
-    DrawShadow(renderer, panel, 20, 28, 160, 10);
-    FillRoundedRect(renderer, panel, 20, Darken(t.cardBackground, 0.25f));
-    StrokeRoundedRect(renderer, panel, 20, 1, WithAlpha(t.textPrimary, 22));
-    TTF_Font* keyFont = GetFont(20, true);
-    TTF_Font* specialFont = GetFont(14, true);
-    for (int r = 0; r < kbRows; ++r) {
+    const ui::KeyboardMetrics k = ui::KeyboardFor(ui::Layout().cls, w);
+    const SDL_Rect panel{x + std::max(0, (w - k.width) / 2), y, k.width, k.height};
+    DrawShadow(renderer, panel, ui::radius::lg, 28, 160, 10);
+    FillRoundedRect(renderer, panel, ui::radius::lg, Darken(t.cardBackground, 0.25f));
+    StrokeRoundedRect(renderer, panel, ui::radius::lg, 1, ui::PanelBorder());
+    TTF_Font* keyFont = ui::Font(ui::Style::Subheading, Weight::SemiBold);
+    TTF_Font* specialFont = ui::Font(ui::Style::Label);
+    const int rad = std::min(ui::radius::sm, k.keyH / 4);
+    const int icon = k.keyH * 11 / 20;
+    const bool cursor = !TouchMode();   // a finger needs no cursor
+    for (int r = 0; r < (int)currentRows.size(); ++r) {
         const std::string& keys = currentRows[r];
-        int numKeys = (int)keys.size();
-        int rowWidth = numKeys * keyW + (numKeys - 1) * spacing;
-        int rowStartX = x + (kbW - rowWidth) / 2;
-        int rowY = y + r * (keyH + spacing);
+        const int numKeys = (int)keys.size();
+        const int rowWidth = numKeys * k.keyW + (numKeys - 1) * k.gap;
+        const int rowStartX = panel.x + k.pad + (k.width - 2 * k.pad - rowWidth) / 2;
+        const int rowY = panel.y + k.pad + r * (k.keyH + k.gap);
         for (int c = 0; c < numKeys; ++c) {
-            SDL_Rect key{rowStartX + c * (keyW + spacing), rowY, keyW, keyH};
-            bool sel = (r == row && c == col);
-            unsigned char code = keys[c];
-            bool special = code == 0x08 || code == 0x1a || code == 0x18 || code == 0x19;
-            std::string label;
-            if (code == 0x08) label = "Delete";
-            else if (code == 0x1a) label = "Done";
-            else if (code == 0x18) label = (mode == Mode::Letters ? "Shift" : "ABC");
-            else if (code == 0x19) label = (mode == Mode::Letters ? "?123" : "ABC");
-            else label = std::string(1, keys[c]);
-            SDL_Color fill = sel ? t.accentPrimary : (special ? Lighten(t.cardBackground, 0.02f) : Lighten(t.cardBackground, 0.10f));
-            if (sel) DrawShadow(renderer, key, 10, 12, 140, 4);
-            FillRoundedRect(renderer, key, 10, fill);
-            SDL_Color fg = sel ? t.backgroundDark : (special ? t.textSecondary : t.textPrimary);
-            if (code == ' ') {
-                // space bar glyph
-                SDL_Color g = sel ? t.backgroundDark : t.textSecondary;
-                FillRoundedRect(renderer, SDL_Rect{key.x + keyW / 2 - 12, key.y + keyH / 2 + 4, 24, 3}, 1, g);
-                FillRoundedRect(renderer, SDL_Rect{key.x + keyW / 2 - 12, key.y + keyH / 2 - 3, 3, 8}, 1, g);
-                FillRoundedRect(renderer, SDL_Rect{key.x + keyW / 2 + 9, key.y + keyH / 2 - 3, 3, 8}, 1, g);
-            } else {
-                RenderTextCentered(renderer, special ? specialFont : keyFont, label, key.x + keyW / 2, key.y + keyH / 2, Color(fg));
-            }
+            const unsigned char code = keys[c];
+            // A run of spaces is one wide key (the cursor on any of them lights it).
+            int last = c;
+            if (code == ' ') while (last + 1 < numKeys && keys[last + 1] == ' ') ++last;
+            const SDL_Rect key{rowStartX + c * (k.keyW + k.gap), rowY, (last - c + 1) * (k.keyW + k.gap) - k.gap, k.keyH};
+            const bool sel = cursor && r == row && col >= c && col <= last;
+            const bool special = code == 0x08 || code == 0x1a || code == 0x18 || code == 0x19;
+            const SDL_Color fill = sel ? t.accentPrimary : (special ? Lighten(t.cardBackground, 0.02f) : Lighten(t.cardBackground, 0.10f));
+            if (sel) DrawShadow(renderer, key, rad, 12, 140, 4);
+            FillRoundedRect(renderer, key, rad, fill);
+            const SDL_Color fg = sel ? t.backgroundDark : (special ? t.textSecondary : t.textPrimary);
+            const int cx = key.x + key.w / 2, cy = key.y + key.h / 2;
+            if (code == ' ') DrawIcon(renderer, 0xe256, cx, cy, icon, sel ? t.backgroundDark : t.textSecondary);   // space_bar
+            else if (code == 0x08) DrawIcon(renderer, 0xe14a, cx, cy, icon, fg);                                  // backspace
+            else if (code == 0x1a) DrawIcon(renderer, Icon::Check, cx, cy, icon, sel ? t.backgroundDark : t.accentPrimary);
+            else if (code == 0x18 && mode == Mode::Letters)                                                        // shift
+                DrawIcon(renderer, 0xe5d8, cx, cy, icon, caps && !sel ? t.accentPrimary : fg);
+            else if (special) RenderTextCentered(renderer, specialFont, code == 0x18 || mode == Mode::Special ? "ABC" : "?123", cx, cy, Color(fg));
+            else RenderTextCentered(renderer, keyFont, std::string(1, keys[c]), cx, cy, Color(fg));
+            Touch::AddItem(key, kTapKeys + r * 32 + c);
+            c = last;
         }
+    }
+}
+
+void OnscreenKeyboard::moveAcross(int delta) {
+    const std::string& keys = currentRows[row];
+    const int n = (int)keys.size();
+    if (delta > 0) {
+        int c = col;
+        while (keys[c] == ' ' && c + 1 < n && keys[c + 1] == ' ') ++c;   // to the end of the space bar
+        col = std::min(c + 1, n - 1);
+    } else {
+        int c = std::max(col - 1, 0);
+        while (c > 0 && keys[c] == ' ' && keys[c - 1] == ' ') --c;       // to the start of the space bar
+        if (keys[col] == ' ' && keys[c] == ' ') {                        // was on it: past it
+            while (c > 0 && keys[c] == ' ') --c;
+        }
+        col = c;
     }
 }
 
@@ -228,11 +284,11 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
             return true;
         }
         if (e.cbutton.button == BUTTON_DPAD_LEFT) {
-            col = std::max(col - 1, 0);
+            moveAcross(-1);
             return true;
         }
         if (e.cbutton.button == BUTTON_DPAD_RIGHT) {
-            col = std::min(col + 1, (int)oskRows[row].size() - 1);
+            moveAcross(1);
             return true;
         }
         if (e.cbutton.button == BUTTON_X) {
