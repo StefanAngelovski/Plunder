@@ -330,6 +330,32 @@ SDL_Rect Segmented(SDL_Renderer* r, int x, int y, const std::vector<std::string>
     return track;
 }
 
+// ===================== Toggle ===================== //
+// The Settings mockup's switch: 46 x 26 beside a 40-unit segmented control.
+int ToggleHeight() { return Kit().segmentedH * 26 / 40; }
+int ToggleWidth() { return ToggleHeight() * 46 / 26; }
+
+SDL_Rect Toggle(SDL_Renderer* r, int x, int y, bool on, bool focused, int touchId) {
+    const int h = ToggleHeight(), w = ToggleWidth();
+    const SDL_Rect track{x, y, w, h};
+    const bool f = showFocus(focused);
+    const SDL_Color accent = T().accentPrimary;
+    if (on) {
+        if (f && EffectsOn()) DrawGlow(r, track, h / 2, h / 2, WithAlpha(accent, 120));
+        FillRoundedRect(r, track, h / 2, accent);
+    } else {
+        FillRoundedRect(r, track, h / 2, WithAlpha(hi(), 46));
+        StrokeRoundedRect(r, track, h / 2, 1, WithAlpha(hi(), 30));
+    }
+    if (f) DrawFocusRing(r, track, h / 2, hi(), 2, 3);
+    const int pad = std::max(2, h * 3 / 26), knob = h - 2 * pad;
+    const int kx = on ? x + w - pad - knob : x + pad;
+    FillCircle(r, kx + knob / 2, y + h / 2, knob / 2, kWhite);
+    // A finger-sized target, even though the switch is small.
+    if (touchId >= 0) Touch::AddItem(SDL_Rect{x - space::s2, y - space::s3, w + 2 * space::s2, h + 2 * space::s3}, touchId);
+    return track;
+}
+
 // ===================== Chips, pills, progress ===================== //
 int ChipWidth(const std::string& label) {
     const int h = Kit().chipH;

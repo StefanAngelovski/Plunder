@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 #include <SDL2/SDL.h>
 
 // Theme color definitions
@@ -25,6 +26,13 @@ struct ThemeColors {
     SDL_Color toggleOff;            // Toggle disabled state
 };
 
+// An accent colour that replaces the theme's own (Settings -> Accent colour).
+struct AccentPreset {
+    const char* id;     // stored in config.json "accent"
+    const char* name;
+    SDL_Color color;
+};
+
 class Theme {
 public:
     // Get the singleton instance
@@ -42,6 +50,12 @@ public:
     // Colors of any preset by id ("default", "dark", "wasp", "ocean", "sunset");
     // unknown ids return the default palette. Used for theme previews.
     static ThemeColors preset(const std::string& themeId);
+
+    // Accent colours to pick from (Settings). The current one is accentId(): "" = the theme's
+    // own. setAccent applies it at once (over any theme) and saves it in config.json "accent".
+    static const std::vector<AccentPreset>& accentPresets();
+    std::string accentId() const { return accentId_; }
+    void setAccent(const std::string& id);
     
     // Convenience color getters
     SDL_Color background() const { return currentColors.background; }
@@ -71,6 +85,8 @@ private:
     Theme& operator=(const Theme&) = delete;
     
     std::string currentThemeId;
+    std::string accentId_;   // "" = the theme's own accent
     ThemeColors currentColors;
+    void applyAccent();
     
 };

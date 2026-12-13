@@ -8,7 +8,7 @@ enum class Tristate { Auto, On, Off };
 enum class Rotation { Auto, Landscape, Portrait };
 
 // The interface preferences stored in config.json ("ui_size", "reduce_effects",
-// "rotation"). Unknown or missing values read as Auto.
+// "rotation", "disable_intro"). Unknown or missing values read as Auto.
 class Prefs {
 public:
     // The app's preferences (loaded from AppPath("config.json") by MenuApplication).
@@ -26,11 +26,15 @@ public:
     void setReduceEffects(Tristate v) { reduce_ = v; }
     Rotation rotation() const { return rotation_; }
     void setRotation(Rotation v) { rotation_ = v; }
+    // "disable_intro" (true: launch.sh and the Android activity skip the intro video).
+    bool introDisabled() const { return introDisabled_; }
+    void setIntroDisabled(bool v) { introDisabled_ = v; }
 
 private:
     SizeOverride size_ = SizeOverride::Auto;
     Tristate reduce_ = Tristate::Auto;
     Rotation rotation_ = Rotation::Auto;
+    bool introDisabled_ = false;
 };
 
 // The orientation to ask the OS for: Auto on a device with its own gamepad (a handheld) means

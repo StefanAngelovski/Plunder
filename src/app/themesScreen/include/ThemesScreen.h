@@ -1,38 +1,38 @@
 #pragma once
 #include <functional>
-#include <vector>
 #include <string>
+#include <vector>
 
-#include "../../carousel/include/CarouselMenuScreen.h"
+#include "../../Screen.h"
 
-// Represents a theme option
-struct ThemeOption {
-    std::string id;       // Internal identifier
-    std::string name;     // Display name
-    std::string imagePath; // Path to theme preview image
-};
-
-class ThemesScreen : public CarouselMenuScreen {
+// Settings -> Theme: the colour themes as a list of rows (ui::ListRow), each with its palette;
+// A (or a tap) applies one at once and saves it (config.json "theme"). The accent colour
+// chosen in Settings stays over whichever theme is picked.
+class ThemesScreen : public Screen {
 public:
-    // Construct the themes screen with a callback for the Back button
-    ThemesScreen(std::function<void()> onBack = nullptr);
+    explicit ThemesScreen(std::function<void()> onBack = nullptr);
+    // The name shown for a theme id ("default" -> "Plunder").
+    static std::string ThemeName(const std::string& themeId);
     static std::string getCurrentTheme();
     static void setCurrentTheme(const std::string& themeId);
-    // UI rendering
-    void render(SDL_Renderer* renderer, TTF_Font* font) override;
 
-protected:
-    // Palette preview + "Active" badge for each theme card
-    CarouselItemDecor decorate(int i) override;
+    void render(SDL_Renderer* renderer, TTF_Font* font) override;
+    void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+    void handleTap(int id, MenuSystem& menuSystem) override;
+    bool scrollBy(int dyPixels) override;
+    bool scrollToFraction(float fraction) override;
 
 private:
-    std::function<void()> onBackCallback;
-    std::vector<ThemeOption> availableThemes;
-    std::string currentThemeId;
-    bool needsRefresh = false;
-    int pendingSelectedIndex = -1;
-    
-    // Setup theme options
-    void initializeThemes();
-    void updateMenuItems();
+    struct Option {
+        std::string id, name, line;
+    };
+    void apply(int index);
+    void back(MenuSystem& menuSystem);
+
+    std::function<void()> onBack_;
+    std::vector<Option> themes_;
+    int focus_ = 0;
+    float scroll_ = 0, maxScroll_ = 0;
+    bool reveal_ = true;
+    int lastCls_ = -1;
 };

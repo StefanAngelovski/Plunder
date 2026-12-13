@@ -1,5 +1,15 @@
+// Patch notes: the latest release's notes, on the UI kit's header and type styles. The text
+// stays in the glass panel above ui::Layout().footerH.
 #include "include/PatchNotesScreen.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
+
+namespace {
+constexpr int kTapBack = 100;
+}
 
 PatchNotesScreen::PatchNotesScreen() {}
 
@@ -38,16 +48,19 @@ void PatchNotesScreen::setNotes(const std::vector<std::string>& n) {
     scrollOffset = 0;
 }
 
+// Level 1: the Heading style; deeper levels: Body, bold.
 static TTF_Font* headingFont(int level) {
-    return UiUtils::GetFont(level <= 1 ? 26 : (level == 2 ? 23 : 20), true);
+    if (level <= 1) return ui::Font(ui::Style::Heading);
+    return UiUtils::GetFont(ui::SpecFor(ui::Style::Body, ui::Layout().cls).size + (level == 2 ? 2 : 0), UiUtils::Weight::Bold);
 }
+static TTF_Font* bodyFont() { return ui::Font(ui::Style::Body); }
 
 void PatchNotesScreen::layout(int width) {
     using namespace UiUtils;
     wrappedLines.clear();
     rowKinds.clear();
     rowLevels.clear();
-    TTF_Font* body = GetFont(18);
+    TTF_Font* body = bodyFont();
     auto push = [this](const std::string& text, char kind, int level = 0) {
         wrappedLines.push_back(text); rowKinds.push_back(kind); rowLevels.push_back(level);
     };
@@ -71,7 +84,7 @@ void PatchNotesScreen::layout(int width) {
             continue;
         }
         if (line.rfind("- ", 0) == 0 || line.rfind("* ", 0) == 0) {
-            auto lines = WrapText(body, line.substr(2), width - 26);
+            auto lines = WrapText(body, line.substr(2), width - (TextHeight(body) + ui::space::s1));   // the bullet indent
             for (size_t k = 0; k < lines.size(); ++k) push(lines[k], k == 0 ? 'b' : 'c');
             continue;
         }
@@ -79,14 +92,17 @@ void PatchNotesScreen::layout(int width) {
     }
     while (!rowKinds.empty() && rowKinds.back() == 'e') { wrappedLines.pop_back(); rowKinds.pop_back(); rowLevels.pop_back(); }
     layoutWidth = width;
+    layoutCls = (int)ui::Layout().cls;
 }
 
+// A row's height: its font's line plus a little air (from the type scale, per size class).
 static int rowHeight(char kind, int level) {
+    using namespace UiUtils;
     switch (kind) {
-        case 'H': return level <= 1 ? 38 : 33;
-        case '-': return 26;
-        case 'e': return 12;
-        default: return 28;
+        case 'H': return TextHeight(headingFont(level)) + ui::space::s2;
+        case '-': return ui::space::s5;
+        case 'e': return ui::space::s3;
+        default: return TextHeight(bodyFont()) + ui::space::s1;
     }
 }
 
@@ -94,27 +110,35 @@ void PatchNotesScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     (void)font;
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    DrawBackground(renderer);
-    DrawHeader(renderer, "Patch Notes", "Plunder", "What's new");
+    const ui::LayoutInfo& L = ui::Layout();
+    ui::Backdrop(renderer, nullptr);
+    const SDL_Rect hr = ui::Header(renderer, "Plunder \xC2\xB7 what's new", "Patch notes", 0, kTapBack);
 
-    SDL_Rect panel{MARGIN_X, HEADER_H + 8, SCREEN_W - 2 * MARGIN_X, SCREEN_H - FOOTER_H - HEADER_H - 16};
-    DrawPanel(renderer, panel, 22, false);
-    const int padX = 36, padY = 24;
+    const int top = hr.y + hr.h + L.gap;
+    const SDL_Rect panel{L.marginX, top, SCREEN_W - 2 * L.marginX, std::max(1, SCREEN_H - L.footerH - top - ui::space::s2)};
+    const int rad = ui::radius::lg;
+    FillRoundedRect(renderer, panel, rad, WithAlpha(t.textPrimary, 15));
+    StrokeRoundedRect(renderer, panel, rad, 1, WithAlpha(t.textPrimary, 20));
+    const bool narrow = L.cls == ui::SizeClass::Compact || L.cls == ui::SizeClass::Portrait;
+    const int padX = narrow ? ui::space::s4 : ui::space::s6, padY = narrow ? ui::space::s3 : ui::space::s5;
     const int textX = panel.x + padX;
-    const int textW = panel.w - 2 * padX - 16;
+    const int textW = panel.w - 2 * padX - ui::space::s4;
+    TTF_Font* body = bodyFont();
+    const SDL_Color bodyColor = Mix(t.textSecondary, t.textPrimary, 0.55f);
 
     if (notes.empty()) {
         DrawSpinner(renderer, SCREEN_W / 2, panel.y + panel.h / 2 - 18, 18, t.accentPrimary);
-        RenderTextCentered(renderer, GetFont(18), "Fetching release notes…", SCREEN_W / 2, panel.y + panel.h / 2 + 24, Color(t.textSecondary));
-        DrawHints(renderer, {{"B", "Back"}});
+        RenderTextCentered(renderer, body, "Fetching release notes\xE2\x80\xA6", SCREEN_W / 2, panel.y + panel.h / 2 + 24, Color(t.textSecondary));
+        ui::HintBar(renderer, {{"B", "Back"}});
         return;
     }
-    if (layoutWidth != textW) layout(textW);
+    if (layoutWidth != textW || layoutCls != (int)L.cls) layout(textW);
 
-    TTF_Font* body = GetFont(18);
     const int totalRows = (int)wrappedLines.size();
+    if (scrollOffset >= totalRows) scrollOffset = std::max(0, totalRows - 1);
     int y = panel.y + padY;
     const int limit = panel.y + panel.h - padY;
+    const int bulletIndent = TextHeight(body) + ui::space::s1;
     int shown = 0;
     for (int i = scrollOffset; i < totalRows; ++i) {
         int hgt = rowHeight(rowKinds[i], rowLevels[i]);
@@ -130,14 +154,14 @@ void PatchNotesScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                 FillRoundedRect(renderer, SDL_Rect{textX, y + hgt / 2, textW, 1}, 0, WithAlpha(t.textPrimary, 30));
                 break;
             case 'b':
-                FillCircle(renderer, textX + 8, y + hgt / 2, 3, t.accentPrimary);
-                DrawText(renderer, body, text, textX + 26, y + (hgt - TextHeight(body)) / 2, Mix(t.textSecondary, t.textPrimary, 0.55f));
+                FillCircle(renderer, textX + bulletIndent / 3, y + hgt / 2, 3, t.accentPrimary);
+                DrawText(renderer, body, text, textX + bulletIndent, y + (hgt - TextHeight(body)) / 2, bodyColor);
                 break;
             case 'c':
-                DrawText(renderer, body, text, textX + 26, y + (hgt - TextHeight(body)) / 2, Mix(t.textSecondary, t.textPrimary, 0.55f));
+                DrawText(renderer, body, text, textX + bulletIndent, y + (hgt - TextHeight(body)) / 2, bodyColor);
                 break;
             case 'p':
-                DrawText(renderer, body, text, textX, y + (hgt - TextHeight(body)) / 2, Mix(t.textSecondary, t.textPrimary, 0.55f));
+                DrawText(renderer, body, text, textX, y + (hgt - TextHeight(body)) / 2, bodyColor);
                 break;
             default: break;
         }
@@ -147,10 +171,14 @@ void PatchNotesScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     maxVisibleLines = std::max(1, shown);
     if (totalRows > maxVisibleLines) {
         int maxOffset = std::max(1, totalRows - maxVisibleLines);
-        DrawScrollbar(renderer, panel.x + panel.w - 22, panel.y + padY, panel.h - 2 * padY,
+        DrawScrollbar(renderer, panel.x + panel.w - ui::space::s4, panel.y + padY, panel.h - 2 * padY,
                       (float)maxVisibleLines / totalRows, (float)scrollOffset / maxOffset);
     }
-    DrawHints(renderer, {{"DPAD", "Scroll"}, {"B", "Back"}});
+    ui::HintBar(renderer, {{"DPAD", "Scroll"}, {"B", "Back"}});
+}
+
+void PatchNotesScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (id == kTapBack) menuSystem.popScreen();
 }
 
 void PatchNotesScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {

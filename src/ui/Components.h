@@ -60,6 +60,13 @@ SDL_Rect Segmented(SDL_Renderer* renderer, int x, int y, const std::vector<std::
                    bool focused, int focusedOption, int touchIdBase);
 int SegmentedWidth(const std::vector<std::string>& options);
 
+// --- Toggle -------------------------------------------------------------------------
+// An on/off switch: a pill track (accent when on) with a white knob. Tapping it registers
+// touchId. ToggleWidth/ToggleHeight: its size on the current size class.
+SDL_Rect Toggle(SDL_Renderer* renderer, int x, int y, bool on, bool focused, int touchId);
+int ToggleWidth();
+int ToggleHeight();
+
 // --- Chips, pills, progress ---------------------------------------------------------
 // Chip: a tag (genre, size) or, selected, an active filter (accent fill).
 SDL_Rect Chip(SDL_Renderer* renderer, int x, int y, const std::string& label, bool selected = false,

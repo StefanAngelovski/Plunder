@@ -1,79 +1,69 @@
 #pragma once
 #include <functional>
-#include <chrono>
-#include <json-c/json.h>
-#include <sys/stat.h>
-#include <dirent.h>
-#include <unistd.h>
-#include <iostream>
-#include <errno.h>
-#include <thread>
-#include <atomic>
+#include <memory>
 #include <mutex>
+#include <string>
 
-#include "../../carousel/include/CarouselMenuScreen.h"
-#include "../../../utils/include/UpdateChecker.h"
+#include "../../Screen.h"
+#include "../SettingsList.h"
+#include "../SettingsModel.h"
 
-class SettingsScreen : public CarouselMenuScreen {
+// Settings: a grouped list (SettingsList) whose rows change things at once: Interface (size,
+// card size, cover shape, theme, accent, effects, rotation on Android, intro video), Sources
+// and accounts, Storage (ROM folders, artwork, clear cache), About (updates, patch notes).
+// Rows that open screens call the Actions; the cache is sized and cleared on a worker, and
+// the update check / download run on workers too, so the screen never waits.
+class SettingsScreen : public Screen {
 public:
-    SettingsScreen(std::function<void()> onBack = nullptr, std::function<void()> onThemes = nullptr,
-                   std::function<void()> onArchiveAccount = nullptr, std::function<void()> onRomFolders = nullptr,
-                   std::function<void()> onVimm = nullptr, std::function<void()> onArtwork = nullptr);
+    struct Actions {
+        std::function<void()> openThemes, openArchive, openVimm, openRomFolders, openArtwork, openPatchNotes;
+        // Re-picks the size class and canvas (MenuApplication::updateLayoutSize) after Interface size.
+        std::function<void()> relayout;
+        // The cache's size in bytes, run off the UI thread. Unset: the real cache folder.
+        // Screenshots set it (fixtures mode); then nothing is ever deleted either.
+        std::function<long long()> cacheBytes;
+        bool offline = false;   // fixtures mode: never checks for updates (no network)
+    };
+    explicit SettingsScreen(Actions actions);
 
-    // Persistent settings
-    static bool isIntroDisabled();
-    static void setIntroDisabled(bool disabled);
-    static void clearCache();
-
-    // UI update
-    void updateCheckboxLabel();
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
+    void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+    void handleTap(int id, MenuSystem& menuSystem) override;
+    bool scrollBy(int dyPixels) override;
+    bool scrollToFraction(float fraction) override;
+    void tick() override;
 
-    // Update checking
-    void checkForUpdates();
-    void downloadAndInstallUpdate();
+    // Screenshots: "scrolled" focuses Patch notes (About in view), "effects" Reduce effects,
+    // "clear" opens the cache dialog.
+    void showForScreenshot(const std::string& what);
 
-protected:
-    // Badges / sub-labels for each carousel card
-    CarouselItemDecor decorate(int i) override;
+    // The app's cache folder (covers, media), which Clear cache empties.
+    static std::string CacheDir();
 
 private:
-    // State
-    bool introDisabled;
-    std::function<void()> onBackCallback;
-    std::function<void()> onThemesCallback;
-    std::function<void()> onArchiveCallback;
-    std::function<void()> onRomFoldersCallback;
-    std::function<void()> onVimmCallback;
-    std::function<void()> onArtworkCallback;
-
-    // Animation state for UI effects
-    bool disableIntroGlow = false;
-    float glowPhase = 0.0f;
-    int disableIntroIndex = -1;
-    int clearCacheIndex = -1;
-    bool cacheClearedFlash = false;
-    std::chrono::steady_clock::time_point cacheClearedFlashStart;
-    static constexpr int cacheClearedFlashDurationMs = 1000; // 1 second
-
-    // Update state
-    enum class UpdateState {
-        Idle,
-        Checking,
-        UpdateAvailable,
-        Downloading,
-        ReadyToInstall,
-        Error
+    // The update check and download: app-wide, so leaving Settings doesn't lose a download,
+    // and shared with the workers (they hold it, never the screen).
+    struct UpdateFlow;
+    // The cache's size, worked out / cleared on a worker that holds a weak_ptr to it.
+    struct CacheState {
+        std::mutex m;
+        long long bytes = -1;   // -1: not known yet
+        bool clearing = false;
+        bool failed = false;    // the last clear left something behind
     };
-    
-    std::atomic<UpdateState> updateState{UpdateState::Idle};
-    UpdateInfo updateInfo;
-    std::mutex updateMutex;
-    std::string stagedUpdatePath;   // downloaded release asset, ready to install (guarded by updateMutex)
-    std::string updateStatusText;
-    std::atomic<long> downloadProgress{0};
-    std::atomic<long> downloadTotal{0};
-    
-    // Helper to get status text for current update state
-    std::string getUpdateStatusText();
+
+    std::vector<SettingsList::Group> buildRows();
+    void apply(const SettingsList::Change& c);
+    void refreshCacheSize();
+    void clearCache();
+    void pressUpdate();
+    SettingsModel::UpdateView updateView() const;
+
+    Actions actions_;
+    SettingsList list_;
+    std::shared_ptr<CacheState> cache_ = std::make_shared<CacheState>();
+    bool confirmClear_ = false;
+    int dialogFocus_ = 0;
+    bool android_ = false;
+    SDL_Renderer* renderer_ = nullptr;   // for the window's size ("Auto picks ...")
 };

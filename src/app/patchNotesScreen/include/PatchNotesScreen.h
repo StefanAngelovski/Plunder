@@ -27,6 +27,7 @@ private:
     std::vector<char> rowKinds;
     std::vector<int> rowLevels;
     int layoutWidth = -1;
+    int layoutCls = -1;   // the size class the rows were wrapped for (fonts differ per class)
     void layout(int width);
     
     // Analog stick handling for continuous scrolling
@@ -40,5 +41,6 @@ public:
     void setNotes(const std::vector<std::string>& notes);
     void render(SDL_Renderer* renderer, TTF_Font* font) override;
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
+    void handleTap(int id, MenuSystem& menuSystem) override;
     void update();
 };

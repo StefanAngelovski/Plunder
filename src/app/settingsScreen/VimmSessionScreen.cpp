@@ -1,20 +1,27 @@
+// Settings -> Vimm's Lair (see include/VimmSessionScreen.h), on the UI kit. The session code is
+// shown only on screen while typed: never logged.
 #include "include/VimmSessionScreen.h"
 
 #include "../ControllerButtons.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "../../platform/Platform.h"
 #include "../../scraper/Vimm/include/VimmAccount.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
 #include "../../utils/include/Touch.h"
+#include "SettingsField.h"
 
 using namespace UiUtils;
 
 namespace {
-int dialogWidth() { return UiUtils::PanelWidth(860); }
-constexpr int kRowH = 52, kRowStep = 64;
+constexpr int kTapBack = 100;   // rows: their index
 // Any game page works for the check; this one is small and always there.
 const char* kCheckPage = "https://vimm.net/vault/5033";
+const std::string kEllipsis = "\xE2\x80\xA6";
 }  // namespace
 
 VimmSessionScreen::VimmSessionScreen() {}
@@ -77,7 +84,8 @@ void VimmSessionScreen::tick() {
     }
 }
 
-void VimmSessionScreen::handleTap(int id, MenuSystem&) {
+void VimmSessionScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (id == kTapBack && !keyboardOpen_ && !browserOpen_) { menuSystem.popScreen(); return; }
     auto list = rows();
     if (keyboardOpen_ || browserOpen_ || id < 0 || id >= (int)list.size()) return;
     focus_ = id;
@@ -105,56 +113,75 @@ void VimmSessionScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
 
 void VimmSessionScreen::render(SDL_Renderer* r, TTF_Font*) {
     const ThemeColors& t = Theme::getInstance().colors();
-    DrawBackground(r);
-    DrawHeader(r, "Vimm's Lair", "Settings", VimmAccount::HasSession() ? "Session saved" : "");
-
-    auto list = rows();
-    const int w = dialogWidth();
-    const int height = keyboardOpen_ ? 560 : 500;
-    const int x = (SCREEN_W - w) / 2, y = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - height) / 2;
-    DrawPanel(r, SDL_Rect{x, y, w, height}, 24);
-    TTF_Font* body = GetFont(17);
-    int cy = y + 26;
-    DrawText(r, GetFont(23, true), VimmAccount::HasSession() ? "Session saved" : "Human check", x + 32, cy, t.textPrimary);
-    cy += 40;
+    const ui::LayoutInfo& L = ui::Layout();
+    const ui::KitMetrics& kit = ui::Kit();
+    const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
+    const SDL_Color lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
+    const bool saved = VimmAccount::HasSession();
+    ui::Backdrop(r, nullptr);
+    const SDL_Rect hr = ui::Header(r, saved ? "Settings \xC2\xB7 session saved" : "Settings", "Vimm's Lair", 0,
+                                   keyboardOpen_ ? -1 : kTapBack);
+    TTF_Font* body = ui::Font(ui::Style::Body);
+    const int colW = std::min(W - 2 * M, L.cls == ui::SizeClass::TV ? 1000 : 860);
+    int y = hr.y + hr.h + L.gap;
 
     if (keyboardOpen_) {
-        SDL_Rect field{x + 32, cy, w - 64, kRowH};
-        FillRoundedRect(r, field, 12, Lighten(t.backgroundDark, 0.06f));
-        DrawFocusRing(r, field, 12, t.accentPrimary, 2, 2);
-        bool empty = code_.empty();
-        int tw = DrawText(r, GetFont(18), Ellipsize(GetFont(18), empty ? "PHPSESSID value" : code_, field.w - 40), field.x + 16,
-                          field.y + (kRowH - TextHeight(GetFont(18))) / 2, empty ? WithAlpha(t.textSecondary, 150) : t.textPrimary);
-        if ((SDL_GetTicks() / 500) % 2 == 0)
-            FillRoundedRect(r, SDL_Rect{field.x + 16 + (empty ? 0 : tw) + 2, field.y + 13, 2, kRowH - 26}, 0, t.accentPrimary);
-        keyboard_.render(r, GetFont(20), x + 44, field.y + kRowH + 16, w - 88, y + height - (field.y + kRowH + 16) - 16);
-        DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
+        TTF_Font* label = ui::Font(ui::Style::Label);
+        DrawText(r, label, "Session code", M, y, t.textPrimary);
+        y += TextHeight(label) + ui::space::s1;
+        SettingsField::Draw(r, SDL_Rect{M, y, colW, SettingsField::Height()}, code_, "PHPSESSID value", true, true);
+        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = 224;
+        keyboard_.render(r, GetFont(20), (W - kbW) / 2, H - L.footerH - kbH - ui::space::s3, kbW, kbH);   // its panel reaches a little past the rect
+        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
         return;
     }
 
-    std::string help = Platform::CanVerifyInBrowser()
+    const std::string help = Platform::CanVerifyInBrowser()
         ? "Vimm's Lair shows its downloads only after a quick \"are you human\" check. Pass it in the page Plunder opens (or just press "
           "Download on a game); Plunder keeps the session it gets, and asks again when it runs out."
         : "Vimm's Lair shows its downloads only after a quick \"are you human\" check, which needs a real browser. On your phone or PC, "
           "open a game on vimm.net/vault and pass the check. Then copy the PHPSESSID cookie of vimm.net (Firefox: F12 > Storage > Cookies; "
           "Chrome: F12 > Application > Cookies) and enter it here.";
-    for (const std::string& line : WrapText(body, help, w - 64)) { DrawText(r, body, line, x + 32, cy, t.textSecondary); cy += 24; }
-    cy += 16;
+    auto list = rows();
+    // The help text gets what the rows leave of the band (it wraps more on narrow screens).
+    const int rowsH = (int)list.size() * (kit.rowH + ui::space::s3);
+    const int helpBottom = H - L.footerH - rowsH - ui::space::s4 - (message_.empty() ? 0 : TextHeight(body) * 2);
+    for (const std::string& line : WrapText(body, help, colW)) {
+        if (y + TextHeight(body) > helpBottom) break;
+        DrawText(r, body, line, M, y, lo);
+        y += TextHeight(body);
+    }
+    y += ui::space::s4;
 
+    const int chev = kit.segmentedH * 24 / 40;
     for (int i = 0; i < (int)list.size(); ++i) {
-        SDL_Rect row{x + 32, cy + i * kRowStep, w - 64, kRowH};
-        bool focused = focus_ == i && !TouchMode();
-        FillRoundedRect(r, row, 14, focused ? t.accentPrimary : WithAlpha(t.accentPrimary, 45));
-        if (focused) DrawFocusRing(r, row, 14, t.accentPrimary, 3, 3);
-        Touch::AddItem(row, i);
-        const char* label = list[i] == kCheck ? (browserOpen_ ? "Checking..." : "Pass the check now")
-                          : list[i] == kCode ? "Enter session code"
-                                             : "Forget session";
-        RenderTextCenteredInBox(r, GetFont(18, true), label, row, Color(focused ? t.backgroundDark : t.textPrimary));
+        const SDL_Rect row{M, y, colW, kit.rowH};
+        std::string title, sub;
+        switch (list[i]) {
+            case kCheck:
+                title = browserOpen_ ? "Checking" + kEllipsis : "Pass the check now";
+                sub = "Opens vimm.net in a page over Plunder";
+                break;
+            case kCode:
+                title = "Enter session code";
+                sub = "The PHPSESSID cookie from a browser that passed the check";
+                break;
+            case kForget:
+                title = "Forget session";
+                sub = "Downloads ask for the check again";
+                break;
+        }
+        ui::ListRow(r, row, nullptr, title, sub, {}, -1, focus_ == i, i, "", chev + ui::space::s2);
+        DrawIcon(r, Icon::ChevronRight, row.x + row.w - ui::ListRowTextInset(row.h) - chev / 2, row.y + row.h / 2, chev, lo);
+        y += kit.rowH + ui::space::s3;
     }
     if (!message_.empty()) {
-        SDL_Color c = error_ ? SDL_Color{255, 120, 110, 255} : t.textSecondary;
-        RenderTextWrapped(r, body, message_, x + 32, cy + (int)list.size() * kRowStep + 6, w - 64, Color(c));
+        y += ui::space::s1;
+        for (const auto& line : WrapText(body, message_, colW)) {
+            if (y + TextHeight(body) > H - L.footerH) break;
+            DrawText(r, body, line, M, y, error_ ? ui::Danger() : lo);
+            y += TextHeight(body);
+        }
     }
-    DrawHints(r, {{"DPAD", "Move"}, {"A", "Select"}, {"B", "Back"}});
+    ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Select"}, {"B", "Back"}});
 }

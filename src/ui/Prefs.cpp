@@ -9,6 +9,7 @@ namespace {
 constexpr const char* kSize = "ui_size";
 constexpr const char* kReduce = "reduce_effects";
 constexpr const char* kRotation = "rotation";
+constexpr const char* kIntro = "disable_intro";
 
 const char* const kSizeNames[] = {"auto", "compact", "handheld", "tv"};
 const char* const kTristateNames[] = {"auto", "on", "off"};
@@ -41,6 +42,8 @@ bool Prefs::Load(const std::string& path) {
     size_ = (SizeOverride)readEnum(cfg, kSize, kSizeNames, 4);
     reduce_ = (Tristate)readEnum(cfg, kReduce, kTristateNames, 3);
     rotation_ = (Rotation)readEnum(cfg, kRotation, kRotationNames, 3);
+    json_object* intro = nullptr;
+    introDisabled_ = json_object_object_get_ex(cfg, kIntro, &intro) && json_object_get_boolean(intro);
     json_object_put(cfg);
     return true;
 }
@@ -58,6 +61,7 @@ bool Prefs::Save(const std::string& path) const {
     writeEnum(cfg, kSize, kSizeNames[(int)size_]);
     writeEnum(cfg, kReduce, kTristateNames[(int)reduce_]);
     writeEnum(cfg, kRotation, kRotationNames[(int)rotation_]);
+    json_object_object_add(cfg, kIntro, json_object_new_boolean(introDisabled_));
     // Write beside the file and rename, so a failed write never leaves config.json half-written.
     const std::string tmp = path + ".tmp";
     bool ok = json_object_to_file_ext(tmp.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;

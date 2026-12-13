@@ -19,6 +19,8 @@
 #include "../src/app/gameDetailsScreen/GamePageLayout.h"
 #include "../src/app/globalSearch/SearchGroups.h"
 #include "../src/ui/Grid.h"
+#include "../src/app/settingsScreen/SettingsModel.h"
+#include <sys/stat.h>
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -823,6 +825,156 @@ int main() {
         e.layout(area, rows, 4);
         e.replace(0, 0, false);
         CHECK(e.focused() == 0 && e.targetScroll() == 0);
+    }
+
+    // --- Settings: rows per platform, labels, value lines, updates, cache ---
+    {
+        using namespace SettingsModel;
+        auto names = [](const std::vector<Group>& gs) {
+            std::string s;
+            for (const auto& g : gs) { s += "[" + g.name + "]"; for (const auto& r : g.rows) s += r.title + ";"; }
+            return s;
+        };
+        CHECK(names(Groups(false)) ==
+              "[Interface]Interface size;Card size;Cover shape;Theme;Accent colour;Reduce effects;Intro video;"
+              "[Sources and accounts]Internet Archive;Vimm's Lair;"
+              "[Storage]ROM folders;Artwork;Clear cache;"
+              "[About]Check for updates;Patch notes;");
+        const auto android = Groups(true);
+        CHECK(names(android).find("Reduce effects;Screen rotation;Intro video;") != std::string::npos);
+        CHECK(android.size() == 4 && android[0].rows.size() == 8);
+        // Every row's control matches what it does.
+        for (const auto& g : android)
+            for (const auto& r : g.rows) {
+                const bool choice = r.id == RowId::InterfaceSize || r.id == RowId::CardSize || r.id == RowId::CoverShape ||
+                                    r.id == RowId::ReduceEffects || r.id == RowId::Rotation;
+                CHECK(choice == (r.control == Control::Choice));
+                CHECK(choice == !ChoiceLabels(r.id).empty());
+                if (r.id == RowId::IntroVideo) CHECK(r.control == Control::Toggle);
+                if (r.id == RowId::Accent) CHECK(r.control == Control::Swatches);
+                if (r.id == RowId::ClearCache || r.id == RowId::CheckUpdates) CHECK(r.control == Control::Action);
+                if (r.id == RowId::Theme || r.id == RowId::RomFolders || r.id == RowId::PatchNotes) CHECK(r.control == Control::Open);
+            }
+        // Labels in the enums' order.
+        CHECK((ChoiceLabels(RowId::InterfaceSize) == std::vector<std::string>{"Auto", "Compact", "Handheld", "TV"}));
+        CHECK((ChoiceLabels(RowId::CardSize) == std::vector<std::string>{"Small", "Medium", "Big"}));
+        CHECK((ChoiceLabels(RowId::CoverShape) == std::vector<std::string>{"Wide", "Square", "Portrait"}));
+        CHECK((ChoiceLabels(RowId::ReduceEffects) == std::vector<std::string>{"Auto", "On", "Off"}));
+        CHECK((ChoiceLabels(RowId::Rotation) == std::vector<std::string>{"Auto", "Landscape", "Portrait"}));
+        CHECK(ChoiceLabels(RowId::Theme).empty());
+        CHECK((int)Art::CardSize::Big == 2 && (int)Art::CoverShape::Portrait == 2 && (int)SizeOverride::TV == 3 &&
+              (int)Tristate::Off == 2 && (int)Rotation::Portrait == 2);
+        // L/R stops at the ends; A wraps.
+        CHECK(Step(0, 4, -1) == 0);
+        CHECK(Step(0, 4, 1) == 1);
+        CHECK(Step(3, 4, 1) == 3);
+        CHECK(Step(2, 4, -1) == 1);
+        CHECK(Step(9, 4, 0) == 3);   // out of range: clamped
+        CHECK(Cycle(0, 3) == 1);
+        CHECK(Cycle(2, 3) == 0);
+        CHECK(Cycle(0, 0) == 0);
+        // Value lines.
+        CHECK(InterfaceSizeLine(SizeClass::Handheld) == "Auto picks Handheld on this screen");
+        CHECK(InterfaceSizeLine(SizeClass::Compact) == "Auto picks Compact on this screen");
+        CHECK(InterfaceSizeLine(SizeClass::TV) == "Auto picks TV on this screen");
+        CHECK(InterfaceSizeLine(SizeClass::Portrait) == "Applies when the screen is landscape");
+        CHECK(ReduceEffectsLine(Tristate::Auto, false) == "Auto: turns on by itself on slow devices");
+        CHECK(ReduceEffectsLine(Tristate::Auto, true) == "Auto: on, this device is slow");
+        CHECK(ReduceEffectsLine(Tristate::On, false) == "No blur or glow");
+        CHECK(ReduceEffectsLine(Tristate::Off, true) == "Blur and glow always on");
+        CHECK(RotationLine(Rotation::Auto) == "Follows the device");
+        CHECK(RotationLine(Rotation::Landscape) == "Always landscape");
+        CHECK(RotationLine(Rotation::Portrait) == "Always portrait");
+        // Sizes and the cache line.
+        CHECK(FormatBytes(0) == "0 B");
+        CHECK(FormatBytes(980) == "980 B");
+        CHECK(FormatBytes(2048) == "2 KB");
+        CHECK(FormatBytes(13002342) == "12.4 MB");
+        CHECK(FormatBytes(3LL * 1024 * 1024 * 1024) == "3.0 GB");
+        CHECK(CacheLine(-1, false) == "Working out the size\xE2\x80\xA6");
+        CHECK(CacheLine(-1, true) == "Clearing\xE2\x80\xA6");
+        CHECK(CacheLine(0, false) == "Nothing cached");
+        CHECK(CacheLine(13002342, false) == "Covers and media \xC2\xB7 12.4 MB");
+        // Updates: the existing states' texts.
+        UpdateView v;
+        v.installed = "3.1.0";
+        CHECK(UpdateLine(v) == "Plunder 3.1.0");
+        CHECK(UpdateButton(v) == "Check");
+        CHECK(UpdateEyebrow(v) == "Plunder 3.1.0");
+        v.checked = true;
+        CHECK(UpdateLine(v) == "Plunder 3.1.0 \xC2\xB7 up to date");
+        CHECK(UpdateEyebrow(v) == "Plunder 3.1.0 \xC2\xB7 up to date");
+        v.state = UpdateState::Checking;
+        CHECK(UpdateLine(v) == "Checking for updates\xE2\x80\xA6");
+        CHECK(UpdateButton(v).empty());
+        v.state = UpdateState::UpdateAvailable;
+        v.latest = "3.2.0";
+        CHECK(UpdateLine(v) == "Plunder 3.2.0 is out (you have 3.1.0)");
+        CHECK(UpdateButton(v) == "Download");
+        CHECK(UpdateEyebrow(v) == "Plunder 3.1.0 \xC2\xB7 3.2.0 available");
+        v.state = UpdateState::Downloading;
+        CHECK(UpdateLine(v) == "Downloading 3.2.0\xE2\x80\xA6");
+        v.percent = 45;
+        CHECK(UpdateLine(v) == "Downloading 3.2.0\xE2\x80\xA6 45%");
+        CHECK(UpdateButton(v).empty());
+        v.state = UpdateState::ReadyToInstall;
+        CHECK(UpdateLine(v) == "3.2.0 is ready: install it to update");
+        CHECK(UpdateButton(v) == "Install");
+        CHECK(UpdateEyebrow(v) == "Plunder 3.1.0 \xC2\xB7 update ready");
+        v.state = UpdateState::Error;
+        CHECK(UpdateLine(v) == "Couldn't update. Check your connection");
+        CHECK(UpdateButton(v) == "Retry");
+        CHECK(UpdateEyebrow(v) == "Plunder 3.1.0");
+
+        // The cache folder: sized, then emptied, never following a link out of it.
+        char dtmpl[] = "/tmp/plunder_cache_XXXXXX";
+        const std::string dir = mkdtemp(dtmpl);
+        char otmpl[] = "/tmp/plunder_outside_XXXXXX";
+        const std::string outside = mkdtemp(otmpl);
+        std::ofstream(outside + "/keep.txt") << "precious";
+        mkdir((dir + "/images").c_str(), 0755);
+        mkdir((dir + "/media").c_str(), 0755);
+        std::ofstream(dir + "/images/a.webp") << std::string(1000, 'a');
+        std::ofstream(dir + "/media/b.mp4") << std::string(24, 'b');
+        CHECK(symlink(outside.c_str(), (dir + "/link").c_str()) == 0);   // a link to a folder outside
+        CHECK(DirBytes(dir) >= 1024 && DirBytes(dir) < 1024 + 4096);     // the files (+ the link's own few bytes)
+        CHECK(DirBytes(dir + "/missing") == 0);
+        CHECK(ClearDirContents(dir));
+        struct stat st;
+        CHECK(stat(dir.c_str(), &st) == 0);                       // the folder stays
+        CHECK(access((dir + "/images").c_str(), F_OK) != 0);
+        CHECK(lstat((dir + "/link").c_str(), &st) != 0);           // the link went...
+        CHECK(access((outside + "/keep.txt").c_str(), F_OK) == 0); // ...not what it pointed to
+        CHECK(DirBytes(dir) == 0);
+        CHECK(!ClearDirContents(dir + "/missing"));
+        unlink((outside + "/keep.txt").c_str());
+        rmdir(outside.c_str());
+        rmdir(dir.c_str());
+    }
+
+    // --- Prefs: the intro video (config.json "disable_intro", read by launch.sh and Android) ---
+    {
+        char ptmpl[] = "/tmp/plunder_intro_XXXXXX";
+        const int pfd = mkstemp(ptmpl);
+        close(pfd);
+        const std::string ipath = ptmpl;
+        std::ofstream(ipath) << "{\"disable_intro\": true, \"theme\": \"ocean\"}";
+        Prefs p;
+        CHECK(p.Load(ipath));
+        CHECK(p.introDisabled());
+        p.setIntroDisabled(false);
+        CHECK(p.Save(ipath));
+        Prefs q;
+        q.Load(ipath);
+        CHECK(!q.introDisabled());
+        std::ifstream in(ipath);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        CHECK(ss.str().find("\"ocean\"") != std::string::npos);
+        Prefs fresh;
+        CHECK(fresh.Load(ipath + ".missing"));
+        CHECK(!fresh.introDisabled());
+        unlink(ipath.c_str());
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

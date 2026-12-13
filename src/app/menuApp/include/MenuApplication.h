@@ -7,7 +7,6 @@
 #include "MenuSystem.h"
 #include "../../Screen.h"
 #include "MenuScreen.h"
-#include "../../carousel/include/CarouselMenuScreen.h"
 #include "../../homeScreen/include/HomeScreen.h"
 #include "../../../ui/RecentGames.h"
 #include "../../screenListing/include/ListScreen.h"
@@ -138,6 +137,7 @@ private:
     void openFixtureConsoles();
     // Fixtures mode: the sample games of fixtures/ui/games.json (ids "fixture://<id>", as in queue.json).
     void loadFixtureGames();
+    std::vector<std::string> fixturePatchNotes() const;
     bool openFixtureGame(const std::string& url, SDL_Texture* cover);   // its page; false if not a fixture game
     // The Library's sizes in fixtures mode: "librarySizes" (gameUrl -> bytes) of fixtures/ui/queue-library.json.
     std::function<long long(const Downloads::InstalledGame&)> fixtureLibrarySizes() const;

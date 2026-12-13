@@ -1,21 +1,27 @@
+// Settings -> Internet Archive (see include/ArchiveLoginScreen.h), on the UI kit.
 #include "include/ArchiveLoginScreen.h"
 
 #include "../ControllerButtons.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
 #include "../../utils/include/Touch.h"
+#include "SettingsField.h"
 
 #include <thread>
 
 using namespace UiUtils;
 
 namespace {
-// Dialog width: 800, less on narrow screens.
-int dialogWidth() { return UiUtils::PanelWidth(800); }
-constexpr int kFieldH = 52, kRowStep = 66;
-}
+// Touch ids: the rows 0..2 (as focus_), the back chevron, the logged-in row's Log out button.
+constexpr int kTapBack = 100, kTapAccount = 50;   // the account row: kTapAccount, its button kTapAccount + 1
+const std::string kEllipsis = "\xE2\x80\xA6";
+}  // namespace
 
 ArchiveLoginScreen::ArchiveLoginScreen() {}
 
@@ -26,7 +32,7 @@ void ArchiveLoginScreen::startLogin() {
         std::lock_guard<std::mutex> lock(status_->mutex);
         status_->busy = true;
         status_->error = false;
-        status_->message = "Logging in...";
+        status_->message = "Logging in" + kEllipsis;
     }
     std::shared_ptr<Status> status = status_;
     std::string email = email_, password = password_;
@@ -42,6 +48,9 @@ void ArchiveLoginScreen::startLogin() {
 }
 
 void ArchiveLoginScreen::handleTap(int id, MenuSystem& menuSystem) {
+    if (id == kTapBack && !keyboardOpen_) { menuSystem.popScreen(); return; }
+    if (id == kTapAccount) return;                 // the row itself: nothing (its button logs out)
+    if (id == kTapAccount + 1) id = 0;
     if (keyboardOpen_ || id < 0 || id >= rowCount()) return;
     focus_ = id;
     SDL_Event ev;
@@ -86,8 +95,12 @@ void ArchiveLoginScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem)
 
 void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
     const ThemeColors& t = Theme::getInstance().colors();
-    DrawBackground(r);
-    DrawHeader(r, "Internet Archive", "Account");
+    const ui::LayoutInfo& L = ui::Layout();
+    const ui::KitMetrics& kit = ui::Kit();
+    const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
+    const SDL_Color lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
+    ui::Backdrop(r, nullptr);
+    const SDL_Rect hr = ui::Header(r, "Settings", "Internet Archive", 0, keyboardOpen_ ? -1 : kTapBack);
 
     bool busy, error;
     std::string message;
@@ -98,71 +111,64 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
         message = status_->message;
     }
     const bool loggedIn = ArchiveAccount::IsLoggedIn();
-    const int height = keyboardOpen_ ? 560 : (loggedIn ? 330 : 470);
-    const int x = (SCREEN_W - dialogWidth()) / 2, y = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - height) / 2;
-    DrawPanel(r, SDL_Rect{x, y, dialogWidth(), height}, 24);
+    TTF_Font* body = ui::Font(ui::Style::Body);
+    TTF_Font* label = ui::Font(ui::Style::Label);
+    const int colW = std::min(W - 2 * M, L.cls == ui::SizeClass::TV ? 900 : 760);
+    int y = hr.y + hr.h + L.gap;
 
-    TTF_Font* body = GetFont(18);
-    TTF_Font* label = GetFont(17);
-    int cy = y + 28;
     if (loggedIn) {
-        std::string name = ArchiveAccount::ScreenName();
-        DrawText(r, GetFont(24, true), "Logged in" + (name.empty() ? std::string() : " as " + name), x + 32, cy, t.textPrimary);
-        cy += 46;
-        RenderTextWrapped(r, body, "Login-only games and ROM packs are listed and can be downloaded.", x + 32, cy, dialogWidth() - 64, t.textSecondary);
+        const std::string name = ArchiveAccount::ScreenName();
+        ui::ListRow(r, SDL_Rect{M, y, colW, kit.rowH}, nullptr, "Logged in" + (name.empty() ? std::string() : " as " + name),
+                    "Login-only games and ROM packs are listed and can be downloaded", {"Log out"}, 0, true, kTapAccount);
+        y += kit.rowH + ui::space::s4;
     } else {
-        DrawText(r, GetFont(24, true), "Log in", x + 32, cy, t.textPrimary);
-        cy += 42;
-        RenderTextWrapped(r, body, "Needed for login-only items such as most ROM packs. Plunder keeps only the session, never your password.",
-                          x + 32, cy, dialogWidth() - 64, t.textSecondary);
-    }
-
-    // Rows: [email, password,] button
-    const int rowsTop = y + (loggedIn ? 150 : 140);
-    const int fieldX = x + 170, fieldW = dialogWidth() - 170 - 32;
-    if (!loggedIn) {
+        if (!keyboardOpen_) {
+            for (const auto& line : WrapText(body, "Needed for login-only items such as most ROM packs. Plunder keeps only the session, "
+                                                   "never your password.", colW)) {
+                DrawText(r, body, line, M, y, lo);
+                y += TextHeight(body);
+            }
+            y += ui::space::s4;
+        }
+        // Email and password: a label over each field.
+        const int fh = SettingsField::Height();
         for (int i = 0; i < 2; ++i) {
-            SDL_Rect field{fieldX, rowsTop + i * kRowStep, fieldW, kFieldH};
-            bool editing = keyboardOpen_ && focus_ == i;
-            bool focused = (focus_ == i && !keyboardOpen_) || editing;
-            DrawText(r, label, i == 0 ? "Email" : "Password", x + 32, field.y + (kFieldH - TextHeight(label)) / 2,
-                     focused ? t.textPrimary : t.textSecondary);
-            FillRoundedRect(r, field, 12, focused ? Lighten(t.backgroundDark, 0.06f) : WithAlpha(t.backgroundDark, 170));
-            if (!keyboardOpen_) Touch::AddItem(field, i);
-            if (focused) DrawFocusRing(r, field, 12, t.accentPrimary, 2, 2);
+            const bool editing = keyboardOpen_ && focus_ == i;
+            const bool focused = (focus_ == i && !keyboardOpen_) || editing;
+            DrawText(r, label, i == 0 ? "Email" : "Password", M, y, focused ? t.textPrimary : WithAlpha(t.textPrimary, 173));
+            y += TextHeight(label) + ui::space::s1;
             const std::string& value = i == 0 ? email_ : password_;
             std::string shown = value;
-            if (i == 1) { shown.clear(); for (size_t k = 0; k < value.size(); ++k) shown += "\xE2\x80\xA2"; }   // password as bullets
-            bool empty = value.empty();
-            int textY = field.y + (kFieldH - TextHeight(body)) / 2;
-            int w = DrawText(r, body, Ellipsize(body, empty ? (i == 0 ? "you@example.com" : "Password") : shown, fieldW - 40),
-                             field.x + 16, textY, empty ? WithAlpha(t.textSecondary, 150) : t.textPrimary);
-            if (editing && (SDL_GetTicks() / 500) % 2 == 0)
-                FillRoundedRect(r, SDL_Rect{field.x + 16 + (empty ? 0 : w) + 2, field.y + 13, 2, kFieldH - 26}, 0, t.accentPrimary);
+            if (i == 1) { shown.clear(); for (size_t k = 0; k < value.size(); ++k) shown += "\xE2\x80\xA2"; }   // bullets
+            SettingsField::Draw(r, SDL_Rect{M, y, colW, fh}, shown, i == 0 ? "you@example.com" : "Password", focused, editing, false,
+                                keyboardOpen_ ? -1 : i);
+            y += fh + ui::space::s3;
+        }
+        y += ui::space::s1;
+        if (!keyboardOpen_) {
+            const std::string text = busy ? "Logging in" + kEllipsis : "Log in";
+            const int bw = std::max(ui::ButtonWidth(ui::ButtonKind::Primary, 0, text), kit.buttonH * 3);
+            const SDL_Rect b = ui::Button(r, M, y, ui::ButtonKind::Primary, 0, text, focus_ == 2 && !busy, busy ? -1 : 2, -1, bw);
+            if (busy) DrawSpinner(r, b.x + b.w + ui::space::s5, b.y + b.h / 2, 12, t.accentPrimary);
+            y += b.h + ui::space::s4;
         }
     }
-    const int buttonRow = loggedIn ? 0 : 2;
-    SDL_Rect button{x + dialogWidth() - 32 - 220, rowsTop + (loggedIn ? 0 : 2 * kRowStep + 6), 220, 50};
-    if (!keyboardOpen_) {
-        bool focused = focus_ == buttonRow && !busy;
-        FillRoundedRect(r, button, 14, focused ? t.accentPrimary : WithAlpha(t.accentPrimary, 50));
-        Touch::AddItem(button, buttonRow);
-        if (focused) DrawFocusRing(r, button, 14, t.accentPrimary, 3, 3);
-        RenderTextCenteredInBox(r, GetFont(18, true), loggedIn ? "Log out" : (busy ? "Logging in..." : "Log in"), button,
-                                Color(focused ? t.backgroundDark : t.textPrimary));
-        if (!message.empty()) {
-            SDL_Color c = error ? SDL_Color{255, 120, 110, 255} : t.textSecondary;
-            RenderTextWrapped(r, body, message, x + 32, button.y + button.h + 18, dialogWidth() - 64, Color(c));
+    if (!keyboardOpen_ && !message.empty()) {
+        for (const auto& line : WrapText(body, message, colW)) {
+            if (y + TextHeight(body) > H - L.footerH) break;
+            DrawText(r, body, line, M, y, error ? ui::Danger() : lo);
+            y += TextHeight(body);
         }
-        if (busy) DrawSpinner(r, button.x - 30, button.y + button.h / 2, 12, t.accentPrimary);
     }
 
     if (keyboardOpen_) {
-        keyboard_.render(r, GetFont(20), x + 44, rowsTop + 2 * kRowStep + 4, dialogWidth() - 88, y + height - (rowsTop + 2 * kRowStep + 4) - 16);
-        DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
+        // Docked at the bottom, like the search keyboard.
+        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = 224;
+        keyboard_.render(r, GetFont(20), (W - kbW) / 2, H - L.footerH - kbH - ui::space::s3, kbW, kbH);   // its panel reaches a little past the rect
+        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
     } else if (loggedIn) {
-        DrawHints(r, {{"A", "Log out"}, {"B", "Back"}});
+        ui::HintBar(r, {{"A", "Log out"}, {"B", "Back"}});
     } else {
-        DrawHints(r, {{"DPAD", "Move"}, {"A", focus_ == 2 ? "Log in" : "Edit"}, {"B", "Back"}});
+        ui::HintBar(r, {{"DPAD", "Move"}, {"A", focus_ == 2 ? "Log in" : "Edit"}, {"B", "Back"}});
     }
 }

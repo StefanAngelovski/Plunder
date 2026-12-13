@@ -2,6 +2,7 @@
 #include <json-c/json.h>
 #include <sys/stat.h>
 #include <iostream>
+#include <cstdio>
 
 #include "../platform/Platform.h"
 #define CONFIG_PATH (Platform::AppPath("config.json").c_str())  // valid until the end of the statement
@@ -24,6 +25,8 @@ Theme::Theme() {
                 const char* themeStr = json_object_get_string(val);
                 if (themeStr) themeId = themeStr;
             }
+            if (json_object_object_get_ex(jobj, "accent", &val) && json_object_is_type(val, json_type_string))
+                accentId_ = json_object_get_string(val);
             json_object_put(jobj);
         }
     }
@@ -34,7 +37,51 @@ Theme::Theme() {
 void Theme::loadTheme(const std::string& themeId) {
     currentThemeId = themeId;
     currentColors = preset(themeId);
+    applyAccent();
     std::cerr << "[Theme] Loaded theme: " << themeId << std::endl;
+}
+
+// The Settings mockup's swatches.
+const std::vector<AccentPreset>& Theme::accentPresets() {
+    static const std::vector<AccentPreset> presets = {
+        {"mint", "Mint", {80, 240, 212, 255}},
+        {"sky", "Sky", {124, 196, 255, 255}},
+        {"violet", "Violet", {217, 140, 255, 255}},
+        {"coral", "Coral", {255, 143, 107, 255}},
+        {"gold", "Gold", {245, 196, 81, 255}},
+    };
+    return presets;
+}
+
+// The chosen accent over the theme's colours: the accent and what is drawn with it.
+void Theme::applyAccent() {
+    for (const auto& p : accentPresets()) {
+        if (accentId_ != p.id) continue;
+        currentColors.accentPrimary = p.color;
+        currentColors.borderFocused = p.color;
+        currentColors.toggleOn = p.color;
+        return;
+    }
+}
+
+void Theme::setAccent(const std::string& id) {
+    accentId_ = id;
+    currentColors = preset(currentThemeId);
+    applyAccent();
+    // Saved beside the theme (read-modify-write through a temp file, like ui::Prefs).
+    const std::string path = Platform::AppPath("config.json");
+    json_object* cfg = json_object_from_file(path.c_str());
+    struct stat st;
+    if (!cfg && stat(path.c_str(), &st) == 0) return;   // exists but doesn't parse: leave it alone
+    if (!cfg) cfg = json_object_new_object();
+    if (!json_object_is_type(cfg, json_type_object)) { json_object_put(cfg); return; }
+    if (id.empty()) json_object_object_del(cfg, "accent");
+    else json_object_object_add(cfg, "accent", json_object_new_string(id.c_str()));
+    const std::string tmp = path + ".tmp";
+    bool ok = json_object_to_file_ext(tmp.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;
+    json_object_put(cfg);
+    if (ok) ok = std::rename(tmp.c_str(), path.c_str()) == 0;
+    if (!ok) std::remove(tmp.c_str());
 }
 
 void Theme::applyBackground(SDL_Renderer* renderer) const {

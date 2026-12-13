@@ -1,0 +1,14 @@
+[H1]Plunder 3.1.0[/H]
+A calmer, faster Plunder, built around your games.
+---
+[H2]New[/H]
+- Home shows what you played last and what is new on your sites.
+- Search every site at once, with the results grouped by console.
+- The Library lists every game Plunder installed, with its size on disk.
+[H2]Settings[/H]
+- Interface size, card size and cover shape change at once.
+- Pick an accent colour for any theme.
+- Reduce effects turns off blur and glow on slow devices by itself.
+[H2]Fixes[/H]
+- Downloads resume after the network drops.
+- Long game names no longer overlap the download button.

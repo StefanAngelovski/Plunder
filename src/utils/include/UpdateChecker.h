@@ -46,6 +46,7 @@ public:
     static bool hasCheckedForUpdates();  // Has the check completed?
     static bool isUpdateAvailable();     // Is an update available?
     static std::string getLatestVersion(); // Get cached latest version
+    static UpdateInfo getCachedInfo();     // The background check's whole result (once completed)
     
 private:
     static std::atomic<bool> s_checkCompleted;

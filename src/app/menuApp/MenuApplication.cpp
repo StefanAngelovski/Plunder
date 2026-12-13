@@ -30,6 +30,7 @@
 #include "../../ui/KitGallery.h"
 #include "../../ui/KitGrid.h"
 #include "../../ui/Components.h"
+#include <fstream>
 #include <regex>
 #include <json-c/json.h>
 
@@ -674,8 +675,6 @@ void MenuApplication::updateCurrentScreenAnimations(bool& needsRedraw) {
     } else if (auto patchScreen = std::dynamic_pointer_cast<PatchNotesScreen>(currentScreen)) {
         patchScreen->update();
         needsRedraw = true;
-    } else if (auto carouselScreen = std::dynamic_pointer_cast<CarouselMenuScreen>(currentScreen)) {
-        if (carouselScreen->update()) needsRedraw = true;
     } else {
         currentScreen->tick();
         needsRedraw = true;
@@ -951,7 +950,8 @@ void MenuApplication::setupScreens() {
     auto openPatchNotes = [this]() {
         auto patchScreen = std::make_shared<PatchNotesScreen>();
         menuSystem->pushScreen(patchScreen);
-        fetchPatchNotesAsync(patchScreen);
+        if (fixtures_) patchScreen->setNotes(fixturePatchNotes());   // offline
+        else fetchPatchNotesAsync(patchScreen);
     };
     auto openArtwork = [this]() { menuSystem->pushScreen(std::make_shared<ArtworkScreen>()); };
     auto openLibrary = [this]() {
@@ -969,18 +969,20 @@ void MenuApplication::setupScreens() {
         if (fixtures_) actions.sizeOf = fixtureLibrarySizes();   // the fixture's files don't exist
         menuSystem->pushScreen(std::make_shared<LibraryScreen>(actions));
     };
-    auto openSettings = [this, openArtwork]() {
-        auto showThemes = [this]() {
-            menuSystem->pushScreen(std::make_shared<ThemesScreen>([this]() { menuSystem->popScreen(); }));
-        };
-        menuSystem->pushScreen(std::make_shared<SettingsScreen>(
-            [this]() { menuSystem->popScreen(); },
-            showThemes,
-            [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); },
-            [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); },
-            [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); },
-            openArtwork
-        ));
+    auto openSettings = [this, openArtwork, openPatchNotes]() {
+        SettingsScreen::Actions a;
+        a.openThemes = [this]() { menuSystem->pushScreen(std::make_shared<ThemesScreen>()); };
+        a.openArchive = [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); };
+        a.openVimm = [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); };
+        a.openRomFolders = [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); };
+        a.openArtwork = openArtwork;
+        a.openPatchNotes = openPatchNotes;
+        a.relayout = [this]() { updateLayoutSize(); };
+        if (fixtures_) {
+            a.offline = true;                                     // no update check
+            a.cacheBytes = []() { return 186LL * 1024 * 1024 + 412LL * 1024; };   // and nothing deleted
+        }
+        menuSystem->pushScreen(std::make_shared<SettingsScreen>(a));
     };
     // The Guide menu (Guide button, Esc on Home, left-edge swipe): the same destinations.
     using namespace UiUtils;
@@ -1010,7 +1012,7 @@ void MenuApplication::setupScreens() {
     actions.loadRecentlyAdded = [this](const std::string& site, const std::string& console) { fetchRecentlyAddedAsync(site, console); };
     home_ = std::make_shared<HomeScreen>(&recent_, actions);
     menuSystem->pushScreen(home_);
-    // The Downloads screen, from the carousel, the downloads pill or a game page (never twice on top).
+    // The Downloads screen, from the Guide menu, the downloads pill or a game page (never twice on top).
     menuSystem->setOpenDownloads([this]() {
         if (std::dynamic_pointer_cast<DownloadsScreen>(menuSystem->getCurrentScreen())) return;
         menuSystem->pushScreen(std::make_shared<DownloadsScreen>());
@@ -1041,6 +1043,32 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     if ((start == "search" || start == "search-typing" || start == "search-filtered") && !fixtureItems_.empty()) {
         destinations.at("search")();
         openFixtureSearch(start);
+        return;
+    }
+    // Settings: "settings-scrolled" (About in view), "settings-clear" (the cache dialog),
+    // "settings-effects" (the focus on Reduce effects: the accent, effects and intro rows), and its
+    // sub-screens "settings-themes", "settings-folders", "settings-archive", "settings-vimm".
+    if (start == "settings-scrolled" || start == "settings-clear" || start == "settings-effects") {
+        destinations.at("settings")();
+        if (auto s = std::dynamic_pointer_cast<SettingsScreen>(menuSystem->getCurrentScreen())) s->showForScreenshot(start.substr(9));
+        return;
+    }
+    // "-typing" / "-edit": A pressed on the first row, which opens the keyboard (the path editor).
+    if (start == "settings-themes") { menuSystem->pushScreen(std::make_shared<ThemesScreen>()); return; }
+    std::shared_ptr<Screen> sub;
+    if (start == "settings-folders" || start == "settings-folders-edit") sub = std::make_shared<RomFoldersScreen>();
+    if (start == "settings-archive" || start == "settings-archive-typing") sub = std::make_shared<ArchiveLoginScreen>();
+    if (start == "settings-vimm" || start == "settings-vimm-typing") sub = std::make_shared<VimmSessionScreen>();
+    if (sub) {
+        menuSystem->pushScreen(sub);
+        if (start.find("-typing") != std::string::npos || start.find("-edit") != std::string::npos) {
+            SDL_Event a;
+            SDL_zero(a);
+            a.type = a.cbutton.type = SDL_CONTROLLERBUTTONDOWN;
+            a.cbutton.button = BUTTON_A;
+            a.cbutton.state = SDL_PRESSED;
+            sub->handleInput(a, *menuSystem);
+        }
         return;
     }
     auto dest = destinations.find(start);
@@ -1090,6 +1118,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     }
     if (start == "menu") { menuSystem->toggleMenu(); return; }
     std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
+}
+
+// fixtures/ui/patch-notes.txt: the Patch notes screen's lines in fixtures mode (no network).
+std::vector<std::string> MenuApplication::fixturePatchNotes() const {
+    std::vector<std::string> lines;
+    std::ifstream in(Platform::AppPath("fixtures/ui/patch-notes.txt"));
+    for (std::string line; std::getline(in, line);) lines.push_back(line);
+    return lines;
 }
 
 // The sample games of fixtures/ui/games.json, once at start in fixtures mode. Their ids

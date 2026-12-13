@@ -1,31 +1,36 @@
+// Settings -> ROM folders (see include/RomFoldersScreen.h), on the UI kit. The rows scroll inside
+// the band above ui::Layout().footerH (R17): clipped to it, touch only on their visible part.
 #include "include/RomFoldersScreen.h"
+
+#include <algorithm>
 
 #include "../ControllerButtons.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "../../model/Consoles.h"
 #include "../../platform/Platform.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
+#include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/NameMatch.h"
+#include "SettingsField.h"
 
 using namespace UiUtils;
 
 namespace {
-constexpr int kRowH = 54, kRowGap = 6;
-constexpr int kListTop = HEADER_H + 8 + SearchBar::kHeight + 6;   // under the search field
-inline int listBottom() { return SCREEN_H - FOOTER_H - 34; }   // room for the message line
+constexpr int kTapBack = 100000;   // rows: their index in shown_
 
-// Keeps the end of a long path visible: "…/Games/ROMs/GBA".
-std::string EllipsizeFront(TTF_Font* font, const std::string& text, int maxWidth) {
-    if (TextWidth(font, text) <= maxWidth) return text;
-    const std::string dots = "\xE2\x80\xA6";
-    for (size_t start = 1; start < text.size(); ++start) {
-        if ((text[start] & 0xC0) == 0x80) continue;   // don't cut inside a UTF-8 character
-        std::string shown = dots + text.substr(start);
-        if (TextWidth(font, shown) <= maxWidth) return shown;
-    }
-    return dots;
+void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
+    SDL_Rect both;
+    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
+    SDL_RenderSetClipRect(r, &both);
+}
+void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
+    SDL_Rect both;
+    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
 }
 }  // namespace
 
@@ -38,18 +43,17 @@ void RomFoldersScreen::refilter() {
         if (NameMatch::Matches(search_.text(), {consoles[i].name, consoles[i].id})) shown_.push_back(i);
     focus_ = 0;
     scroll_ = 0;
+    reveal_ = true;
 }
 
-int RomFoldersScreen::visibleRows() const {
-    const int bottom = search_.typing() ? search_.keyboardTop() - 30 : listBottom();
-    return std::max(1, (bottom - kListTop + kRowGap) / (kRowH + kRowGap));
+bool RomFoldersScreen::scrollBy(int dyPixels) {
+    scroll_ = std::max(0.0f, std::min(maxScroll_, scroll_ - dyPixels));
+    return true;
 }
 
-void RomFoldersScreen::keepFocusVisible() {
-    const int rows = visibleRows();
-    if (focus_ < scroll_) scroll_ = focus_;
-    if (focus_ >= scroll_ + rows) scroll_ = focus_ - rows + 1;
-    scroll_ = std::max(0, std::min(scroll_, (int)shown_.size() - rows));
+bool RomFoldersScreen::scrollToFraction(float fraction) {
+    scroll_ = std::max(0.0f, std::min(maxScroll_, fraction * maxScroll_));
+    return true;
 }
 
 void RomFoldersScreen::reload() {
@@ -117,6 +121,7 @@ void RomFoldersScreen::pollPicker() {
             return;
         }
         for (int k = 0; k < (int)shown_.size(); ++k) if (shown_[k] == i) focus_ = k;
+        reveal_ = true;
         applyFolder(i, path);
         return;
     }
@@ -131,11 +136,13 @@ void RomFoldersScreen::resetFocused() {
     message_ = messageError_ ? "Couldn't save the setting." : c.name + " games go to the usual folder again.";
 }
 
-void RomFoldersScreen::handleTap(int id, MenuSystem&) {
+void RomFoldersScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (editing_) return;
     search_.finishTyping();
+    if (id == kTapBack) { menuSystem.popScreen(); return; }
     if (id < 0 || id >= (int)shown_.size()) return;
     focus_ = id;
+    reveal_ = true;
     if (Platform::CanPickFolder()) Platform::PickFolder(AllConsoles()[shown_[id]].id);
     else startEditing();
 }
@@ -177,97 +184,124 @@ void RomFoldersScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
             return;
         default: return;
     }
-    keepFocusVisible();
+    reveal_ = true;
 }
 
 void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
     pollPicker();
     const ThemeColors& t = Theme::getInstance().colors();
     const auto& consoles = AllConsoles();
-    DrawBackground(r);
+    const ui::LayoutInfo& L = ui::Layout();
+    const ui::KitMetrics& kit = ui::Kit();
+    const bool portrait = L.cls == ui::SizeClass::Portrait;
+    const int W = SCREEN_W, H = SCREEN_H, M = L.marginX;
+    if ((int)L.cls != lastCls_) { reveal_ = true; lastCls_ = (int)L.cls; }
+    ui::Backdrop(r, nullptr);
+
     int custom = 0;
     for (const auto& dir : custom_) custom += !dir.empty();
-    DrawHeader(r, "ROM Folders", "Settings", custom ? std::to_string(custom) + " custom" : "");
+    std::string eyebrow = "Settings";
+    if (custom) eyebrow += " \xC2\xB7 " + std::to_string(custom) + " custom";
+    if (search_.hasText()) eyebrow += " \xC2\xB7 " + std::to_string(shown_.size()) + " of " + std::to_string(consoles.size());
+    // The search field: beside the title on landscape, under it on Portrait (like Consoles).
+    const int fieldH = kit.buttonH * 7 / 8;
+    const int fieldW = portrait ? W - 2 * M : std::max(kit.buttonH * 5, (W - 2 * M) * 3 / 10);
+    const SDL_Rect hr = ui::Header(r, eyebrow, "ROM folders", portrait ? 0 : fieldW + ui::space::s5, kTapBack);
+    SDL_Rect field;
+    if (portrait) field = SDL_Rect{M, hr.y + hr.h + L.gap / 2, fieldW, fieldH};
+    else field = SDL_Rect{W - M - fieldW, std::max(hr.y + hr.h - fieldH, ui::kOverlayPillBottom + ui::space::s1), fieldW, fieldH};
+    if (!editing_) search_.renderField(r, field, search_.focused());
 
-    TTF_Font* nameFont = GetFont(19);
-    TTF_Font* nameBold = GetFont(19, true);
-    TTF_Font* pathFont = GetFont(16);
-    TTF_Font* small = GetFont(13, true);
-    const int x = MARGIN_X, w = SCREEN_W - 2 * MARGIN_X - 16;
-    const int rows = visibleRows();
-    keepFocusVisible();
-    for (int i = 0; i < rows && scroll_ + i < (int)shown_.size(); ++i) {
-        const int pos = scroll_ + i;
+    // The band: under the header, above the message line and the footer (or the keyboard).
+    TTF_Font* mf = ui::Font(ui::Style::Caption);
+    const int messageH = message_.empty() ? 0 : TextHeight(mf) + ui::space::s2;
+    const int top = std::max(hr.y + hr.h, field.y + field.h) + L.gap;
+    const int bottom = search_.typing() ? search_.keyboardTop() - 34 : H - L.footerH - messageH;
+    const SDL_Rect band{0, top, W, std::max(1, bottom - top)};
+
+    const int rowH = kit.rowH, gap = ui::space::s3, inset = ui::space::s2;
+    const int contentH = inset + (int)shown_.size() * (rowH + gap) - (shown_.empty() ? 0 : gap) + inset;
+    pageRows_ = std::max(1, band.h / (rowH + gap));
+    maxScroll_ = (float)std::max(0, contentH - band.h);
+    if (reveal_ && !shown_.empty()) {
+        scroll_ = ui::RevealScroll((float)(inset + focus_ * (rowH + gap)), (float)rowH, (float)band.h, (float)inset, scroll_, maxScroll_);
+        reveal_ = false;
+    }
+    scroll_ = std::max(0.0f, std::min(scroll_, maxScroll_));
+    const int off = (int)scroll_;
+    const int rowW = W - 2 * M;
+    const int chipW = ui::ChipWidth("Custom"), chipGap = ui::space::s3;
+    const bool listFocus = !search_.typing() && !search_.focused() && !editing_;
+
+    clipTo(r, band, band);
+    for (int pos = 0; pos < (int)shown_.size(); ++pos) {
+        const SDL_Rect row{M, band.y + inset + pos * (rowH + gap) - off, rowW, rowH};
+        if (row.y + row.h < band.y || row.y > band.y + band.h) continue;
+        const bool whole = row.y >= band.y && row.y + row.h <= band.y + band.h;
         const int idx = shown_[pos];
-        const ConsoleInfo& c = consoles[idx];
-        SDL_Rect row{x, kListTop + i * (kRowH + kRowGap), w, kRowH};
-        const bool focused = pos == focus_ && !search_.typing() && !search_.focused();
-        FillRoundedRect(r, row, 12, focused ? Lighten(t.backgroundDark, 0.08f) : WithAlpha(t.backgroundDark, 150));
-        if (focused) DrawFocusRing(r, row, 12, t.accentPrimary, 2, 2);
-        if (!editing_) Touch::AddItem(row, pos);
-
         const std::string& customDir = custom_[idx];
         const std::string& dir = customDir.empty() ? usual_[idx] : customDir;
-        const int textY = row.y + (kRowH - TextHeight(nameFont)) / 2;
-        DrawText(r, focused ? nameBold : nameFont, c.name, row.x + 18, textY, t.textPrimary);
-
-        int right = row.x + row.w - 18;
-        if (!customDir.empty()) {
-            int pw = TextWidth(small, "CUSTOM") + 20;
-            right -= pw;
-            DrawPill(r, small, "CUSTOM", right, row.y + (kRowH - 24) / 2, WithAlpha(t.accentPrimary, 60), t.accentPrimary, 10, 24);
-            right -= 14;
-        }
-        const int pathLeft = row.x + 380;
-        std::string shown = dir.empty() ? "Not supported here - set a folder to enable" : dir;
-        shown = EllipsizeFront(pathFont, shown, right - pathLeft);
-        SDL_Color pathColor = dir.empty() ? WithAlpha(t.textSecondary, 140) : (customDir.empty() ? t.textSecondary : t.textPrimary);
-        DrawText(r, pathFont, shown, right - TextWidth(pathFont, shown), row.y + (kRowH - TextHeight(pathFont)) / 2, pathColor);
+        const int trailing = customDir.empty() ? 0 : chipW + chipGap;
+        const SDL_Rect text = ui::ListRowTextArea(row, false, {}, trailing);
+        // The end of a long path matters ("…/ROMs/GBA"): cut at the front.
+        const std::string path = dir.empty() ? "Not supported here: set a folder to enable it"
+                                             : SettingsField::EllipsizeFront(mf, dir, text.w);
+        const SDL_Color pathColor = dir.empty() ? ui::Warning() : customDir.empty() ? SDL_Color{0, 0, 0, 0} : t.textPrimary;
+        ui::ListRow(r, row, nullptr, consoles[idx].name, path, {}, -1, listFocus && pos == focus_,
+                    whole && !editing_ ? pos : -1, "", trailing, pathColor);
+        if (!whole && !editing_) touchIn(row, band, pos);
+        if (!customDir.empty()) ui::Chip(r, row.x + row.w - ui::ListRowTextInset(row.h) - chipW, row.y + (row.h - kit.chipH) / 2, "Custom", true);
     }
-    if ((int)shown_.size() > rows)
-        DrawScrollbar(r, SCREEN_W - MARGIN_X - 6, kListTop, rows * (kRowH + kRowGap) - kRowGap,
-                      (float)rows / shown_.size(), (float)scroll_ / (shown_.size() - rows));
+    SDL_RenderSetClipRect(r, nullptr);
+    if (maxScroll_ > 0) {
+        const SDL_Rect track{W - M / 2 - 4, band.y, 8, band.h};
+        DrawScrollbar(r, track.x, track.y, track.h, (float)band.h / contentH, scroll_ / maxScroll_);
+        if (!editing_) Touch::AddScrollbar(track);
+    }
     if (shown_.empty()) {
-        const int cy = kListTop + 90;
-        RenderTextCentered(r, GetFont(24, true), "No consoles match", SCREEN_W / 2, cy, Color(t.textPrimary));
-        RenderTextCentered(r, GetFont(18), "Try another name, like \"snes\" or \"game boy\".", SCREEN_W / 2, cy + 34, Color(t.textSecondary));
+        TTF_Font* hf = ui::Font(ui::Style::Heading);
+        TTF_Font* bf = ui::Font(ui::Style::Body);
+        const int cy = band.y + band.h / 2;
+        RenderTextCentered(r, hf, "No consoles match", W / 2, cy - TextHeight(hf), Color(t.textPrimary));
+        RenderTextCentered(r, bf, Ellipsize(bf, "Try another name, like \"snes\" or \"game boy\".", W - 2 * M), W / 2, cy + ui::space::s1,
+                           Color(t.textSecondary));
     }
 
-    search_.renderBar(r, HEADER_H + 2, search_.hasText() ? std::to_string(shown_.size()) + " of " + std::to_string(consoles.size()) : "");
     if (search_.typing()) {
         search_.renderKeyboard(r);
         return;
     }
-
-    if (!message_.empty()) {
-        SDL_Color c = messageError_ ? SDL_Color{255, 120, 110, 255} : t.textSecondary;
-        DrawText(r, GetFont(16), Ellipsize(GetFont(16), message_, SCREEN_W - 2 * MARGIN_X), MARGIN_X, listBottom() + 6, c);
-    }
+    if (!message_.empty())
+        DrawText(r, mf, Ellipsize(mf, message_, W - 2 * M), M, H - L.footerH - messageH + ui::space::s1,
+                 messageError_ ? ui::Danger() : Mix(t.textSecondary, t.textPrimary, 0.45f));
 
     if (editing_) {
-        // Editor: the path field over a dimmed list, keyboard below it.
-        FillRoundedRect(r, SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 0, SDL_Color{0, 0, 0, 150});
-        const int pw = PanelWidth(900), ph = 470;
-        const int px = (SCREEN_W - pw) / 2, py = HEADER_H + (SCREEN_H - HEADER_H - FOOTER_H - ph) / 2;
-        DrawPanel(r, SDL_Rect{px, py, pw, ph}, 24);
-        DrawText(r, GetFont(22, true), consoles[editIdx_].name + " folder", px + 32, py + 24, t.textPrimary);
-        DrawText(r, GetFont(15), "Usual: " + (usual_[editIdx_].empty() ? std::string("none on this system") : usual_[editIdx_]) + "   (clear the field to use it)",
-                 px + 32, py + 60, t.textSecondary);
-        SDL_Rect field{px + 32, py + 92, pw - 64, 52};
-        FillRoundedRect(r, field, 12, Lighten(t.backgroundDark, 0.06f));
-        DrawFocusRing(r, field, 12, t.accentPrimary, 2, 2);
-        TTF_Font* fieldFont = GetFont(18);
-        std::string shown = EllipsizeFront(fieldFont, text_, field.w - 40);
-        int tw = DrawText(r, fieldFont, shown, field.x + 16, field.y + (field.h - TextHeight(fieldFont)) / 2, t.textPrimary);
-        if ((SDL_GetTicks() / 500) % 2 == 0)
-            FillRoundedRect(r, SDL_Rect{field.x + 16 + tw + 2, field.y + 13, 2, field.h - 26}, 0, t.accentPrimary);
-        keyboard_.render(r, GetFont(20), px + 44, field.y + field.h + 18, pw - 88, py + ph - (field.y + field.h + 18) - 16);
-        DrawHints(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
-    } else {
-        if (Platform::CanPickFolder())
-            DrawHints(r, TouchMode() ? std::vector<Hint>{{"X", "Type path"}, {"B", "Back"}}
-                                     : std::vector<Hint>{{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Search"}, {"B", "Back"}});
-        else
-            DrawHints(r, {{"DPAD", "Move"}, {"A", "Change"}, {"X", "Use usual"}, {"Y", "Search"}, {"B", "Back"}});
+        // The editor: the path field over the dimmed list, the keyboard under it.
+        DrawScrim(r);
+        Touch::Block();
+        const int p = L.cls == ui::SizeClass::Compact || portrait ? ui::space::s5 : ui::space::s6;
+        const int pw = std::min(W - 2 * M, L.cls == ui::SizeClass::TV ? 1000 : 900);
+        TTF_Font* tf = ui::Font(ui::Style::Heading);
+        const int kbH = 224;
+        const int ph = p + TextHeight(tf) + ui::space::s1 + TextHeight(mf) + ui::space::s3 + SettingsField::Height() + ui::space::s6 + kbH + ui::space::s3 + p;
+        const SDL_Rect panel{(W - pw) / 2, std::max(ui::space::s2, (H - ph) / 2), pw, ph};
+        DrawPanel(r, panel, ui::radius::xl);
+        int y = panel.y + p;
+        DrawText(r, tf, Ellipsize(tf, consoles[editIdx_].name + " folder", pw - 2 * p), panel.x + p, y, t.textPrimary);
+        y += TextHeight(tf) + ui::space::s1;
+        const std::string usual = "Usual: " + (usual_[editIdx_].empty() ? std::string("none on this system") : usual_[editIdx_]) +
+                                  " (clear the field to use it)";
+        DrawText(r, mf, Ellipsize(mf, usual, pw - 2 * p), panel.x + p, y, Mix(t.textSecondary, t.textPrimary, 0.45f));
+        y += TextHeight(mf) + ui::space::s3;
+        SettingsField::Draw(r, SDL_Rect{panel.x + p, y, pw - 2 * p, SettingsField::Height()}, text_, "/path/to/folder", true, true, true);
+        y += SettingsField::Height() + ui::space::s6;   // the keyboard's own panel reaches a little above its rect
+        keyboard_.render(r, GetFont(20), panel.x + p, y, pw - 2 * p, kbH);
+        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
+        return;
     }
+    if (Platform::CanPickFolder())
+        ui::HintBar(r, TouchMode() ? std::vector<Hint>{{"X", "Type path"}, {"B", "Back"}}
+                                   : std::vector<Hint>{{"DPAD", "Move"}, {"A", "Choose folder"}, {"X", "Type path"}, {"Y", "Search"}, {"B", "Back"}});
+    else
+        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Change"}, {"X", "Use usual"}, {"Y", "Search"}, {"B", "Back"}});
 }

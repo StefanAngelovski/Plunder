@@ -331,6 +331,11 @@ bool UpdateChecker::isUpdateAvailable() {
     return s_updateAvailable.load();
 }
 
+UpdateInfo UpdateChecker::getCachedInfo() {
+    std::lock_guard<std::mutex> lock(s_cacheMutex);
+    return s_cachedInfo;
+}
+
 std::string UpdateChecker::getLatestVersion() {
     std::lock_guard<std::mutex> lock(s_cacheMutex);
     return s_cachedInfo.latestVersion;

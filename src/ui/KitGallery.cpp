@@ -123,7 +123,7 @@ void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
     }
 
     // Segmented: the same control with the cursor on each option, then unfocused.
-    section("controls", "Segmented controls", "Focused on each option in turn, then unfocused (Auto selected).");
+    section("controls", "Segmented controls", "Focused on each option in turn, then unfocused (Auto selected); toggles off / on, then focused.");
     {
         const std::vector<std::string> opts{"Auto", "Compact", "Handheld", "TV"};
         const std::vector<std::string> sml{"S", "M", "L"};
@@ -136,6 +136,11 @@ void KitGallery::render(SDL_Renderer* r, TTF_Font*) {
         ui::Segmented(r, p.x, p.y + off, opts, 0, false, 0, -1);
         p = fl.place(ui::SegmentedWidth(sml), k.segmentedH);
         ui::Segmented(r, p.x, p.y + off, sml, 1, false, 0, -1);
+        // Toggles: off, on, focused off, focused on.
+        for (int i = 0; i < 4; ++i) {
+            p = fl.place(ui::ToggleWidth(), k.segmentedH);
+            ui::Toggle(r, p.x, p.y + off + (k.segmentedH - ui::ToggleHeight()) / 2, i % 2 == 1, i >= 2, -1);
+        }
         y = fl.bottom() + 36;
     }
 
