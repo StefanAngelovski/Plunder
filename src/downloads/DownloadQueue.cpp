@@ -96,6 +96,42 @@ std::string ProgressLine(const Entry& e) {
     return prefix + line;
 }
 
+std::string SummaryLine(const std::vector<Entry>& entries, long long freeBytes) {
+    const std::string dot = " \xC2\xB7 ";
+    int queued = 0, paused = 0;
+    double speed = 0;
+    for (const auto& e : entries) {
+        if (isFinal(e.state)) continue;
+        ++queued;
+        paused += e.state == State::Paused;
+        if (e.state == State::Downloading && !e.pausing && !e.canceling) speed += e.bytesPerSecond;
+    }
+    std::string line;
+    if (queued == 0) line = "Nothing downloading";
+    else if (paused == queued) line = std::to_string(paused) + " paused";
+    else line = std::to_string(queued) + " in the queue";
+    if (speed >= 1.0) line += dot + HumanSize((long long)speed) + "/s";
+    if (freeBytes >= 0) line += dot + HumanSize(freeBytes) + " free";
+    return line;
+}
+
+std::string TransitionLabel(const Entry& e, bool checking, bool removing) {
+    if (e.canceling) return "Canceling\xE2\x80\xA6";
+    if (removing) return "Removing\xE2\x80\xA6";
+    if (e.pausing) return "Pausing\xE2\x80\xA6";
+    if (checking && e.state == State::NeedsCheck) return "Checking\xE2\x80\xA6";
+    return "";
+}
+
+BulkAction BulkFor(const std::vector<Entry>& entries) {
+    bool running = false, paused = false;
+    for (const auto& e : entries) {
+        running |= isActive(e.state) && !e.pausing;
+        paused |= e.state == State::Paused;
+    }
+    return running ? BulkAction::PauseAll : paused ? BulkAction::ResumeAll : BulkAction::None;
+}
+
 Notice NoticeFor(const std::vector<Entry>& entries, bool wasActive) {
     Notice n;
     long long done = 0, total = 0;
@@ -186,6 +222,22 @@ void Queue::pause(int id) {
         e->pausing = true;
         e->bytesPerSecond = 0;
     }
+    cv_.notify_all();
+}
+
+void Queue::pauseAll() {
+    std::lock_guard<std::mutex> l(m_);
+    for (auto& e : entries_) {
+        if (e.state == State::Queued) {
+            e.state = State::Paused;
+            e.status = "Paused";
+        } else if ((e.state == State::Downloading || e.state == State::Finishing) && !e.pausing) {
+            control_[e.id].pause = true;
+            e.pausing = true;
+            e.bytesPerSecond = 0;
+        }
+    }
+    saveLocked();
     cv_.notify_all();
 }
 
@@ -899,6 +951,9 @@ void Queue::loadFrom(json_object* root, bool fixture) {
                     e.status = jsonString(o, "status");
                     e.bytesPerSecond = (double)jsonInt(o, "bytesPerSecond");
                     if (e.state == State::Queued) e.state = State::Paused;   // a worker would start it
+                } else if (fixture && state == "needsCheck") {
+                    e.state = State::NeedsCheck;
+                    e.status = jsonString(o, "status");
                 } else if (state == "failed") {
                     e.state = State::Failed;   // still failed; Retry continues from its partial files
                     e.status = jsonString(o, "status");

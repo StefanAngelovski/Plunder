@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "nextId": 10,
+  "entries": [
+    {
+      "id": 1,
+      "title": "Pocket Quest",
+      "site": "Hexrom",
+      "gameUrl": "fixture://pocket-quest",
+      "coverUrl": "@DIR@/covers/cover1.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "downloading",
+      "status": "Downloading \u00b7 2.1 MB/s",
+      "currentPart": 0,
+      "bytesDone": 5242880,
+      "bytesTotal": 8388608,
+      "bytesPerSecond": 2200000,
+      "parts": [
+        {
+          "url": "https://example.invalid/a.zip",
+          "fileName": "Pocket Quest.zip"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Neon Drift",
+      "site": "Hexrom",
+      "gameUrl": "fixture://dl-4",
+      "coverUrl": "@DIR@/covers/cover5.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "downloading",
+      "status": "Downloading",
+      "currentPart": 0,
+      "bytesDone": 1181116006,
+      "bytesTotal": 3650722201,
+      "bytesPerSecond": 18874368,
+      "parts": [
+        {
+          "url": "https://example.invalid/4.zip",
+          "fileName": "Neon Drift.zip"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Starlight Tactics",
+      "site": "Hexrom",
+      "gameUrl": "fixture://starlight-tactics",
+      "coverUrl": "@DIR@/covers/cover4.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "paused",
+      "status": "Paused",
+      "currentPart": 0,
+      "bytesDone": 3145728,
+      "bytesTotal": 16777216,
+      "parts": [
+        {
+          "url": "https://example.invalid/b.zip",
+          "fileName": "Starlight Tactics.zip"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Turbo Kart Advance",
+      "site": "Hexrom",
+      "gameUrl": "fixture://turbo-kart",
+      "coverUrl": "@DIR@/covers/cover2.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "done",
+      "status": "Saved to Roms/GBA",
+      "currentPart": 1,
+      "bytesDone": 12582912,
+      "bytesTotal": 12582912,
+      "parts": [
+        {
+          "url": "https://example.invalid/c.zip",
+          "fileName": "Turbo Kart Advance.zip"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Sky Pirates",
+      "site": "Hexrom",
+      "gameUrl": "fixture://dl-5",
+      "coverUrl": "@DIR@/covers/cover6.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "state": "failed",
+      "status": "Failed: the server stopped answering",
+      "currentPart": 0,
+      "bytesDone": 2097152,
+      "bytesTotal": 20971520,
+      "parts": [
+        {
+          "url": "https://example.invalid/5.zip",
+          "fileName": "Sky Pirates.zip"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Kingdom Two Crowns",
+      "site": "FitGirl",
+      "gameUrl": "fixture://dl-6",
+      "coverUrl": "@DIR@/covers/cover8.png",
+      "consoleId": "PC",
+      "consoleName": "Windows",
+      "state": "needsCheck",
+      "status": "",
+      "currentPart": 0,
+      "bytesDone": 0,
+      "bytesTotal": 0,
+      "parts": [
+        {
+          "url": "https://example.invalid/6.zip",
+          "fileName": "Kingdom Two Crowns.zip"
+        }
+      ]
+    }
+  ],
+  "installed": [
+    {
+      "gameUrl": "fixture://turbo-kart",
+      "title": "Turbo Kart Advance",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover2.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/nonexistent/Turbo Kart Advance.gba"
+      ]
+    },
+    {
+      "gameUrl": "fixture://moonlit-manor",
+      "title": "Moonlit Manor",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover7.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/nonexistent/Moonlit Manor.gba"
+      ]
+    }
+  ]
+}

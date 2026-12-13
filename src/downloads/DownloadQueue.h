@@ -103,6 +103,7 @@ public:
     void retry(int id);
     void moveToTop(int id);
     void resumeAll();
+    void pauseAll();                           // what pause() does, for every queued / downloading entry
     void clearFinished();
 
     std::vector<Entry> snapshot() const;
@@ -155,6 +156,18 @@ std::string HumanSize(long long bytes);
 // "Disc 2 of 3 · 1.1 GB of 6.3 GB · 2.1 MB/s · 43 min" (what's known of it),
 // or the retry message while waiting to retry.
 std::string ProgressLine(const Entry& entry);
+// The Downloads header's line: "3 in the queue · 22 MB/s · 41 GB free". The queue is what is not
+// finished (done, failed, canceled); only paused entries: "2 paused"; nothing: "Nothing downloading".
+// The speed is left out at 0, the free space when freeBytes < 0 (unknown).
+std::string SummaryLine(const std::vector<Entry>& entries, long long freeBytes);
+// A transitional row line while an action is in flight ("Pausing…", "Canceling…",
+// "Removing…" when `removing`, "Checking…" when `checking` and it waits for a host check),
+// else "".
+std::string TransitionLabel(const Entry& entry, bool checking, bool removing);
+// What the header's bulk button does: pause everything that is running or waiting, resume
+// everything when all that is left is paused, or nothing to offer.
+enum class BulkAction { None, PauseAll, ResumeAll };
+BulkAction BulkFor(const std::vector<Entry>& entries);
 // What the system notification says (Android): how many games are downloading,
 // overall percent (-1 unknown) and a line of text. `wasActive`: something was
 // downloading at the last update (so "Downloads finished" can be said once).

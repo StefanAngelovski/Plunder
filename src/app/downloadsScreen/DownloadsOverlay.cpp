@@ -1,9 +1,13 @@
 #include "DownloadsOverlay.h"
 
+#include <algorithm>
 #include <deque>
 #include <string>
 
 #include "../../downloads/Downloads.h"
+#include "../../ui/Components.h"
+#include "../../ui/Layout.h"
+#include "../../ui/Tokens.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/UiUtils.h"
@@ -14,16 +18,19 @@ std::deque<std::string> g_toasts;   // titles waiting to be shown
 Uint32 g_toastStart = 0;
 const Uint32 kToastMs = 3000;
 
+// The kit's pill with a glowing dot, top right above ui::kOverlayPillBottom (other screens keep their
+// right-hand controls below it) and no wider than ui::kOverlayPillReserve.
 void drawPill(SDL_Renderer* renderer, const Downloads::Summary& s) {
-    using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    std::string text = (s.active == 1 ? std::string("1 download") : std::to_string(s.active) + " downloads");
-    if (s.percent >= 0) text += " \xC2\xB7 " + std::to_string(s.percent) + "%";
-    TTF_Font* f = GetFont(15, true);
-    const int h = 28, w = PillWidth(f, text, 12);
-    const int x = SCREEN_W - MARGIN_X - w, y = 6;
-    DrawPill(renderer, f, text, x, y, WithAlpha(t.accentPrimary, 225), t.backgroundDark, 12, h);
-    Touch::AddButton(SDL_Rect{x - 8, 0, w + 16, h + 12}, kOpenDownloadsButton);
+    const std::string dot = " \xC2\xB7 ";
+    const std::string pct = s.percent >= 0 ? dot + std::to_string(s.percent) + "%" : "";
+    std::string text = (s.active == 1 ? std::string("1 download") : std::to_string(s.active) + " downloads") + pct;
+    // Too wide for the reserved corner: just the number and the percent.
+    if (ui::PillWidth(text, t.accentPrimary) > ui::kOverlayPillReserve) text = std::to_string(s.active) + pct;
+    const int w = ui::PillWidth(text, t.accentPrimary), h = ui::Kit().pillH;
+    const int x = UiUtils::SCREEN_W - ui::Layout().marginX - w, y = std::max(0, ui::kOverlayPillBottom - h - ui::space::s1);
+    ui::Pill(renderer, x, y, text, t.accentPrimary);
+    Touch::AddButton(SDL_Rect{x - ui::space::s2, 0, w + 2 * ui::space::s2, ui::kOverlayPillBottom + ui::space::s2}, kOpenDownloadsButton);
 }
 
 void drawToast(SDL_Renderer* renderer, const std::string& title, float alpha) {

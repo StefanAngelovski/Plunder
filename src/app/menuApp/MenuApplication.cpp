@@ -97,8 +97,10 @@ bool MenuApplication::initialize() {
     // PLUNDER_START=home-new (first run) and home-recent (nothing downloading) leave fixtures out.
     const char* startEnv = SDL_getenv("PLUNDER_START");
     const std::string start = startEnv ? startEnv : "";
-    if (fixtures_ && start != "home-new" && start != "home-recent")
-        downloads_->loadFixture(Platform::AppPath("fixtures/ui/queue.json"), Platform::AppPath("fixtures/ui"));
+    // "downloads" has a longer queue (every state), "downloads-empty" none.
+    if (fixtures_ && start != "home-new" && start != "home-recent" && start != "downloads-empty")
+        downloads_->loadFixture(Platform::AppPath(start == "downloads" ? "fixtures/ui/queue-downloads.json" : "fixtures/ui/queue.json"),
+                                Platform::AppPath("fixtures/ui"));
     else if (!fixtures_) downloads_->load();
     // Recently opened games. Fixtures: the sample list, kept in memory only (never saved over the real one).
     if (!fixtures_) recent_.load(Platform::AppPath("recent.json"));
@@ -996,7 +998,8 @@ void MenuApplication::setupScreens() {
 // PLUNDER_START=<screen> opens a screen at start. The one place to add screens that come later.
 void MenuApplication::openStartScreen(const std::map<std::string, std::function<void()>>& destinations) {
     const char* env = SDL_getenv("PLUNDER_START");
-    const std::string start = env ? env : "home";
+    std::string start = env ? env : "home";
+    if (start == "downloads-empty") start = "downloads";   // the same screen, an empty queue (initialize)
     if (start == "home" || start == "home-new" || start == "home-recent") return;   // the fixtures differ (initialize)
     if (start == "home-touch") { UiUtils::SetTouchMode(true); return; }              // as after a tap: no focus, Menu button
     // Global search with the sample results of fixtures/ui/search.json: "search" (browsing, the

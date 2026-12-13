@@ -1619,6 +1619,57 @@ void testFuckingFast() {
     check(!FuckingFast::HasSession(), "ff: cookieless session cleared");
 }
 
+void testDownloadsScreenLogic() {
+    using namespace Downloads;
+    auto mk = [](State st, double bps = 0) { Entry e; e.state = st; e.bytesPerSecond = bps; return e; };
+    const long long MB = 1024 * 1024, GB = 1024 * MB;
+    checkEq(SummaryLine({}, 41 * GB), "Nothing downloading · 41 GB free", "summary: nothing");
+    checkEq(SummaryLine({}, -1), "Nothing downloading", "summary: nothing, free unknown");
+    checkEq(SummaryLine({mk(State::Downloading, 10 * MB), mk(State::Downloading, 12 * MB)}, 41 * GB),
+            "2 in the queue · 22 MB/s · 41 GB free", "summary: two active");
+    checkEq(SummaryLine({mk(State::Downloading, 3 * MB)}, 41 * GB), "1 in the queue · 3 MB/s · 41 GB free", "summary: one");
+    checkEq(SummaryLine({mk(State::Downloading, 0), mk(State::Queued)}, 41 * GB), "2 in the queue · 41 GB free", "summary: speed 0");
+    checkEq(SummaryLine({mk(State::Downloading, 10 * MB), mk(State::Queued)}, -1), "2 in the queue · 10 MB/s", "summary: free unknown");
+    checkEq(SummaryLine({mk(State::Downloading, 10 * MB)}, -5), "1 in the queue · 10 MB/s", "summary: free negative");
+    checkEq(SummaryLine({mk(State::Paused), mk(State::Paused)}, 5 * GB), "2 paused · 5 GB free", "summary: paused only");
+    checkEq(SummaryLine({mk(State::Paused)}, -1), "1 paused", "summary: one paused");
+    checkEq(SummaryLine({mk(State::Paused), mk(State::Queued)}, -1), "2 in the queue", "summary: paused and queued");
+    checkEq(SummaryLine({mk(State::Done), mk(State::Failed), mk(State::Canceled)}, 2 * GB), "Nothing downloading · 2 GB free",
+            "summary: only finished ones");
+    {
+        Entry pausing = mk(State::Downloading, 9 * MB);
+        pausing.pausing = true;
+        checkEq(SummaryLine({pausing, mk(State::Downloading, 1 * MB)}, -1), "2 in the queue · 1 MB/s", "summary: a pausing entry's speed is not counted");
+    }
+
+    Entry d = mk(State::Downloading);
+    checkEq(TransitionLabel(d, false, false), "", "transition: none");
+    d.pausing = true;
+    checkEq(TransitionLabel(d, false, false), "Pausing…", "transition: pausing");
+    d.pausing = false; d.canceling = true;
+    checkEq(TransitionLabel(d, false, false), "Canceling…", "transition: canceling");
+    checkEq(TransitionLabel(d, false, true), "Canceling…", "transition: canceling wins over removing");
+    d.canceling = false;
+    checkEq(TransitionLabel(d, false, true), "Removing…", "transition: removing");
+    Entry n = mk(State::NeedsCheck);
+    checkEq(TransitionLabel(n, true, false), "Checking…", "transition: checking");
+    checkEq(TransitionLabel(n, false, false), "", "transition: needs check, none open");
+    checkEq(TransitionLabel(mk(State::Paused), true, false), "", "transition: checking only applies to NeedsCheck");
+
+    check(BulkFor({}) == BulkAction::None, "bulk: empty");
+    check(BulkFor({mk(State::Done), mk(State::Failed)}) == BulkAction::None, "bulk: only finished");
+    check(BulkFor({mk(State::Downloading)}) == BulkAction::PauseAll, "bulk: downloading");
+    check(BulkFor({mk(State::Queued), mk(State::Paused)}) == BulkAction::PauseAll, "bulk: queued and paused");
+    check(BulkFor({mk(State::Paused), mk(State::Paused)}) == BulkAction::ResumeAll, "bulk: all paused");
+    check(BulkFor({mk(State::Paused), mk(State::Done)}) == BulkAction::ResumeAll, "bulk: paused and done");
+    check(BulkFor({mk(State::Paused), mk(State::NeedsCheck)}) == BulkAction::ResumeAll, "bulk: needs-check does not count as running");
+    {
+        Entry pausing = mk(State::Downloading);
+        pausing.pausing = true;
+        check(BulkFor({pausing, mk(State::Paused)}) == BulkAction::ResumeAll, "bulk: everything pausing or paused");
+    }
+}
+
 int main() {
     testFuckingFast();
     testSiteOutcome();
@@ -1631,6 +1682,7 @@ int main() {
     testArtPackEntries();
     testGameParts();
     testUnpackTogether();
+    testDownloadsScreenLogic();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }
