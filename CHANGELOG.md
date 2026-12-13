@@ -13,7 +13,25 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## v3.1.0
+## Unreleased
+
+### Improvements in this update
+- **A new look, everywhere.** Every screen is rebuilt on one set of cards, rows, buttons and sheets, in the Plus Jakarta Sans font, over a soft blurred backdrop of the game you're on. Button hints follow your controller: Xbox letters, Nintendo letters, or PlayStation shapes.
+- **Home.** Plunder opens on a home screen: a big card for what you're doing (a download in progress, or the game you looked at last), then rows of your recent games and what was just added on the site you used last. B opens the menu.
+- **Library.** A new screen lists every game Plunder installed, grouped by console, with its size on disk. Open a game, or remove it; removing happens in the background, so nothing freezes while the files go.
+- **The menu.** Press Guide (or Esc on Home, or swipe in from the left edge) for a menu with Home, Rom Sites, Search, Library, Downloads, Artwork and Settings. On a phone held upright, a tab bar along the bottom does the same.
+- **Fits your screen.** Plunder picks a layout for your screen size: Compact for small screens like 640x480, Handheld, TV, and a phone layout when held upright. Change it in Settings → Interface size.
+- **Rotation (Android).** Turn your phone and Plunder turns with it, keeping your place. Settings → Screen rotation locks it if you prefer.
+- **Card size and cover shape in the grid.** Press Up from the first row of games to switch between small, medium and big cards, and tall, square or wide covers. The page number follows the game you're on.
+- **Trailers in wide grids (Android).** With wide covers, rest on a game for a second and its trailer plays, muted, right in the card.
+- **Search by console.** Results are grouped by console with a row of filters ("All consoles", then each console with its count), and fill in as each site answers. Each row shows the size and how many sites have it.
+- **Downloads at a glance.** The header sums it up ("2 in the queue · 22 MB/s · 41 GB free"), with Pause all / Resume all. Failed downloads show in red, ones that need a check in amber, finished ones with a check mark.
+- **Settings in one list.** Interface, Sources and accounts, Storage and About, with each control right in its row. New: an accent colour, Reduce effects (turns itself on if your device struggles), and Clear cache with the cache's size.
+- **Typing.** The on-screen keyboard fits phones held upright and leaves more room for results on small screens. Long option lists in filter sheets scroll by touch.
+
+### Fixes
+- Search no longer closes Plunder when a site answers with an error.
+- Leaving Settings while it checks for updates no longer crashes.
 
 ### Improvements in this update
 - **A new game page.** One page that scrolls over the game's own art: the picture fills the screen, with the game's logo (or name), a short summary, genre chips, a big **Download** button and round buttons for Sources, Trailer and Remove. Below: Console, Size, Released and Region at a glance, a details card, the trailer and screenshots as big tiles, and the full description. Scrolling blurs the art behind the page like frosted glass. PC, Switch and PlayStation games get Steam's artwork, logo, summary, genres and developer.
