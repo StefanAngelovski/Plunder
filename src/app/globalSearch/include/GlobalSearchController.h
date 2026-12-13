@@ -23,7 +23,9 @@ ListItem GlobalResultItem(const Catalog::GlobalResult& r);
 //   Browsing - keyboard closed; the console chips ("All consoles", "GBA · 6", ...) under the
 //              field, and the results of the chosen console as rows (cover, title, console,
 //              size, sites).
-//   Filters  - sheet with Site / Sort and "Search sites live".
+//   Filters  - sheet with Console / Site / Sort and "Search sites live". A console chosen there
+//              searches that console only (also with nothing typed: every game of it); the
+//              chips are hidden then (one console).
 //
 // Results come from the catalog (instant, offline). "Search sites live" asks every ROM site
 // directly instead (slower, but always current); its results arrive site by site, and the
@@ -34,7 +36,9 @@ public:
     enum class Mode { Typing, Browsing, Filters };
     // Where the controller's focus is while browsing (Results: the hosting screen's list).
     enum class Focus { Results, Field, FiltersButton, Chips };
-    using ApplyFn = std::function<void(const std::vector<ListItem>&)>;
+    // The results to show; update: the same query's results grown (a site answered a live
+    // search), so the view may stay where it is.
+    using ApplyFn = std::function<void(const std::vector<ListItem>&, bool update)>;
 
     explicit GlobalSearchController(ApplyFn apply);
 
@@ -97,15 +101,18 @@ private:
 
     void refresh();
     void startLive();
-    void applyResults(const std::vector<Catalog::GlobalResult>& results, bool live);
-    void applyItems(std::vector<ListItem> items, size_t sites);
+    void applyResults(const std::vector<Catalog::GlobalResult>& results, bool live, bool update = false);
+    void applyItems(std::vector<ListItem> items, size_t sites, bool update = false);
     void rebuildChips();
     void chooseChip(int index);
     void moveChipCursor(int index);
     bool filtersActive() const;
+    std::string consoleKey() const;
     std::string site() const;
     void openFilters();
     void openPulldown();
+    void choose(int option);
+    std::vector<std::string> consoleOptions() const;
     std::vector<std::string> siteOptions() const;
     static const std::vector<std::string>& sortOptions();
 
@@ -126,11 +133,12 @@ private:
     int chipsViewW_ = 0;          // the chip row's last drawn width (for drags)
     bool revealChip_ = true;      // scroll the cursor (or the chosen chip) into view on the next draw
 
+    std::vector<Catalog::ConsoleGroup> groups_;   // the catalog's consoles (the sheet's Console)
     std::vector<std::string> sites_;
-    int siteIdx_ = 0, sortIdx_ = 0;
+    int consoleIdx_ = 0, siteIdx_ = 0, sortIdx_ = 0;
 
     // Filters sheet
-    int sheetFocus_ = 0;          // 0 site, 1 sort, 2 live search, 3 done
+    int sheetFocus_ = 0;          // 0 console, 1 site, 2 sort, 3 live search, 4 done
     bool pulldown_ = false;
     int pullIdx_ = 0;
     std::vector<std::string> pullOptions_;

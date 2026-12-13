@@ -29,11 +29,16 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
     consoleUrl = paginationInfo.baseUrl;
     if (romSite == "Global") {
         // New results (a key typed, a chip chosen, a site answering a live search): the focus
-        // stays on the same game when it is still there.
-        global = std::make_unique<GlobalSearchController>([this](const std::vector<ListItem>& results) {
-            const int keep = SearchGroups::RefocusIndex(items, grid_.focused(), results);
-            applyNewResult(results, PaginationInfo(), true);
-            if (keep > 0) grid_.setFocused(keep);
+        // stays on the same game when it is still there, else the list starts at the top. A
+        // site answering (`update`) leaves the view where it is when nothing follows the focus
+        // (touch) or the game kept its place; a controller's focus is followed when it moved.
+        global = std::make_unique<GlobalSearchController>([this](const std::vector<ListItem>& results, bool update) {
+            const int before = grid_.focused();
+            const int keep = SearchGroups::RefocusIndex(items, before, results);
+            const bool found = before >= 0 && before < (int)items.size() && keep < (int)results.size() &&
+                               results[keep].site == items[before].site && results[keep].downloadUrl == items[before].downloadUrl;
+            replaceItems(results, PaginationInfo());
+            grid_.replace((int)items.size(), keep, found && update && (UiUtils::TouchMode() || keep == before));
         });
     } else if ((scraper = Sites::Create(romSite))) {
         filterForm = std::make_unique<FilterForm>(scraper->filterFields(),
@@ -84,20 +89,25 @@ ListScreen::~ListScreen() {
     // unique_ptr modals auto-clean
 }
 
+// The list's items replaced (the focus and the view are the caller's: grid_.replace).
+void ListScreen::replaceItems(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination) {
+    items = newItems;
+    applyArt(0);
+    pagination = newPagination;
+    resetPages();
+    textures.assign(items.size(), nullptr);
+    for (size_t i = 0; i < items.size(); ++i) {
+        auto it = textureByUrl.find(items[i].imagePath);
+        if (it != textureByUrl.end()) textures[i] = it->second;
+    }
+    std::lock_guard<std::mutex> lock(downloadMutex);
+    pendingDownloads.clear();   // indices refer to the old list
+}
+
 void ListScreen::applyNewResult(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination, bool replace) {
     if (replace) {
-        items = newItems;
-        applyArt(0);
-        pagination = newPagination;
-        resetPages();
-        grid_.setFocused(0);
-        textures.assign(items.size(), nullptr);
-        for (size_t i = 0; i < items.size(); ++i) {
-            auto it = textureByUrl.find(items[i].imagePath);
-            if (it != textureByUrl.end()) textures[i] = it->second;
-        }
-        std::lock_guard<std::mutex> lock(downloadMutex);
-        pendingDownloads.clear();   // indices refer to the old list
+        replaceItems(newItems, newPagination);
+        grid_.replace((int)items.size(), 0, false);   // the top of the new list
     } else {
         // When appending (pagination), check if we got empty results
         if (newItems.empty() && newPagination.currentPage > 1) {

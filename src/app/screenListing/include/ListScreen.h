@@ -208,5 +208,6 @@ private:
     void runSiteFilter(const std::string& search, const std::vector<int>& choices);
     void runSitePaginate(int page);
     void requestPage(int page);
+    void replaceItems(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination);
     void applyNewResult(const std::vector<ListItem>& newItems, const PaginationInfo& newPagination, bool replace = true);
 };

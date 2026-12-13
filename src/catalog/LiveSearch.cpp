@@ -40,7 +40,7 @@ SiteAnswer askSite(std::shared_ptr<SiteScraper> scraper, const std::string& quer
     a.site = scraper->getName();
     try {
         a.results = searchSite(scraper, query);
-    } catch (const std::exception&) {
+    } catch (...) {   // std::exception or anything else a scraper throws
         a.failed = true;
     }
     return a;

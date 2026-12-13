@@ -167,9 +167,12 @@ void ListScreen::drawResult(SDL_Renderer* r, const ListItem& it, SDL_Rect box, S
     const int sizeW = it.size.empty() ? 0 : ui::ChipWidth(it.size);
     const int sitesW = sites.empty() ? 0 : ui::PillWidth(sites);
     const int trailing = sizeW + sitesW + (sizeW && sitesW ? gap : 0);
-    const bool inLine = global->compact() || ui::Layout().cls == ui::SizeClass::Portrait || trailing > box.w / 3;
+    const ui::SizeClass cls = ui::Layout().cls;
+    const bool inLine = global->compact() || cls == ui::SizeClass::Portrait || trailing > box.w / 3;
     if (inLine) {
-        ui::ListRow(r, box, icon, label, SearchGroups::RowSub(it, true), {}, -1, focused, touchId, key);
+        // Typing on Compact: the rows are half the width, the console alone fits.
+        const bool details = !(global->compact() && cls == ui::SizeClass::Compact);
+        ui::ListRow(r, box, icon, label, SearchGroups::RowSub(it, details), {}, -1, focused, touchId, key);
         return;
     }
     const SDL_Rect row = ui::ListRow(r, box, icon, label, SearchGroups::RowSub(it, false), {}, -1, focused, touchId, key, trailing);

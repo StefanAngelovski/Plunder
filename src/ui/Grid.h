@@ -27,6 +27,10 @@ public:
     int focused() const { return focused_; }
     // Focuses an item and eases the view to center its row.
     void setFocused(int index);
+    // The items were replaced by `count` others (results changing under the same view): the
+    // focus goes to `focus` (clamped to the new count). keepScroll: the view stays where it is
+    // (clamped); else it eases to center the focused row. Call before the next layout().
+    void replace(int count, int focus, bool keepScroll);
     // A finger dragged the content by dy pixels (+ = down). Focus follows into view.
     // False if everything fits (nothing to scroll).
     bool scrollBy(int dy);
@@ -35,6 +39,7 @@ public:
     int firstVisible() const;      // the first item of the top visible row
     int itemsPerScreen() const;    // whole rows in view x columns (for PageOf)
     float scroll() const { return scroll_; }
+    float targetScroll() const { return target_; }   // where the view is easing to
     int contentHeight() const;     // all rows, with the lift above and below
     float maxScroll() const;       // 0 when everything fits
 

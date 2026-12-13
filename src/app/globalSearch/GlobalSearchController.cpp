@@ -30,13 +30,14 @@ constexpr int kTapOutside = 0, kTapPanel = 1, kTapField = 10, kTapLive = 20, kTa
 // The on-screen keyboard's panel: 4 rows of 50 + 3 gaps of 8, 16 padding above and below.
 constexpr int kKeyboardH = 256;
 
-// Sheet fields: Site, Sort; then the two buttons.
-constexpr int kSheetFields = 2, kSheetLive = 2, kSheetDone = 3, kSheetItems = 4;
+// Sheet fields: Console, Site, Sort; then the two buttons.
+constexpr int kSheetFields = 3, kSheetLive = 3, kSheetDone = 4, kSheetItems = 5;
 }  // namespace
 
 GlobalSearchController::GlobalSearchController(ApplyFn apply) : apply_(std::move(apply)) {}
 
 void GlobalSearchController::start() {
+    groups_ = Catalog::ConsoleGroups();
     sites_ = Catalog::Sites();
     mode_ = Mode::Typing;
     keyboardOpen_ = true;
@@ -51,6 +52,16 @@ const std::vector<std::string>& GlobalSearchController::sortOptions() {
     return opts;
 }
 
+std::vector<std::string> GlobalSearchController::consoleOptions() const {
+    std::vector<std::string> o = {"All consoles"};
+    for (const auto& g : groups_) o.push_back(g.name + "  (" + withCommas(g.games) + ")");
+    return o;
+}
+
+std::string GlobalSearchController::consoleKey() const {
+    return consoleIdx_ > 0 && consoleIdx_ <= (int)groups_.size() ? groups_[consoleIdx_ - 1].key : "";
+}
+
 std::vector<std::string> GlobalSearchController::siteOptions() const {
     std::vector<std::string> o = {"All sites"};
     for (const auto& s : sites_) o.push_back(s);
@@ -61,7 +72,7 @@ std::string GlobalSearchController::site() const {
     return siteIdx_ > 0 && siteIdx_ <= (int)sites_.size() ? sites_[siteIdx_ - 1] : "";
 }
 
-bool GlobalSearchController::filtersActive() const { return siteIdx_ > 0; }
+bool GlobalSearchController::filtersActive() const { return consoleIdx_ > 0 || siteIdx_ > 0; }
 
 // ---- Searching -----------------------------------------------------------------------
 
@@ -81,7 +92,7 @@ ListItem GlobalResultItem(const Catalog::GlobalResult& r) {
     return it;
 }
 
-void GlobalSearchController::applyResults(const std::vector<Catalog::GlobalResult>& results, bool live) {
+void GlobalSearchController::applyResults(const std::vector<Catalog::GlobalResult>& results, bool live, bool update) {
     std::vector<ListItem> items;
     items.reserve(results.size());
     std::set<std::string> sites;
@@ -90,24 +101,26 @@ void GlobalSearchController::applyResults(const std::vector<Catalog::GlobalResul
         for (const auto& s : r.sources) sites.insert(s.site);
     }
     liveMode_ = live;
-    applyItems(std::move(items), sites.size());
+    applyItems(std::move(items), sites.size(), update);
 }
 
 // New results: the chips follow (the chosen one stays), the list shows the chosen console's.
-void GlobalSearchController::applyItems(std::vector<ListItem> items, size_t sites) {
+void GlobalSearchController::applyItems(std::vector<ListItem> items, size_t sites, bool update) {
     results_ = std::move(items);
     resultSites_ = sites;
     rebuildChips();
     if (focus_ == Focus::Chips && !showChips()) focus_ = Focus::Field;
-    apply_(SearchGroups::OfConsole(results_, console_));
+    apply_(SearchGroups::OfConsole(results_, console_), update);
 }
 
 void GlobalSearchController::rebuildChips() {
-    // The cursor stays on its console while the chips reorder.
+    // The cursor stays on its console while the chips reorder; the row scrolls only when the
+    // chosen chip moved (a finger's drag of the row is kept while results come in).
     const std::string at = chipCursor_ >= 0 && chipCursor_ < (int)chips_.size() ? chips_[chipCursor_].console : console_;
+    const int selectedBefore = chips_.empty() ? -1 : SearchGroups::ChipIndex(chips_, console_);
     chips_ = SearchGroups::Chips(SearchGroups::GroupByConsole(results_), console_);
     chipCursor_ = SearchGroups::ChipIndex(chips_, at);
-    revealChip_ = true;
+    if (SearchGroups::ChipIndex(chips_, console_) != selectedBefore) revealChip_ = true;
 }
 
 void GlobalSearchController::chooseChip(int index) {
@@ -116,7 +129,8 @@ void GlobalSearchController::chooseChip(int index) {
     chipCursor_ = index;
     rebuildChips();
     chipCursor_ = SearchGroups::ChipIndex(chips_, console_);
-    apply_(SearchGroups::OfConsole(results_, console_));
+    revealChip_ = true;
+    apply_(SearchGroups::OfConsole(results_, console_), false);
 }
 
 void GlobalSearchController::moveChipCursor(int index) {
@@ -131,6 +145,7 @@ void GlobalSearchController::refresh() {
     if (!hasText(text_) && !filtersActive()) { applyResults({}, false); return; }
     Catalog::GlobalQuery q;
     q.text = text_;
+    q.consoleKey = consoleKey();
     q.site = site();
     q.sort = (Catalog::SortOrder)sortIdx_;
     applyResults(Catalog::GlobalSearch(q), false);
@@ -191,16 +206,17 @@ void GlobalSearchController::update() {
         liveFailed_ = live_->failed;
         finished = !live_->running;
     }
-    // Until the first site answers, the catalog's results stay.
-    if (!finished && liveDone_ == 0) return;
-    // Respect the site filter for live results too.
+    // Respect the console / site filters for live results too.
     std::vector<Catalog::GlobalResult> kept;
     for (auto& r : results) {
+        if (!consoleKey().empty() && r.consoleKey != consoleKey()) continue;
         if (!site().empty() && r.sources.front().site != site()) continue;
         kept.push_back(std::move(r));
     }
+    // The catalog's results stay until the sites have some (or have all answered).
+    if (!finished && kept.empty()) return;
     if (finished && kept.empty()) liveMessage_ = "The sites returned no matches either.";
-    applyResults(kept, true);
+    applyResults(kept, true, liveMode_);   // live already: the same search grown
 }
 
 // ---- Input -----------------------------------------------------------------------------
@@ -213,12 +229,26 @@ void GlobalSearchController::openFilters() {
 }
 
 void GlobalSearchController::openPulldown() {
-    if (sheetFocus_ == 0) { pullOptions_ = siteOptions(); pullIdx_ = siteIdx_; }
+    if (sheetFocus_ == 0) { pullOptions_ = consoleOptions(); pullIdx_ = consoleIdx_; }
+    else if (sheetFocus_ == 1) { pullOptions_ = siteOptions(); pullIdx_ = siteIdx_; }
     else { pullOptions_ = sortOptions(); pullIdx_ = sortIdx_; }
     pulldown_ = true;
 }
 
+// A choice in the sheet's pull-down. A console there replaces the chips' choice (the results
+// are that console's only).
+void GlobalSearchController::choose(int option) {
+    if (sheetFocus_ == 0) {
+        consoleIdx_ = option;
+        if (consoleIdx_ > 0) console_.clear();
+    } else if (sheetFocus_ == 1) siteIdx_ = option;
+    else sortIdx_ = option;
+    pulldown_ = false;
+    refresh();
+}
+
 bool GlobalSearchController::showChips() const {
+    if (consoleIdx_ > 0) return false;   // one console, chosen in Filters
     if (mode_ == Mode::Filters && !keyboardOpen_) return !results_.empty() || !console_.empty();
     if (mode_ == Mode::Browsing) return !results_.empty() || !console_.empty();
     return !console_.empty();   // typing: only to show a chosen console
@@ -248,12 +278,8 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
             else if (b == BUTTON_DPAD_UP) pullIdx_ = (pullIdx_ + n - 1) % n;
             else if (b == BUTTON_RIGHTSHOULDER) pullIdx_ = std::min(n - 1, pullIdx_ + 8);
             else if (b == BUTTON_LEFTSHOULDER) pullIdx_ = std::max(0, pullIdx_ - 8);
-            else if (b == BUTTON_A) {
-                if (sheetFocus_ == 0) siteIdx_ = pullIdx_;
-                else sortIdx_ = pullIdx_;
-                pulldown_ = false;
-                refresh();
-            } else if (b == BUTTON_B) pulldown_ = false;
+            else if (b == BUTTON_A) choose(pullIdx_);
+            else if (b == BUTTON_B) pulldown_ = false;
             return true;
         }
         if (b == BUTTON_DPAD_DOWN) sheetFocus_ = (sheetFocus_ + 1) % kSheetItems;
@@ -327,12 +353,7 @@ bool GlobalSearchController::tap(int id) {
     if (t >= kTapChip) return true;
     if (t >= kTapOption) {
         const int idx = t - kTapOption;
-        if (pulldown_ && idx < (int)pullOptions_.size()) {
-            if (sheetFocus_ == 0) siteIdx_ = idx;
-            else sortIdx_ = idx;
-            pulldown_ = false;
-            refresh();
-        }
+        if (pulldown_ && idx < (int)pullOptions_.size()) choose(idx);
     } else if (t >= kTapField && t < kTapField + kSheetFields) {
         const int field = t - kTapField;
         if (pulldown_ && sheetFocus_ == field) pulldown_ = false;   // tap the open field again: close it
@@ -351,7 +372,7 @@ bool GlobalSearchController::tap(int id) {
 }
 
 bool GlobalSearchController::dragChips(int dx) {
-    if (!showChips() || chips_.empty() || chipsViewW_ <= 0) return false;
+    if (mode_ == Mode::Filters || !showChips() || chips_.empty() || chipsViewW_ <= 0) return false;
     std::vector<int> widths;
     for (const auto& c : chips_) widths.push_back(ui::ChipWidth(c.label));
     const float maxScroll = (float)std::max(0, SearchGroups::ChipsWidth(widths, ui::space::s2) - chipsViewW_);
@@ -404,7 +425,7 @@ std::string GlobalSearchController::emptyHint() const {
         return failed.empty() ? liveMessage_ : liveMessage_ + " " + failed + ".";
     }
     if (!hasText(text_) && !filtersActive())
-        return Catalog::TotalGames() ? "Type a title to search every site." : "You can still search the sites live from Filters.";
+        return Catalog::TotalGames() ? "Type a title, or pick a console in Filters." : "You can still search the sites live from Filters.";
     return "Try other words, or Filters > Search sites live.";
 }
 
@@ -445,6 +466,7 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
 
     // Filters button: the icon alone on Portrait; "Filters · 1" when a filter is on.
     int active = 0;
+    if (consoleIdx_ > 0) ++active;
     if (siteIdx_ > 0) ++active;
     if (sortIdx_ > 0) ++active;
     const std::string label = active ? "Filters \xC2\xB7 " + std::to_string(active) : "Filters";
@@ -531,7 +553,7 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     if (mode_ != Mode::Filters) return;
 
     DrawScrim(r);
-    const int w = PanelWidth(640), h = 420 - 58;
+    const int w = PanelWidth(640), h = 420;
     const int x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 10;
     // Taps: nothing behind the panel (the game grid) can be hit; outside closes it.
     Touch::Block();
@@ -543,8 +565,8 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
 
     TTF_Font* lf = GetFont(17);
     TTF_Font* vf = GetFont(18);
-    const char* labels[kSheetFields] = {"Site", "Sort"};
-    const std::string values[kSheetFields] = {siteOptions()[siteIdx_], sortOptions()[sortIdx_]};
+    const char* labels[kSheetFields] = {"Console", "Site", "Sort"};
+    const std::string values[kSheetFields] = {consoleOptions()[consoleIdx_], siteOptions()[siteIdx_], sortOptions()[sortIdx_]};
     const int fieldX = x + 150, fieldW = w - 150 - 32, rowsTop = y + 96, step = 58;
     for (int i = 0; i < kSheetFields; ++i) {
         SDL_Rect field{fieldX, rowsTop + i * step, fieldW, 46};

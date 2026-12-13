@@ -93,6 +93,17 @@ void Grid::render(SDL_Renderer* r, const std::function<void(int, SDL_Rect, bool)
     SDL_RenderSetClipRect(r, nullptr);
 }
 
+void Grid::replace(int count, int focus, bool keepScroll) {
+    count_ = std::max(0, count);   // now: the clamp and the scroll limits are the new list's
+    focused_ = ClampFocus(focus, count_);
+    if (keepScroll || count_ == 0) {
+        target_ = std::max(0.0f, std::min(target_, maxScroll()));
+        scroll_ = std::max(0.0f, std::min(scroll_, maxScroll()));
+    } else {
+        centerOn(focused_);
+    }
+}
+
 bool Grid::handle(const SDL_Event& e) {
     if (IsActivate(e)) {
         if (count_ > 0 && onActivate) { onActivate(focused_); return true; }

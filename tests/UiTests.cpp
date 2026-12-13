@@ -18,6 +18,7 @@
 #include "../src/ui/InlineTrailerMath.h"
 #include "../src/app/gameDetailsScreen/GamePageLayout.h"
 #include "../src/app/globalSearch/SearchGroups.h"
+#include "../src/ui/Grid.h"
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
@@ -790,6 +791,38 @@ int main() {
         CHECK(ChipScroll(w, 10, 0, 300, 20, 160) == 0);
         CHECK(ChipScroll(w, 10, 4, 600, 20, 0) == 0);        // everything fits: never scrolls
         CHECK(ChipScroll(w, 10, 9, 300, 20, 50) == 50);      // no such chip: stays
+    }
+
+    // --- ui::Grid: the items replaced under the same view (search results changing) ---
+    {
+        const SDL_Rect area{0, 0, 400, 300};
+        const GridMetrics rows{1, 380, 60, 0, 10};             // a row every 70 units
+        Grid g;
+        g.layout(area, rows, 5);                               // 5 results (one console's)
+        g.setFocused(3);
+        // All consoles: 20 results, the same game now 12th. The focus lands on it, not on the
+        // old list's last row, and the view centres it with the new list's height.
+        g.replace(20, 11, false);
+        CHECK(g.focused() == 11);
+        CHECK(g.targetScroll() == 8 + 11 * 70 - (300 - 60) / 2);   // 658
+        g.layout(area, rows, 20);
+        CHECK(g.focused() == 11);
+        // A site answering a live search: the view stays where the finger left it.
+        Grid t;
+        t.layout(area, rows, 20);
+        CHECK(t.scrollBy(-200));
+        CHECK(t.scroll() == 200);
+        t.replace(24, 5, true);
+        CHECK(t.focused() == 5 && t.scroll() == 200 && t.targetScroll() == 200);
+        // Fewer results: still kept, clamped to the new end.
+        t.replace(3, 0, true);
+        CHECK(t.scroll() == 0 && t.targetScroll() == 0);
+        t.replace(6, 9, true);                                 // a stale focus: clamped
+        CHECK(t.focused() == 5);
+        Grid e;
+        e.layout(area, rows, 4);
+        e.replace(0, 0, false);
+        CHECK(e.focused() == 0 && e.targetScroll() == 0);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");
