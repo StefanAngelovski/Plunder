@@ -105,9 +105,18 @@ int ListRowTextInset(int rowH);
 // that button instead of the row. Touch ids: the row touchIdBase, button i touchIdBase+1+i.
 // trailingW: units kept free at the right end (before the buttons) for the caller's own
 // trailing parts (chips, pills); the text ends before them.
+// subColor (a > 0) tints the second line; subIcon (0 = none) is a Material icon drawn before it.
 SDL_Rect ListRow(SDL_Renderer* renderer, SDL_Rect rect, SDL_Texture* icon, const std::string& title,
                  const std::string& sub, const std::vector<std::string>& buttons, int focusedButton, bool focused,
-                 int touchIdBase, const std::string& key = "", int trailingW = 0);
+                 int touchIdBase, const std::string& key = "", int trailingW = 0,
+                 SDL_Color subColor = SDL_Color{0, 0, 0, 0}, Uint32 subIcon = 0);
+// Where a row's text goes (x, width; y and h are the row's): between the icon and the trailing buttons.
+// For the caller's own parts under the text (a progress bar).
+SDL_Rect ListRowTextArea(SDL_Rect rect, bool hasIcon, const std::vector<std::string>& buttons, int trailingW = 0);
+// The row's padding (bottom edge to a part sitting on it), and the height of a row that also
+// carries a progress bar under its two lines.
+int ListRowPad(int rowH);
+int ListRowBarHeight(int rowH);
 
 // --- Dialog -------------------------------------------------------------------------
 // Scrim over the screen, a centred panel with the title, wrapped lines and the buttons

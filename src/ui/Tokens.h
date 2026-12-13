@@ -13,6 +13,10 @@ namespace radius {
 constexpr int sm = 10, md = 14, lg = 18, xl = 24;
 }
 
+// Status tones: a failure, and something waiting on the user.
+inline SDL_Color Danger() { return SDL_Color{239, 93, 93, 255}; }
+inline SDL_Color Warning() { return SDL_Color{245, 196, 81, 255}; }
+
 inline SDL_Color WithAlphaTok(SDL_Color c, Uint8 a) { c.a = a; return c; }
 
 // Translucent surface over a backdrop (blurred art or plain gradient).

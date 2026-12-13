@@ -660,6 +660,27 @@ void testQueue() {
         q.cancel(id);
         q.waitIdle(5000);
     }
+    {   // pause all: a queued one is paused at once, a downloading one says Pausing first
+        std::string rom = tempDir("q_pauseall");
+        FakeNet net;
+        net.files["u/a.gba"] = big; net.files["u/b.gba"] = big;
+        net.hold = true;
+        net.holdStop = true;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+        q.add(game("A", {"u/a.gba"})); q.add(game("B", {"u/b.gba"}));
+        int a = idOf(q, "A"), b = idOf(q, "B");
+        check(waitFor([&] { return net.holdingNow() == 1; }), "pause all: A halfway");
+        q.pauseAll();
+        auto ea = entry(q, a);
+        check(stateOf(q, b) == State::Paused, "pause all: the queued one is paused");
+        check(ea && ea->state == State::Downloading && ea->pausing, "pause all: the downloading one is pausing");
+        net.releaseStop();
+        check(waitFor([&] { return stateOf(q, a) == State::Paused; }), "pause all: then paused");
+        check(Downloads::BulkFor(q.snapshot()) == Downloads::BulkAction::ResumeAll, "pause all: Resume all is offered");
+        net.release();
+        q.cancel(a); q.cancel(b);
+        q.waitIdle(5000);
+    }
     {   // canceling shows at once, before the transfer has stopped
         std::string rom = tempDir("q_canceling");
         FakeNet net;
@@ -1655,6 +1676,13 @@ void testDownloadsScreenLogic() {
     checkEq(TransitionLabel(n, true, false), "Checking…", "transition: checking");
     checkEq(TransitionLabel(n, false, false), "", "transition: needs check, none open");
     checkEq(TransitionLabel(mk(State::Paused), true, false), "", "transition: checking only applies to NeedsCheck");
+
+    check(ToneFor(State::Failed) == Tone::Danger, "tone: failed is red");
+    check(ToneFor(State::NeedsCheck) == Tone::Warning, "tone: needs check is amber");
+    check(ToneFor(State::Canceled) == Tone::Warning, "tone: canceled is amber");
+    check(ToneFor(State::Done) == Tone::Accent, "tone: done is the accent");
+    check(ToneFor(State::Downloading) == Tone::Normal && ToneFor(State::Paused) == Tone::Normal &&
+          ToneFor(State::Queued) == Tone::Normal && ToneFor(State::Finishing) == Tone::Normal, "tone: the rest are plain");
 
     check(BulkFor({}) == BulkAction::None, "bulk: empty");
     check(BulkFor({mk(State::Done), mk(State::Failed)}) == BulkAction::None, "bulk: only finished");

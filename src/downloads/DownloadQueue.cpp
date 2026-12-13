@@ -123,6 +123,15 @@ std::string TransitionLabel(const Entry& e, bool checking, bool removing) {
     return "";
 }
 
+Tone ToneFor(State state) {
+    switch (state) {
+        case State::Failed: return Tone::Danger;
+        case State::NeedsCheck: case State::Canceled: return Tone::Warning;
+        case State::Done: return Tone::Accent;
+        default: return Tone::Normal;
+    }
+}
+
 BulkAction BulkFor(const std::vector<Entry>& entries) {
     bool running = false, paused = false;
     for (const auto& e : entries) {

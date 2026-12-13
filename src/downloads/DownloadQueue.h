@@ -168,6 +168,10 @@ std::string TransitionLabel(const Entry& entry, bool checking, bool removing);
 // everything when all that is left is paused, or nothing to offer.
 enum class BulkAction { None, PauseAll, ResumeAll };
 BulkAction BulkFor(const std::vector<Entry>& entries);
+// The colour cue of a row's second line: a failure red, something waiting on the user or stopped
+// amber, a finished download the accent, the rest plain.
+enum class Tone { Normal, Accent, Danger, Warning };
+Tone ToneFor(State state);
 // What the system notification says (Android): how many games are downloading,
 // overall percent (-1 unknown) and a line of text. `wasActive`: something was
 // downloading at the last update (so "Downloads finished" can be said once).

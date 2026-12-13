@@ -504,9 +504,27 @@ SDL_Rect Tile(SDL_Renderer* r, SDL_Rect box, bool focused, int touchId) {
 // ===================== List row ===================== //
 int ListRowTextInset(int rowH) { return rowH * 18 / 76; }
 
+int ListRowPad(int rowH) { return rowH * 10 / 76; }
+int ListRowBarHeight(int rowH) { return rowH + rowH * 12 / 76; }
+
+namespace {
+int rowButtonH(int rowH) { return std::min(Kit().smallButtonH, rowH - 2 * ListRowPad(rowH)); }
+}  // namespace
+
+SDL_Rect ListRowTextArea(SDL_Rect rect, bool hasIcon, const std::vector<std::string>& buttons, int trailingW) {
+    const int pad = ListRowPad(rect.h);
+    int tx = rect.x + ListRowTextInset(rect.h);
+    if (hasIcon) tx = rect.x + pad + (rect.h - 2 * pad) + rect.h * 16 / 76;
+    int right = rect.x + rect.w - ListRowTextInset(rect.h);
+    for (int i = (int)buttons.size() - 1; i >= 0; --i)
+        right -= naturalWidth(rowButtonH(rect.h), ButtonKind::Secondary, 0, buttons[i]) + 10;
+    if (trailingW > 0) right -= trailingW + (buttons.empty() ? 0 : 10);
+    return SDL_Rect{tx, rect.y, std::max(0, right - 6 - tx), rect.h};
+}
+
 SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::string& title, const std::string& sub,
                  const std::vector<std::string>& buttons, int focusedButton, bool focused, int touchIdBase,
-                 const std::string& key, int trailingW) {
+                 const std::string& key, int trailingW, SDL_Color subColor, Uint32 subIcon) {
     const bool f = showFocus(focused);
     const bool onRow = f && (focusedButton < 0 || focusedButton >= (int)buttons.size());
     const SDL_Color accent = T().accentPrimary;
@@ -522,18 +540,16 @@ SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::s
     }
     addTouch(rect, touchIdBase);
 
-    const int pad = rect.h * 10 / 76;
-    int tx = rect.x + ListRowTextInset(rect.h);
+    const int pad = ListRowPad(rect.h);
     if (icon) {
         const int s = rect.h - 2 * pad;
         const SDL_Rect ir{rect.x + pad, rect.y + pad, s, s};
         const int irad = classRadius(radius::md) - 2;
         if (SDL_Texture* rounded = copyOf(r, icon, s, s, irad, key)) SDL_RenderCopy(r, rounded, nullptr, &ir);
         else DrawFill(r, icon, ir, 255);
-        tx = ir.x + ir.w + rect.h * 16 / 76;
     }
     // Trailing buttons, right to left.
-    const int bh = std::min(Kit().smallButtonH, rect.h - 2 * pad);
+    const int bh = rowButtonH(rect.h);
     int right = rect.x + rect.w - ListRowTextInset(rect.h);
     for (int i = (int)buttons.size() - 1; i >= 0; --i) {
         const int bw = naturalWidth(bh, ButtonKind::Secondary, 0, buttons[i]);
@@ -542,14 +558,24 @@ SDL_Rect ListRow(SDL_Renderer* r, SDL_Rect rect, SDL_Texture* icon, const std::s
                    f && i == focusedButton, touchIdBase >= 0 ? touchIdBase + 1 + i : -1, -1);
         right -= 10;
     }
-    if (trailingW > 0) right -= trailingW + (buttons.empty() ? 0 : 10);
-    const int textW = std::max(0, right - 6 - tx);
+    const SDL_Rect area = ListRowTextArea(rect, icon != nullptr, buttons, trailingW);
+    const int tx = area.x, textW = area.w;
     TTF_Font* tf = fontOf(Style::Body, Weight::Bold);
     TTF_Font* sf = Font(Style::Caption);
     const int th = TextHeight(tf), sh = sub.empty() ? 0 : TextHeight(sf) + 2;
     int ty = rect.y + (rect.h - th - sh) / 2;
     DrawText(r, tf, Ellipsize(tf, title, textW), tx, ty, hi());
-    if (!sub.empty()) DrawText(r, sf, Ellipsize(sf, sub, textW), tx, ty + th + 2, lo());
+    if (!sub.empty()) {
+        const SDL_Color sc = subColor.a > 0 ? subColor : lo();
+        int sx = tx, sw = textW;
+        if (subIcon) {
+            const int d = TextHeight(sf);
+            DrawIcon(r, subIcon, tx + d / 2, ty + th + 2 + d / 2, d, sc);
+            sx += d + 4;
+            sw -= d + 4;
+        }
+        DrawText(r, sf, Ellipsize(sf, sub, std::max(0, sw)), sx, ty + th + 2, sc);
+    }
     return rect;
 }
 

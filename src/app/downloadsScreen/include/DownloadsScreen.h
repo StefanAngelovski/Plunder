@@ -44,7 +44,6 @@ private:
     int focusAction_ = 0;   // which of its buttons
     float scroll_ = 0, maxScroll_ = 0;   // content pixels above the view, and the most that can be
     bool reveal_ = false;   // bring the focused row into view at the next render
-    int viewTop_ = 0, viewH_ = 0;
     std::set<int> removing_;   // Remove pressed, the entry still listed
     // Free space of the volume the downloads go to: read by a short-lived thread (an SD card can be slow).
     struct FreeProbe { std::atomic<long long> bytes{-1}; std::atomic<bool> busy{false}; };

@@ -148,6 +148,8 @@ void DownloadsScreen::act(const Downloads::Entry& e, Action a) {
         case Action::Pause: q->pause(e.id); break;
         case Action::Resume: q->resume(e.id); break;
         case Action::Cancel: q->cancel(e.id); break;
+        // Remove is only offered on queued / failed rows (dropped at once), but one a worker has just started
+        // is stopped first (Queue::remove marks it, the worker drops it later): that row says Removing…
         case Action::Remove: removing_.insert(e.id); q->remove(e.id); break;   // also deletes a failed download's partial files
         case Action::Retry: q->retry(e.id); break;
         case Action::Top: q->moveToTop(e.id); break;
@@ -216,6 +218,7 @@ void DownloadsScreen::handleTap(int id, MenuSystem& menuSystem) {
     const int row = id / 10, button = id % 10 - 1;   // a row's id, then its buttons' (ListRow's touch ids)
     if (row < 0 || row >= (int)list.size()) return;
     focusId_ = list[row].id;
+    reveal_ = true;   // a row cut by the footer or header scrolls fully into view, its buttons tappable
     auto actions = actionsOf(list[row]);
     if (button >= 0 && button < (int)actions.size()) act(list[row], actions[button]);
 }
@@ -244,7 +247,9 @@ void DownloadsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
                 if (focusAction_ < (int)actions.size()) act(list[idx], actions[focusAction_]);
             }
             break;
-        case BUTTON_X: bulk(list); break;   // Pause all / Resume all, else Clear finished
+        case BUTTON_X:   // Pause all / Resume all (nothing when there is none)
+            if (Downloads::BulkFor(list) != Downloads::BulkAction::None) bulk(list);
+            break;
         case BUTTON_Y:
             if (q) q->clearFinished();
             break;
@@ -303,8 +308,6 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
     top += L.gap;
     const SDL_Rect band{0, top, W, std::max(1, H - L.footerH - top)};
-    viewTop_ = band.y;
-    viewH_ = band.h;
 
     if (list.empty()) {
         TTF_Font* hf = ui::Font(ui::Style::Heading);
@@ -319,7 +322,7 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (focusIdx >= 0) focusId_ = list[focusIdx].id;
 
     // Rows: two lines, and the ones with a progress bar are a little taller.
-    const int rowH = ui::Kit().rowH, barRowH = rowH + rowH * 12 / 76, rowGap = ui::space::s3, inset = ui::space::s2;
+    const int rowH = ui::Kit().rowH, barRowH = ui::ListRowBarHeight(rowH), rowGap = ui::space::s3, inset = ui::space::s2;
     auto hasBar = [](const Downloads::Entry& d) { return d.state == State::Downloading || d.state == State::Finishing || d.state == State::Paused; };
     // Portrait is too narrow for the buttons beside the text: they go in a line under the row.
     const int stripH = ui::Kit().buttonH + ui::space::s2;
@@ -377,9 +380,17 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
                 break;
             default: sub = d.status; break;
         }
+        SDL_Color tone{0, 0, 0, 0};
+        Uint32 subIcon = 0;
+        if (trans.empty()) switch (Downloads::ToneFor(d.state)) {
+            case Downloads::Tone::Danger: tone = ui::Danger(); break;
+            case Downloads::Tone::Warning: tone = ui::Warning(); break;
+            case Downloads::Tone::Accent: tone = t.accentPrimary; subIcon = Icon::Check; break;
+            case Downloads::Tone::Normal: break;
+        }
         // Only a row wholly in the band takes its buttons' taps (R17); a cut one still takes a tap on its visible part.
         const std::vector<std::string> beside = strips[i] ? std::vector<std::string>{} : labels;
-        ui::ListRow(r, row, tex, d.title, sub, beside, focused ? focusAction_ : -1, focused, whole ? (int)i * 10 : -1, key);
+        ui::ListRow(r, row, tex, d.title, sub, beside, focused ? focusAction_ : -1, focused, whole ? (int)i * 10 : -1, key, 0, tone, subIcon);
         if (strips[i]) {   // the buttons, right-aligned under the row
             int bx = row.x + row.w;
             for (int b = (int)labels.size() - 1; b >= 0; --b) {
@@ -394,12 +405,9 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
             float p = d.bytesTotal > 0 ? std::min(1.0f, (float)d.bytesDone / (float)d.bytesTotal) : -1.0f;
             if (d.state == State::Finishing) p = -1.0f;
             if (d.state == State::Paused && p < 0) p = 0.0f;
-            const int pad = row.h * 10 / 76;
-            const int tx = row.x + pad + (row.h - 2 * pad) + row.h * 16 / 76;
-            int right = row.x + row.w - ui::ListRowTextInset(row.h);
-            for (const auto& l : beside) right -= ui::ButtonWidth(ui::ButtonKind::Secondary, 0, l) + 10;
+            const SDL_Rect text = ui::ListRowTextArea(row, tex != nullptr, beside);
             const int barH = std::max(4, ui::Kit().chipH / 5);
-            ui::Progress(r, SDL_Rect{tx, row.y + row.h - pad - barH, std::max(0, right - 6 - tx), barH}, p);
+            ui::Progress(r, SDL_Rect{text.x, row.y + row.h - ui::ListRowPad(row.h) - barH, text.w, barH}, p);
         }
     }
     SDL_RenderSetClipRect(r, nullptr);
@@ -417,7 +425,7 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
         if (focusAction_ < (int)actions.size()) hints.push_back({"A", label(actions[focusAction_])});
     }
     if (showBulk) hints.push_back({"X", bulkLabel});
-    if (showClear) hints.push_back({showBulk ? "Y" : "X", "Clear finished"});
+    if (showClear) hints.push_back({"Y", "Clear finished"});
     hints.push_back({"B", "Back"});
     ui::HintBar(r, hints);
 }
