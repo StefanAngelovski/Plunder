@@ -187,6 +187,13 @@ class GameDetailsScreen : public Screen {
         void renderRemoveConfirm(SDL_Renderer* renderer, const Downloads::Entry& entry);
         void renderPopup(SDL_Renderer* renderer);
         void removeInstalledGame();
+        // Remove runs on the queue's worker (Queue::uninstallAsync); its result lands here and
+        // tick() shows it. The worker holds only a weak_ptr: the page may be gone by then.
+        struct RemoveResult { std::mutex m; bool ready = false, ok = false; std::string message; };
+        std::shared_ptr<RemoveResult> removeResult_ = std::make_shared<RemoveResult>();
+        std::string removingUrl_;          // the game being removed ("" = none)
+        bool removing() const;             // Remove pressed and its result not shown yet, or the queue removing this game
+        void pollRemove();
         std::string placeholderPath_;
         SDL_Texture* placeholder_ = nullptr;   // owned, loaded on first use
         bool placeholderTried_ = false;

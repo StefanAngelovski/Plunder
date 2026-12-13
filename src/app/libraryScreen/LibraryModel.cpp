@@ -1,0 +1,66 @@
+#include "LibraryModel.h"
+
+#include <algorithm>
+#include <cctype>
+#include <dirent.h>
+#include <sys/stat.h>
+
+namespace {
+std::string folded(const std::string& s) {
+    std::string out = s;
+    for (auto& c : out) c = (char)std::tolower((unsigned char)c);
+    return out;
+}
+// A-Z, case aside; the exact text breaks ties so the order never depends on the input's.
+bool before(const std::string& a, const std::string& b) {
+    const std::string fa = folded(a), fb = folded(b);
+    return fa != fb ? fa < fb : a < b;
+}
+const char* const kOther = "Other";
+}  // namespace
+
+std::vector<LibraryGroup> GroupLibrary(std::vector<Downloads::InstalledGame> games) {
+    std::vector<LibraryGroup> groups;
+    for (auto& g : games) {
+        const std::string name = g.consoleName.empty() ? kOther : g.consoleName;
+        auto it = std::find_if(groups.begin(), groups.end(), [&](const LibraryGroup& x) { return x.consoleName == name; });
+        if (it == groups.end()) it = groups.insert(groups.end(), LibraryGroup{name, {}});
+        it->games.push_back(std::move(g));
+    }
+    std::sort(groups.begin(), groups.end(), [](const LibraryGroup& a, const LibraryGroup& b) {
+        const bool ao = a.consoleName == kOther, bo = b.consoleName == kOther;
+        return ao != bo ? bo : before(a.consoleName, b.consoleName);
+    });
+    for (auto& grp : groups)
+        std::sort(grp.games.begin(), grp.games.end(), [](const Downloads::InstalledGame& a, const Downloads::InstalledGame& b) {
+            return a.title != b.title ? before(a.title, b.title) : a.gameUrl < b.gameUrl;
+        });
+    return groups;
+}
+
+// POSIX rather than std::filesystem: the Trimui toolchain's GCC has no <filesystem>.
+// Links are not followed (they'd count something twice, or loop).
+namespace {
+long long treeBytes(const std::string& path, int depth) {
+    struct stat st{};
+    if (lstat(path.c_str(), &st) != 0) return 0;   // missing: 0
+    if (S_ISREG(st.st_mode)) return (long long)st.st_size;
+    if (!S_ISDIR(st.st_mode) || depth > 64) return 0;
+    long long total = 0;
+    if (DIR* dir = opendir(path.c_str())) {
+        while (dirent* e = readdir(dir)) {
+            const std::string name = e->d_name;
+            if (name == "." || name == "..") continue;
+            total += treeBytes(path + "/" + name, depth + 1);
+        }
+        closedir(dir);
+    }
+    return total;
+}
+}  // namespace
+
+long long SizeOnDisk(const std::vector<std::string>& files) {
+    long long total = 0;
+    for (const auto& f : files) total += treeBytes(f, 0);
+    return total;
+}

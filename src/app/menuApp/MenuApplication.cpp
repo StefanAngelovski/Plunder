@@ -1,6 +1,7 @@
 #include "../InlineTrailer.h"
 #include "../../downloads/Downloads.h"
 #include "../downloadsScreen/include/DownloadsScreen.h"
+#include "../libraryScreen/include/LibraryScreen.h"
 #include <sys/stat.h>
 #include "include/MenuApplication.h"
 #include "../ControllerButtons.h"
@@ -97,9 +98,13 @@ bool MenuApplication::initialize() {
     // PLUNDER_START=home-new (first run) and home-recent (nothing downloading) leave fixtures out.
     const char* startEnv = SDL_getenv("PLUNDER_START");
     const std::string start = startEnv ? startEnv : "";
-    // "downloads" has a longer queue (every state), "downloads-empty" none.
-    if (fixtures_ && start != "home-new" && start != "home-recent" && start != "downloads-empty")
-        downloads_->loadFixture(Platform::AppPath(start == "downloads" ? "fixtures/ui/queue-downloads.json" : "fixtures/ui/queue.json"),
+    // "downloads" has a longer queue (every state), "downloads-empty" and "library-empty" none, "library"
+    // games installed on several consoles.
+    const bool libraryStart = start == "library" || start == "library-remove" || start == "library-removing";
+    if (fixtures_ && start != "home-new" && start != "home-recent" && start != "downloads-empty" && start != "library-empty")
+        downloads_->loadFixture(Platform::AppPath(start == "downloads" ? "fixtures/ui/queue-downloads.json"
+                                                  : libraryStart     ? "fixtures/ui/queue-library.json"
+                                                                     : "fixtures/ui/queue.json"),
                                 Platform::AppPath("fixtures/ui"));
     else if (!fixtures_) downloads_->load();
     // Recently opened games. Fixtures: the sample list, kept in memory only (never saved over the real one).
@@ -842,6 +847,10 @@ void MenuApplication::cleanup() {
     Downloads::SetApp(nullptr);
     downloads_.reset();
     Platform::DownloadsChanged(0, -1, "");
+    // The screens free their textures (and audio) as they go: before the renderer and SDL do.
+    delete menuSystem;
+    menuSystem = nullptr;
+    home_.reset();
     UiUtils::ShutdownFonts();
     font = nullptr;
     if (renderer) SDL_DestroyRenderer(renderer);
@@ -849,7 +858,6 @@ void MenuApplication::cleanup() {
     IMG_Quit();
     TTF_Quit();
     SDL_Quit();
-    if (menuSystem) delete menuSystem;
     Mix_CloseAudio();
 }
 
@@ -946,6 +954,21 @@ void MenuApplication::setupScreens() {
         fetchPatchNotesAsync(patchScreen);
     };
     auto openArtwork = [this]() { menuSystem->pushScreen(std::make_shared<ArtworkScreen>()); };
+    auto openLibrary = [this]() {
+        LibraryScreen::Actions actions;
+        actions.openGame = [this](const Downloads::InstalledGame& g, SDL_Texture* cover) {
+            // What Home's recent games carry: the game page loads the rest from the site.
+            ListItem item;
+            item.label = g.title;
+            item.imagePath = g.coverUrl;
+            item.downloadUrl = g.gameUrl;
+            item.site = g.site;
+            item.console = g.consoleName;
+            openGameFromHome(item, cover);
+        };
+        if (fixtures_) actions.sizeOf = fixtureLibrarySizes();   // the fixture's files don't exist
+        menuSystem->pushScreen(std::make_shared<LibraryScreen>(actions));
+    };
     auto openSettings = [this, openArtwork]() {
         auto showThemes = [this]() {
             menuSystem->pushScreen(std::make_shared<ThemesScreen>([this]() { menuSystem->popScreen(); }));
@@ -961,18 +984,20 @@ void MenuApplication::setupScreens() {
     };
     // The Guide menu (Guide button, Esc on Home, left-edge swipe): the same destinations.
     using namespace UiUtils;
-    // Indices into the list below, which the portrait tab bar also uses (Sites, Search, Downloads, Settings).
+    // Indices into the list below, which the portrait tab bar also uses (setTabTargets: Home 0, Sites 1,
+    // Search 2, Downloads 3, Settings 6): keep them in step when the list changes.
     menuSystem->setMenuTargets({
         {"Home", Icon::Home, nullptr, nullptr},
         {"Rom Sites", Icon::Public, nullptr, openSites},
         {"Search", Icon::Search, nullptr, openSearch},
         {"Downloads", Icon::Download, [this]() { const int n = downloads_->summary().active; return n > 0 ? std::to_string(n) : std::string(); },
          [this]() { menuSystem->openDownloads(); }},
+        {"Library", Icon::Gamepad, nullptr, openLibrary},
         {"Artwork", Icon::Photos, nullptr, openArtwork},
         {"Settings", Icon::Settings, nullptr, openSettings},
         {"Exit", Icon::ExitToApp, nullptr, [this]() { running = false; }},
     });
-    menuSystem->setTabTargets({{"Home", 0}, {"Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Settings", 5}});
+    menuSystem->setTabTargets({{"Home", 0}, {"Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Settings", 6}});
     menuSystem->setMenuStatus([this]() {
         const Downloads::Summary sm = downloads_->summary();
         if (sm.active <= 0) return std::string();
@@ -991,7 +1016,7 @@ void MenuApplication::setupScreens() {
         menuSystem->pushScreen(std::make_shared<DownloadsScreen>());
     });
     openStartScreen({{"sites", openSites}, {"settings", openSettings}, {"search", openSearch}, {"patch-notes", openPatchNotes},
-                     {"downloads", [this]() { menuSystem->openDownloads(); }}});
+                     {"downloads", [this]() { menuSystem->openDownloads(); }}, {"library", openLibrary}});
 }
 
 // ===================== Screenshot harness ===================== //
@@ -1000,6 +1025,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     const char* env = SDL_getenv("PLUNDER_START");
     std::string start = env ? env : "home";
     if (start == "downloads-empty") start = "downloads";   // the same screen, an empty queue (initialize)
+    if (start == "library-empty") start = "library";       // likewise: nothing installed
+    // The Library with its Remove confirmation open, or a game's row while it is being removed.
+    if (start == "library-remove" || start == "library-removing") {
+        destinations.at("library")();
+        if (auto lib = std::dynamic_pointer_cast<LibraryScreen>(menuSystem->getCurrentScreen()))
+            lib->showForScreenshot(start.substr(8));
+        return;
+    }
     if (start == "home" || start == "home-new" || start == "home-recent") return;   // the fixtures differ (initialize)
     if (start == "home-touch") { UiUtils::SetTouchMode(true); return; }              // as after a tap: no focus, Menu button
     // Global search with the sample results of fixtures/ui/search.json: "search" (browsing, the
@@ -1028,13 +1061,13 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     }
     if (start == "consoles") { openFixtureConsoles(); return; }
     if (start == "game") { openFixtureGames(true); return; }
-    // The game page's states: "game-installed" (Moonlit Manor, installed), and its overlays
+    // The game page's states: "game-installed" (Moonlit Manor, installed), "game-removing" (its Remove under way), and its overlays
     // "game-remove", "game-sources", "game-popup", "game-media" (sample screenshots in the Media
     // row, focused), "game-viewer" (the screenshot viewer), "game-touch" (touch mode).
     if (start.rfind("game-", 0) == 0) {
         const std::string what = start.substr(5);
         if (what == "touch") UiUtils::SetTouchMode(true);   // as after a tap: no focus, the back button
-        const bool installedGame = what == "installed" || what == "remove";
+        const bool installedGame = what == "installed" || what == "remove" || what == "removing";
         openFixtureGames(!installedGame);
         if (installedGame) openFixtureGame("fixture://moonlit-manor", nullptr);   // queue.json: installed, with files
         auto page = std::dynamic_pointer_cast<GameDetailsScreen>(menuSystem->getCurrentScreen());
@@ -1056,7 +1089,6 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         return;
     }
     if (start == "menu") { menuSystem->toggleMenu(); return; }
-    // "library" comes with its screen; until then the start screen shows.
     std::cerr << "PLUNDER_START=" << start << ": screen not available yet, showing the start screen" << std::endl;
 }
 
@@ -1172,6 +1204,21 @@ void MenuApplication::openFixtureGames(bool openFirstGame) {
     list->setTallGridMode(true);
     menuSystem->pushScreen(list);
     if (openFirstGame) openFixtureGame(fixtureItems_[0].downloadUrl, nullptr);
+}
+
+std::function<long long(const Downloads::InstalledGame&)> MenuApplication::fixtureLibrarySizes() const {
+    std::map<std::string, long long> sizes;
+    if (json_object* root = json_object_from_file(Platform::AppPath("fixtures/ui/queue-library.json").c_str())) {
+        json_object* list = nullptr;
+        if (json_object_object_get_ex(root, "librarySizes", &list) && json_object_is_type(list, json_type_object)) {
+            json_object_object_foreach(list, key, val) sizes[key] = json_object_get_int64(val);
+        }
+        json_object_put(root);
+    }
+    return [sizes](const Downloads::InstalledGame& g) {
+        auto it = sizes.find(g.gameUrl);
+        return it == sizes.end() ? 0LL : it->second;
+    };
 }
 
 bool MenuApplication::openFixtureGame(const std::string& url, SDL_Texture* cover) {

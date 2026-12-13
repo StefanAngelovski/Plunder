@@ -177,7 +177,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const std::optional<Downloads::Entry> queued = queueEntry();
     const State qs = queued ? queued->state : State::Canceled;
     const bool downloading = qs == State::Downloading || qs == State::Finishing;
-    const bool installed = qs == State::Done && queued && !queued->installedFiles.empty();
+    const bool removingGame = removing();   // Remove pressed: the files are going (on the queue's worker)
+    const bool installed = qs == State::Done && queued && !queued->installedFiles.empty() && !removingGame;
     const bool sourcesRow = showSourcesRow() && Sources::SwitchAllowed(queued ? std::optional<State>(qs) : std::nullopt, false, false);
     const std::string consoleLabel = StripTrailingCount(details.consoleName);
     const SDL_Color hi = t.textPrimary;
@@ -276,7 +277,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         }
         float progress = -1.0f;
         Uint32 icon = Icon::Download;
-        if (downloading) {
+        if (removingGame) { primaryLabel = "Removing\xE2\x80\xA6"; icon = Icon::Schedule; }
+        else if (downloading) {
             const auto& q = *queued;
             if (qs == State::Downloading && q.bytesTotal > 0) progress = std::min(1.0f, float(q.bytesDone) / float(q.bytesTotal));
             primaryLabel = qs == State::Finishing ? "Finishing\xE2\x80\xA6" :
@@ -292,7 +294,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         else if (qs == State::Failed) { primaryLabel = "Retry"; icon = Icon::Refresh; }
         else if (qs == State::Done) { primaryLabel = "Installed"; icon = Icon::CheckCircle; }
         else primaryLabel = "Download";
-        const ui::ButtonKind kind = !available ? ui::ButtonKind::Secondary
+        const ui::ButtonKind kind = removingGame || !available ? ui::ButtonKind::Secondary
                                     : qs == State::Failed ? ui::ButtonKind::Danger : ui::ButtonKind::Primary;
 
         // While it downloads: Pause / Resume and Cancel, as on Downloads. The pause button stays
@@ -583,7 +585,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const std::string action = id == 6 ? "Sources" : id == 29 ? "Trailer" : id == 3 ? "Remove game" :
                                    id == 9 ? (qs == State::Paused ? "Resume" : "Pause") : id == 10 ? "Cancel download" :
                                    downloading || qs == State::Queued ? "View downloads" : qs == State::Done ? "Details" : primaryLabel;
-        std::vector<Hint> hints{{"DPAD", "Move"}, {"A", action}};
+        std::vector<Hint> hints{{"DPAD", "Move"}};
+        if (!removingGame) hints.push_back({"A", action});   // nothing to press until the removal is done
         if (!TouchMode() && !shotIndexes().empty()) hints.push_back({"X", "Screenshots"});
         hints.push_back({"B", "Back"});
         ui::HintBar(renderer, hints);

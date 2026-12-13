@@ -95,11 +95,18 @@ public:
     void pause(int id);
     void resume(int id);
     void cancel(int id);
-    void remove(int id);
+    void remove(int id);                       // cancel if running, delete its partial files, drop it from the list
     // Deletes an installed game's files from its ROM folder and forgets it.
     // False (with `message`) if it isn't installed or is downloading again.
     bool uninstall(const std::string& gameUrl, std::string& message);
-    std::optional<InstalledGame> installedGame(const std::string& gameUrl) const;                       // cancel if running, delete its partial files, drop it from the list
+    // uninstall() on a worker thread (deleting a big folder from an SD card takes seconds).
+    // `done` is called on that worker, never on the caller's thread: a screen hands the
+    // result to its UI thread itself and must not capture anything that may be gone by then.
+    // removing() is true from the call until just before `done` runs.
+    void uninstallAsync(const std::string& gameUrl, std::function<void(bool, std::string)> done);
+    bool removing(const std::string& gameUrl) const;
+    std::optional<InstalledGame> installedGame(const std::string& gameUrl) const;
+    std::vector<InstalledGame> installedGames() const;   // every installed game (a copy)
     void retry(int id);
     void moveToTop(int id);
     void resumeAll();
@@ -123,6 +130,7 @@ private:
     };
 
     void worker();
+    void uninstallWorker();
     void finishDone(Entry& e, const std::string& lastText);
     void run(int id);
     Entry* find(int id);
@@ -144,6 +152,14 @@ private:
     std::map<int, Control> control_;
     std::vector<std::string> finished_;
     std::vector<std::thread> workers_;
+    // uninstallAsync's jobs, done one at a time by uninstaller_ (started at the first one,
+    // joined by the destructor after it has done what is left).
+    struct UninstallJob { std::string gameUrl; std::function<void(bool, std::string)> done; };
+    std::vector<UninstallJob> uninstallJobs_;
+    std::map<std::string, int> removing_;   // gameUrl -> removals asked and not done yet
+    std::condition_variable uninstallCv_;
+    std::thread uninstaller_;
+    bool stopUninstaller_ = false;
     std::chrono::steady_clock::time_point lastSave_{};
     int nextId_ = 1;
     bool stop_ = false;

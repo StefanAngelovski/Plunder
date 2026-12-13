@@ -70,12 +70,40 @@ void GameDetailsScreen::removeInstalledGame() {
     actionIdx_ = 0;
     std::optional<Downloads::Entry> queued = queueEntry();
     Downloads::Queue* q = Downloads::App();
-    if (!q || !queued) return;
-    std::string message;
-    const bool removed = q->uninstall(queued->gameUrl, message);
+    if (!q || !queued || removing()) return;
+    removingUrl_ = queued->gameUrl;
+    std::weak_ptr<RemoveResult> result = removeResult_;
+    q->uninstallAsync(removingUrl_, [result](bool ok, std::string message) {   // on the queue's worker
+        auto r = result.lock();
+        if (!r) return;   // the page is gone
+        std::lock_guard<std::mutex> l(r->m);
+        r->ready = true;
+        r->ok = ok;
+        r->message = std::move(message);
+    });
+}
+
+// From Remove until its result is shown (pollRemove clears removingUrl_). Also true when the
+// queue is removing this game for another screen (the Library).
+bool GameDetailsScreen::removing() const {
+    if (!removingUrl_.empty()) return true;
+    Downloads::Queue* q = Downloads::App();
+    if (!q || gameUrl_.empty()) return false;
+    if (q->removing(gameUrl_)) return true;
+    for (const auto& r : ranked_) if (q->removing(r.source.url)) return true;
+    return false;
+}
+
+// The removal finished: say how it went.
+void GameDetailsScreen::pollRemove() {
+    if (removingUrl_.empty()) return;
+    std::lock_guard<std::mutex> l(removeResult_->m);
+    if (!removeResult_->ready) return;
+    removeResult_->ready = false;
+    removingUrl_.clear();
     showDownloadPopup = true;
-    downloadPopupMessage = message;
-    downloadPopupTitle = removed ? "Removed" : "Couldn't remove";
+    downloadPopupMessage = removeResult_->message;
+    downloadPopupTitle = removeResult_->ok ? "Removed" : "Couldn't remove";
 }
 
 void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
@@ -95,6 +123,7 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
 // An action button: 0 the Download / status button, 3 Remove game, 6 Sources, 9 Pause,
 // 10 Cancel the download, 29 Trailer.
 void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
+    if (removing()) return;   // the buttons wait for the removal to finish
     switch (id) {
         case 3: confirmRemove_ = true; break;
         case 9: case 10: {
@@ -456,6 +485,7 @@ void GameDetailsScreen::updateStage() {
 // Analog stick: smooth scrolling of the page.
 void GameDetailsScreen::tick() {
     pollCheck();
+    pollRemove();
     if (stageOpen_ && SDL_GetTicks() - stageSentAt_ >= 400) {
         stageSentAt_ = SDL_GetTicks();
         if (Platform::DownloadStageOpen()) updateStage();
@@ -786,6 +816,8 @@ void GameDetailsScreen::showForScreenshot(const std::string& what, const std::ve
         pickerFollowFocus_ = true;
     } else if (what == "remove") {
         confirmRemove_ = true;
+    } else if (what == "removing") {   // Remove pressed, the files still going (no worker: it stays so)
+        removingUrl_ = gameUrl_;
     } else if (what == "popup") {
         showDownloadPopup = true;
         downloadPopupMessage = "Already in your downloads.";

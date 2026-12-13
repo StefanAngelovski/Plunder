@@ -139,6 +139,8 @@ private:
     // Fixtures mode: the sample games of fixtures/ui/games.json (ids "fixture://<id>", as in queue.json).
     void loadFixtureGames();
     bool openFixtureGame(const std::string& url, SDL_Texture* cover);   // its page; false if not a fixture game
+    // The Library's sizes in fixtures mode: "librarySizes" (gameUrl -> bytes) of fixtures/ui/queue-library.json.
+    std::function<long long(const Downloads::InstalledGame&)> fixtureLibrarySizes() const;
     std::vector<ListItem> fixtureItems_;
     std::vector<GameDetails> fixtureDetails_;
     std::string fixtureTitle_;

@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "nextId": 1,
+  "entries": [],
+  "installed": [
+    {
+      "gameUrl": "fixture://turbo-kart",
+      "title": "Turbo Kart Advance",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover2.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/mnt/SDCARD/Roms/GBA/Turbo Kart Advance.gba"
+      ]
+    },
+    {
+      "gameUrl": "fixture://moonlit-manor",
+      "title": "Moonlit Manor",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover7.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/mnt/SDCARD/Roms/GBA/Moonlit Manor.gba"
+      ]
+    },
+    {
+      "gameUrl": "fixture://pocket-quest",
+      "title": "Pocket Quest",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover1.png",
+      "consoleId": "GBA",
+      "consoleName": "Game Boy Advance",
+      "text": "Saved to Roms/GBA",
+      "files": [
+        "/mnt/SDCARD/Roms/GBA/Pocket Quest.gba"
+      ]
+    },
+    {
+      "gameUrl": "fixture://coral-reef-rescue",
+      "title": "Coral Reef Rescue",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover5.png",
+      "consoleId": "PS",
+      "consoleName": "PlayStation",
+      "text": "Saved to Roms/PS",
+      "files": [
+        "/mnt/SDCARD/Roms/PS/Coral Reef Rescue (Disc 1).chd",
+        "/mnt/SDCARD/Roms/PS/Coral Reef Rescue (Disc 2).chd",
+        "/mnt/SDCARD/Roms/PS/Coral Reef Rescue.m3u"
+      ]
+    },
+    {
+      "gameUrl": "fixture://neon-brawlers",
+      "title": "Neon Brawlers",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover8.png",
+      "consoleId": "PS",
+      "consoleName": "PlayStation",
+      "text": "Saved to Roms/PS",
+      "files": [
+        "/mnt/SDCARD/Roms/PS/Neon Brawlers.chd"
+      ]
+    },
+    {
+      "gameUrl": "fixture://mecha-garden",
+      "title": "Mecha Garden",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover3.png",
+      "consoleId": "SFC",
+      "consoleName": "Super Nintendo",
+      "text": "Saved to Roms/SFC",
+      "files": [
+        "/mnt/SDCARD/Roms/SFC/Mecha Garden.sfc"
+      ]
+    },
+    {
+      "gameUrl": "fixture://starlight-tactics",
+      "title": "Starlight Tactics",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover4.png",
+      "consoleId": "SFC",
+      "consoleName": "Super Nintendo",
+      "text": "Saved to Roms/SFC",
+      "files": [
+        "/mnt/SDCARD/Roms/SFC/Starlight Tactics.sfc"
+      ]
+    },
+    {
+      "gameUrl": "fixture://sky-courier",
+      "title": "Sky Courier",
+      "site": "Hexrom",
+      "coverUrl": "@DIR@/covers/cover6.png",
+      "consoleId": "MD",
+      "consoleName": "Sega Genesis",
+      "text": "Saved to Roms/MD",
+      "files": [
+        "/mnt/SDCARD/Roms/MD/Sky Courier.md"
+      ]
+    }
+  ],
+  "librarySizes": {
+    "fixture://turbo-kart": 12582912,
+    "fixture://moonlit-manor": 8388608,
+    "fixture://pocket-quest": 6291456,
+    "fixture://coral-reef-rescue": 1395864371,
+    "fixture://neon-brawlers": 512000000,
+    "fixture://mecha-garden": 3145728,
+    "fixture://starlight-tactics": 4194304,
+    "fixture://sky-courier": 2097152
+  }
+}

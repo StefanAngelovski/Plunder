@@ -6,7 +6,7 @@
 #       bash /src/tools/ui/screenshots.sh [screen...]
 #
 # Screens: home sites consoles grid game downloads library settings menu (default: all); also
-#          grid-controls (the game grid, focus on its controls row), game-installed game-remove game-sources game-popup game-media game-viewer game-touch (the game page's states and overlays), grid-filtered (a long filter search), home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch, downloads-empty (an empty queue);
+#          grid-controls (the game grid, focus on its controls row), game-installed game-remove game-sources game-popup game-media game-viewer game-touch (the game page's states and overlays), grid-filtered (a long filter search), home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch, downloads-empty (an empty queue), library-empty (nothing installed), library-remove (the Library's Remove confirmation), library-removing (a row while its game is removed), game-removing (the game page while it is removed);
 #          search (global search results with the console chips), search-typing (the keyboard up), search-filtered (a console chip chosen);
 #          kit, kit-controls, kit-cards, kit-rows, kit-dialog, kit-touch (the UI kit gallery), kit-grid, kit-grid-scrolled.
 # Sizes:   set SIZES="640x480 1080x2400" to take fewer (default: the 8 below).

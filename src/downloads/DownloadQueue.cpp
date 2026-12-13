@@ -168,6 +168,12 @@ Queue::Queue(Hooks hooks, std::string stateFile, int slots) : hooks_(std::move(h
 }
 
 Queue::~Queue() {
+    {   // a removal asked for still happens (its files would otherwise stay, the record gone)
+        std::lock_guard<std::mutex> l(m_);
+        stopUninstaller_ = true;
+    }
+    uninstallCv_.notify_all();
+    if (uninstaller_.joinable()) uninstaller_.join();
     {
         std::lock_guard<std::mutex> l(m_);
         stop_ = true;
@@ -352,6 +358,51 @@ std::optional<InstalledGame> Queue::installedGame(const std::string& gameUrl) co
     auto it = installed_.find(gameUrl);
     if (it == installed_.end()) return std::nullopt;
     return it->second;
+}
+
+void Queue::uninstallAsync(const std::string& gameUrl, std::function<void(bool, std::string)> done) {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        ++removing_[gameUrl];
+        uninstallJobs_.push_back({gameUrl, std::move(done)});
+        if (!uninstaller_.joinable()) uninstaller_ = std::thread(&Queue::uninstallWorker, this);
+    }
+    uninstallCv_.notify_all();
+}
+
+// Does the removals in the order asked; at the end (destructor) it finishes what's left first.
+void Queue::uninstallWorker() {
+    for (;;) {
+        UninstallJob job;
+        {
+            std::unique_lock<std::mutex> l(m_);
+            uninstallCv_.wait(l, [this] { return stopUninstaller_ || !uninstallJobs_.empty(); });
+            if (uninstallJobs_.empty()) return;   // stopping, nothing left
+            job = std::move(uninstallJobs_.front());
+            uninstallJobs_.erase(uninstallJobs_.begin());
+        }
+        std::string message;
+        const bool ok = uninstall(job.gameUrl, message);
+        {
+            std::lock_guard<std::mutex> l(m_);
+            auto it = removing_.find(job.gameUrl);
+            if (it != removing_.end() && --it->second <= 0) removing_.erase(it);
+        }
+        if (job.done) job.done(ok, message);
+    }
+}
+
+bool Queue::removing(const std::string& gameUrl) const {
+    std::lock_guard<std::mutex> l(m_);
+    return removing_.count(gameUrl) > 0;
+}
+
+std::vector<InstalledGame> Queue::installedGames() const {
+    std::lock_guard<std::mutex> l(m_);
+    std::vector<InstalledGame> out;
+    out.reserve(installed_.size());
+    for (const auto& kv : installed_) out.push_back(kv.second);
+    return out;
 }
 
 std::string Queue::workDirOf(const Entry& e) const {

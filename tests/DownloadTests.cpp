@@ -18,6 +18,10 @@
 #include "downloads/GameParts.h"
 #include "net/FuckingFast.h"
 #include "utils/include/Archive.h"
+#include "app/libraryScreen/LibraryModel.h"
+
+#include <atomic>
+#include <filesystem>
 
 #include <algorithm>
 #include <condition_variable>
@@ -1698,6 +1702,152 @@ void testDownloadsScreenLogic() {
     }
 }
 
+// The Library: what's installed, removing it off the UI thread, grouping and sizes.
+void testLibrary() {
+    std::printf("library: installed games, async remove, groups, sizes\n");
+    const std::string zip = readFile("tests/fixtures/downloads/game.zip");
+    {   // installedGames lists a finished install
+        std::string rom = tempDir("lib_list");
+        FakeNet net;
+        net.files["u/a.gba"] = pattern(1000, 4);
+        net.files["u/b.gba"] = pattern(500, 5);
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        check(q.installedGames().empty(), "library: nothing installed at first");
+        q.add(game("A", {"u/a.gba"}, "GBA"));
+        q.add(game("B", {"u/b.gba"}, "PS"));
+        check(q.waitIdle(5000), "library: downloaded");
+        auto games = q.installedGames();
+        checkNum((long long)games.size(), 2, "library: both installed games listed");
+        bool sawA = false;
+        for (const auto& g : games)
+            if (g.gameUrl == "https://example.org/A") {
+                sawA = true;
+                checkEq(g.title, "A", "library: title");
+                checkEq(g.consoleName, "GBA", "library: console");
+                checkNum((long long)g.files.size(), 1, "library: files");
+                checkEq(g.files.empty() ? "" : g.files[0], rom + "/a.gba", "library: file path");
+            }
+        check(sawA, "library: A listed");
+    }
+    {   // uninstallAsync: removing until done, then success on the worker
+        std::string rom = tempDir("lib_async");
+        FakeNet net;
+        net.files["u/game.zip"] = zip;
+        auto hooks = net.hooks(rom);
+        // Hold the uninstall in its `installed` hook (it runs after the files go) so
+        // "removing" can be seen before done fires.
+        std::mutex gm;
+        std::condition_variable gcv;
+        bool gate = false, gateOpen = false, inHook = false;
+        hooks.installed = [&] {
+            std::unique_lock<std::mutex> l(gm);
+            if (!gate) return;
+            inHook = true;
+            gcv.notify_all();
+            gcv.wait(l, [&] { return gateOpen; });
+        };
+        Downloads::Queue q(hooks, rom + "/queue.json", 2);
+        const std::string url = "https://example.org/G";
+        q.add(game("G", {"u/game.zip"}, "PS"));   // extracted
+        check(q.waitIdle(5000), "async remove: downloaded");
+        check(exists(rom + "/Game (USA).gba"), "async remove: installed");
+        { std::lock_guard<std::mutex> l(gm); gate = true; }
+        std::atomic<bool> done{false}, ok{false}, removingInDone{true};
+        std::string message;
+        std::mutex mm;
+        const std::thread::id caller = std::this_thread::get_id();
+        std::atomic<bool> onWorker{false};
+        check(!q.removing(url), "async remove: not removing before");
+        q.uninstallAsync(url, [&](bool success, std::string text) {
+            { std::lock_guard<std::mutex> l(mm); message = text; }
+            ok = success;
+            removingInDone = q.removing(url);
+            onWorker = std::this_thread::get_id() != caller;
+            done = true;
+        });
+        check(q.removing(url), "async remove: removing right after the call");
+        {
+            std::unique_lock<std::mutex> l(gm);
+            check(gcv.wait_for(l, std::chrono::seconds(5), [&] { return inHook; }), "async remove: worker reached the hook");
+        }
+        check(q.removing(url), "async remove: still removing while it works");
+        check(!done, "async remove: not done yet");
+        { std::lock_guard<std::mutex> l(gm); gateOpen = true; }
+        gcv.notify_all();
+        check(waitFor([&] { return done.load(); }), "async remove: done called");
+        check(ok, "async remove: reports success");
+        { std::lock_guard<std::mutex> l(mm); checkEq(message, "Removed G.", "async remove: message"); }
+        check(!removingInDone, "async remove: no longer removing when done fires");
+        check(!q.removing(url), "async remove: not removing after");
+        check(onWorker, "async remove: done runs on the worker, not the caller");
+        check(!exists(rom + "/Game (USA).gba"), "async remove: files deleted");
+        check(q.installedGames().empty(), "async remove: no longer listed");
+    }
+    {   // a game Plunder didn't install: done(false, why)
+        std::string rom = tempDir("lib_async_unknown");
+        FakeNet net;
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        std::atomic<bool> done{false}, ok{true};
+        q.uninstallAsync("https://example.org/Nope", [&](bool success, std::string) { ok = success; done = true; });
+        check(waitFor([&] { return done.load(); }), "async remove unknown: done called");
+        check(!ok, "async remove unknown: reports failure");
+        check(!q.removing("https://example.org/Nope"), "async remove unknown: not removing");
+    }
+    {   // the queue going away waits for a removal in flight (no worker left behind)
+        std::string rom = tempDir("lib_async_exit");
+        FakeNet net;
+        net.files["u/a.gba"] = pattern(1000, 6);
+        std::atomic<bool> done{false};
+        {
+            Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+            q.add(game("A", {"u/a.gba"}));
+            check(q.waitIdle(5000), "async remove exit: downloaded");
+            q.uninstallAsync("https://example.org/A", [&](bool, std::string) { done = true; });
+        }
+        check(done, "async remove exit: finished before the queue was gone");
+        check(!exists(rom + "/a.gba"), "async remove exit: files deleted");
+    }
+    {   // GroupLibrary: consoles A-Z, games A-Z in each (case aside)
+        auto g = [](const std::string& title, const std::string& console) {
+            Downloads::InstalledGame x;
+            x.title = title;
+            x.consoleName = console;
+            x.gameUrl = "u/" + title;
+            return x;
+        };
+        auto groups = GroupLibrary({g("zelda", "SNES"), g("Metroid Fusion", "Game Boy Advance"), g("Chrono Trigger", "SNES"),
+                                    g("Advance Wars", "Game Boy Advance"), g("Crash", "PlayStation"), g("earthbound", "SNES")});
+        std::string got;
+        for (const auto& grp : groups) {
+            got += grp.consoleName + ":";
+            for (const auto& x : grp.games) got += x.title + ",";
+            got += " ";
+        }
+        checkEq(got, "Game Boy Advance:Advance Wars,Metroid Fusion, PlayStation:Crash, SNES:Chrono Trigger,earthbound,zelda, ",
+                "groups: consoles and games A-Z");
+        check(GroupLibrary({}).empty(), "groups: none");
+        auto other = GroupLibrary({g("B", ""), g("A", "NES")});
+        checkEq(other.size() == 2 ? other[0].consoleName + "|" + other[1].consoleName : "", "NES|Other",
+                "groups: no console goes last, as Other");
+    }
+    {   // SizeOnDisk: files and folders (walked), missing ones count 0
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / ("plunder-size-" + std::to_string(getpid()));
+        fs::remove_all(dir);
+        fs::create_directories(dir / "set" / "deeper");
+        writeFile((dir / "a.bin").string(), pattern(1000, 1));
+        writeFile((dir / "set" / "b.bin").string(), pattern(500, 2));
+        writeFile((dir / "set" / "deeper" / "c.bin").string(), pattern(250, 3));
+        checkNum(SizeOnDisk({(dir / "a.bin").string()}), 1000, "size: one file");
+        checkNum(SizeOnDisk({(dir / "a.bin").string(), (dir / "set").string(), (dir / "missing.bin").string()}), 1750,
+                 "size: a file, a folder walked, a missing file");
+        checkNum(SizeOnDisk({}), 0, "size: nothing");
+        checkNum(SizeOnDisk({(dir / "nope").string()}), 0, "size: missing folder");
+        fs::remove_all(dir);
+        check(!fs::exists(dir), "size: temp folder cleaned up");
+    }
+}
+
 int main() {
     testFuckingFast();
     testSiteOutcome();
@@ -1707,6 +1857,7 @@ int main() {
     testQueue();
     testQueueFixes();
     testUninstall();
+    testLibrary();
     testArtPackEntries();
     testGameParts();
     testUnpackTogether();
