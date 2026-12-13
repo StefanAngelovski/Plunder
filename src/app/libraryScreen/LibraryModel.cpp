@@ -64,3 +64,8 @@ long long SizeOnDisk(const std::vector<std::string>& files) {
     for (const auto& f : files) total += treeBytes(f, 0);
     return total;
 }
+
+bool LibraryIsRemoving(const std::string& gameUrl, const std::map<std::string, Downloads::InstalledGame>& own,
+                       const Downloads::Queue* queue) {
+    return own.count(gameUrl) > 0 || (queue && queue->removing(gameUrl));
+}

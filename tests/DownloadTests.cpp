@@ -1772,6 +1772,15 @@ void testLibrary() {
         }
         check(q.removing(url), "async remove: still removing while it works");
         check(!done, "async remove: not done yet");
+        // A re-download now would be deleted by the removal: refused until it's done.
+        check(q.add(game("G", {"u/game.zip"}, "PS")) == Downloads::Queue::AddResult::BeingRemoved,
+              "async remove: a re-download is refused while the removal runs");
+        {
+            const auto again = q.forGame(url);
+            check(!again || again->state == Downloads::State::Done, "async remove: nothing queued for it");
+        }
+        // The Library shows it as removing (and offers no second removal) whoever asked for it.
+        check(LibraryIsRemoving(url, {}, &q), "library: a removal the queue runs counts as removing");
         { std::lock_guard<std::mutex> l(gm); gateOpen = true; }
         gcv.notify_all();
         check(waitFor([&] { return done.load(); }), "async remove: done called");
@@ -1782,6 +1791,16 @@ void testLibrary() {
         check(onWorker, "async remove: done runs on the worker, not the caller");
         check(!exists(rom + "/Game (USA).gba"), "async remove: files deleted");
         check(q.installedGames().empty(), "async remove: no longer listed");
+        check(!LibraryIsRemoving(url, {}, &q), "library: not removing once done");
+        check(q.add(game("G", {"u/game.zip"}, "PS")) == Downloads::Queue::AddResult::Added, "async remove: downloads again after it");
+        check(q.waitIdle(5000), "async remove: downloaded again");
+    }
+    {   // LibraryIsRemoving: the screen's own removals, with or without a queue
+        std::map<std::string, Downloads::InstalledGame> own;
+        own["u/A"] = Downloads::InstalledGame{};
+        check(LibraryIsRemoving("u/A", own, nullptr), "library: own removal, no queue");
+        check(!LibraryIsRemoving("u/B", own, nullptr), "library: another game isn't removing");
+        check(!LibraryIsRemoving("u/A", {}, nullptr), "library: nothing asked");
     }
     {   // a game Plunder didn't install: done(false, why)
         std::string rom = tempDir("lib_async_unknown");

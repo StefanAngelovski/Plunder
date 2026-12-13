@@ -9,6 +9,17 @@
 
 namespace ui {
 
+// Touch ids are one int space for the whole frame. Ranges in use:
+//   below 1 << 20       screens' own rows, items and buttons (index * 10 + n, 100000+, 1000000+)
+//   1 << 20 ...         FilterForm (FilterFormIds)
+//   2000000 ...         GlobalSearchController (its items, chips, options)
+//   3000000 ...         ListScreen's controls
+//   kChromeTapBase ...  the app's own chrome over every screen: the Guide menu, the tab bar
+//   0x7F000000 ...      the on-screen keyboard's keys (KeyboardMath::kTapKeys)
+// MenuSystem checks the tab bar's ids before the screen's, so they must never meet a screen's
+// (static_asserts in MenuSystem.cpp and ListScreen.cpp keep the order).
+constexpr int kChromeTapBase = 0x7E000000;
+
 struct MenuItem {
     std::string label;
     Uint32 icon;                          // a UiUtils::Icon codepoint
@@ -18,8 +29,10 @@ struct MenuItem {
 
 class GuideMenu {
 public:
-    static constexpr int kTouchScrim = 9000;   // Touch::AddItem ids: the scrim, then the items
-    static constexpr int kTouchItem = 9001;
+    // Touch::AddItem ids (the chrome's range, see kChromeTapBase): the panel, the scrim, then the items.
+    static constexpr int kTouchScrim = kChromeTapBase + 1;
+    static constexpr int kTouchItem = kChromeTapBase + 2;
+    static constexpr int kMaxItems = 100;   // ids up to kTouchItem + kMaxItems
 
     void setItems(std::vector<MenuItem> items) { items_ = std::move(items); focus_ = 0; }
     // The line under "Plunder" ("2 downloading · 64%", "" = none).

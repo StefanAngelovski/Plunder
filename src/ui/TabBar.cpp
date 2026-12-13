@@ -26,7 +26,7 @@ void TabBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
     FillRoundedRect(r, SDL_Rect{0, bar.y, SCREEN_W, 1}, 0, WithAlpha(T.textPrimary, 20));
 
     const int n = (int)tabs_.size(), cellW = SCREEN_W / n, bodyH = h - 18;
-    TTF_Font* f = GetFont(12, Weight::SemiBold);
+    TTF_Font* f = Font(Style::Caption, Weight::SemiBold);   // the tab's name
     for (int i = 0; i < n; ++i) {
         const SDL_Rect cell{i * cellW, bar.y, cellW, h};
         const int mi = tabs_[i].menuIndex;
@@ -40,7 +40,7 @@ void TabBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
         DrawText(r, f, label, cx - TextWidth(f, label) / 2, top + 28, c);
         const std::string badge = it.badge ? it.badge() : "";
         if (!badge.empty()) {   // a pill at the icon's top right
-            TTF_Font* bf = GetFont(10, Weight::Bold);
+            TTF_Font* bf = Font(Style::Caption, Weight::Bold);
             const int bh = TextHeight(bf) + 2, bw = std::max(bh, TextWidth(bf, badge) + 8);
             const SDL_Rect pill{cx + 4, top - 3, bw, bh};
             FillRoundedRect(r, pill, bh / 2, accent);

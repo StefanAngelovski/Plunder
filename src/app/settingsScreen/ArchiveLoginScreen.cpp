@@ -165,7 +165,7 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
         // Docked at the bottom, like the search keyboard.
         const SDL_Rect kb = OnscreenKeyboard::Docked();
         keyboard_.render(r, kb.x, kb.y, kb.w);
-        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
+        ui::HintBar(r, OnscreenKeyboard::TypingHints("Done"));
     } else if (loggedIn) {
         ui::HintBar(r, {{"A", "Log out"}, {"B", "Back"}});
     } else {

@@ -1,6 +1,8 @@
 #pragma once
 // The on-screen keyboard's pure parts: its keys' touch ids and the cursor's moves along a row.
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace KeyboardMath {
 
@@ -15,5 +17,12 @@ bool FromTapId(int id, int& row, int& col);
 // spaces is one wide key: Right from it goes past its end, Left onto it lands at its start and
 // Left from it goes past its start. At either end of the row it stays.
 int MoveAcross(const std::string& keys, int col, int delta);
+
+// The footer's hints (button, label) while a field is typed into. The on-screen keys: DPAD Move
+// (with `dpad`), A Type, X Delete, `extra`, B `done`. The system keyboard (Android) types itself:
+// A brings it back ("Keyboard"), `extra`, B `done`.
+std::vector<std::pair<std::string, std::string>> TypingHints(bool systemKeyboard, const std::string& done,
+                                                             const std::vector<std::pair<std::string, std::string>>& extra = {},
+                                                             bool dpad = true);
 
 }  // namespace KeyboardMath

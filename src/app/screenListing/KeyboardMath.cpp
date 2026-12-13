@@ -30,4 +30,19 @@ int MoveAcross(const std::string& keys, int col, int delta) {
     return c;
 }
 
+std::vector<std::pair<std::string, std::string>> TypingHints(bool systemKeyboard, const std::string& done,
+                                                             const std::vector<std::pair<std::string, std::string>>& extra, bool dpad) {
+    std::vector<std::pair<std::string, std::string>> h;
+    if (systemKeyboard) {
+        h.push_back({"A", "Keyboard"});
+    } else {
+        if (dpad) h.push_back({"DPAD", "Move"});
+        h.push_back({"A", "Type"});
+        h.push_back({"X", "Delete"});
+    }
+    h.insert(h.end(), extra.begin(), extra.end());
+    h.push_back({"B", done});
+    return h;
+}
+
 }  // namespace KeyboardMath

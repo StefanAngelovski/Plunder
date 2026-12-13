@@ -29,6 +29,9 @@ using namespace UiUtils;
 namespace {
 // Touch ids: a game row is index * 10, its Remove button index * 10 + 1 (ListRow's ids).
 constexpr int kTapBack = 100002, kTapConfirm = 100010, kTapKeep = 100011, kTapNotice = 100020;
+// The list is built again this often (removals asked elsewhere); a game without a cover looks
+// for one again this often.
+constexpr Uint32 kRebuildMs = 500, kCoverRetryMs = 5000;
 const std::string kDot = "  \xC2\xB7  ";
 const std::string kEllipsis = "\xE2\x80\xA6";
 
@@ -68,7 +71,15 @@ LibraryScreen::~LibraryScreen() {
     for (auto& c : covers_) if (c.second) SDL_DestroyTexture(c.second);
 }
 
-void LibraryScreen::rebuild() {
+bool LibraryScreen::isRemoving(const std::string& gameUrl) const {
+    return LibraryIsRemoving(gameUrl, removing_, Downloads::App());
+}
+
+void LibraryScreen::rebuild(bool force) {
+    const Uint32 now = SDL_GetTicks();
+    if (!force && built_ && now - builtAt_ < kRebuildMs) return;
+    built_ = true;
+    builtAt_ = now;
     Downloads::Queue* q = Downloads::App();
     std::vector<Downloads::InstalledGame> all = q ? q->installedGames() : std::vector<Downloads::InstalledGame>{};
     std::set<std::string> listed;
@@ -80,6 +91,7 @@ void LibraryScreen::rebuild() {
     for (auto& grp : GroupLibrary(std::move(all))) groups_.emplace_back(grp.consoleName, std::move(grp.games));
     games_.clear();
     for (const auto& grp : groups_) for (const auto& g : grp.second) games_.push_back(&g);
+    sizes_.assign(games_.size(), -1);   // looked up again (known ones at once) at the next render
 
     // The focused game left (removed): the one now in its place, i.e. the next, else the last.
     int idx = -1;
@@ -141,6 +153,7 @@ void LibraryScreen::confirmRemove() {
     for (const auto* g : games_) if (g->gameUrl == url) game = g;
     if (!game) return;
     removing_[url] = *game;   // listed as "Removing…" until the worker reports back
+    rebuild(true);            // `game` points into the list: not used past here
     std::weak_ptr<Results> results = results_;
     q->uninstallAsync(url, [results, url](bool ok, std::string message) {   // on the queue's worker
         auto r = results.lock();
@@ -161,6 +174,7 @@ void LibraryScreen::tick() {
         removing_.erase(d.gameUrl);
         if (!d.ok) notice_ = d.message;
     }
+    if (!done.empty()) rebuild(true);   // the removed rows go now
 }
 
 void LibraryScreen::open(const Downloads::InstalledGame& g) {
@@ -203,13 +217,21 @@ long long LibraryScreen::sizeOf(const Downloads::InstalledGame& g) {
 
 SDL_Texture* LibraryScreen::coverFor(SDL_Renderer* renderer, const Downloads::InstalledGame& g, std::string& key) {
     // The cover the game list already cached (a pack cover is a local file), else the site's logo.
-    std::string path;
-    struct stat st{};
-    if (!g.coverUrl.empty()) {
-        const std::string cached = g.coverUrl[0] == '/' ? g.coverUrl : ImageLoader::CachePath(g.coverUrl);
-        if (stat(cached.c_str(), &st) == 0 && st.st_size > 0) path = cached;
+    // Resolved once per game (a stat per row per frame is slow on an SD card).
+    const Uint32 now = SDL_GetTicks();
+    auto known = coverPaths_.find(g.gameUrl);
+    if (known == coverPaths_.end() || (!known->second.cover && now - known->second.at >= kCoverRetryMs)) {
+        CoverPath resolved;
+        resolved.at = now;
+        struct stat st{};
+        if (!g.coverUrl.empty()) {
+            const std::string cached = g.coverUrl[0] == '/' ? g.coverUrl : ImageLoader::CachePath(g.coverUrl);
+            if (stat(cached.c_str(), &st) == 0 && st.st_size > 0) { resolved.path = cached; resolved.cover = true; }
+        }
+        if (resolved.path.empty()) resolved.path = Sites::LogoPath(g.site);
+        known = coverPaths_.insert_or_assign(g.gameUrl, resolved).first;
     }
-    if (path.empty()) path = Sites::LogoPath(g.site);
+    const std::string path = known->second.path;
     key = path;
     if (path.empty()) return nullptr;
     auto it = covers_.find(path);
@@ -225,11 +247,11 @@ SDL_Texture* LibraryScreen::coverFor(SDL_Renderer* renderer, const Downloads::In
 }
 
 void LibraryScreen::showForScreenshot(const std::string& what) {
-    rebuild();
+    rebuild(true);
     if (games_.empty()) return;
     if (what == "remove") askRemove(*games_.front());
     // "removing": the first game's row as while its files go (no worker: it stays so).
-    if (what == "removing") removing_[games_.front()->gameUrl] = *games_.front();
+    if (what == "removing") { removing_[games_.front()->gameUrl] = *games_.front(); rebuild(true); }
 }
 
 bool LibraryScreen::scrollBy(int dyPixels) {
@@ -304,12 +326,13 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
     ui::Backdrop(r, art, artKey);
 
-    // Sizes: asked for every game (the worker works them out once); the total once all are known.
-    std::vector<long long> sizes(games_.size(), -1);
+    // Sizes: asked for every game (the worker works them out once) until known; the total once all are.
+    sizes_.resize(games_.size(), -1);
+    const std::vector<long long>& sizes = sizes_;
     long long total = 0;
     bool allKnown = true;
     for (size_t i = 0; i < games_.size(); ++i) {
-        sizes[i] = sizeOf(*games_[i]);
+        if (sizes_[i] < 0) sizes_[i] = sizeOf(*games_[i]);
         if (sizes[i] < 0) allKnown = false;
         else total += sizes[i];
     }

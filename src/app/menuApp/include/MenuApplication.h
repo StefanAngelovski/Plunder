@@ -53,8 +53,12 @@ private:
     SDL_Renderer* renderer = nullptr;
     TTF_Font* font = nullptr;
     SDL_GameController* controller = nullptr;
-    // Button hints follow the controller that sent the latest button/axis event.
-    void updatePadStyle(SDL_GameController* pad);
+    // Button hints follow the controller that sent the latest button/axis event. Worked out
+    // again only when that controller changes; `devicesChanged` (hotplug, start) also asks
+    // the OS again whether the device has a pad of its own (Android: JNI and binder calls).
+    void updatePadStyle(SDL_GameController* pad, bool devicesChanged = false);
+    SDL_GameController* styledPad_ = nullptr;   // the pad the hints are drawn for
+    bool builtInPad_ = false, builtInPadKnown_ = false;
     MenuSystem* menuSystem = nullptr;
     bool running = false;
     std::vector<SiteDescriptor> siteRegistry;
@@ -62,8 +66,12 @@ private:
     // "All Sites": every game once, from the catalog (lists are "all:<console key>", "all:" = every console).
     static constexpr const char* kAllSites = "All Sites";
     static constexpr int kAllPageSize = 500;
-    std::mutex allBrowseMutex_;
-    std::map<std::string, std::shared_ptr<const Catalog::BrowseList>> allBrowse_;   // per list, built on its first page
+    // Per list, built on its first page. Shared with the loading workers, which may outlive the app.
+    struct AllBrowse {
+        std::mutex m;
+        std::map<std::string, std::shared_ptr<const Catalog::BrowseList>> lists;
+    };
+    std::shared_ptr<AllBrowse> allBrowse_ = std::make_shared<AllBrowse>();
     void openAllSites();
     std::string currentSite;   // cached convenience (display or id)
     std::string currentConsoleName; // track current console for persistence

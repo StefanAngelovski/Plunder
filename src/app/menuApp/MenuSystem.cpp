@@ -4,6 +4,13 @@
 #include "../ControllerButtons.h"
 #include "../screenListing/include/OnscreenKeyboard.h"
 #include "../downloadsScreen/DownloadsOverlay.h"
+#include "../globalSearch/include/GlobalSearchController.h"
+
+// The tab bar's and the Guide menu's taps are checked before the screen's: their ids sit above
+// every screen's range and below the keyboard's (see ui::kChromeTapBase; ListScreen.cpp checks its own).
+static_assert(GlobalSearchController::kTapBase + 1000000 <= ui::kChromeTapBase, "touch id ranges meet");
+static_assert(ui::TabBar::kTouchTab + 100 <= KeyboardMath::kTapKeys, "touch id ranges meet");
+static_assert(ui::GuideMenu::kTouchScrim - 1 >= ui::kChromeTapBase, "the Guide menu's panel id is in the chrome's range");
 
 MenuSystem::MenuSystem(SDL_Renderer* r, TTF_Font* f) : renderer(r), font(f) {}
 void MenuSystem::pushScreen(std::shared_ptr<Screen> screen) { screenStack.push_back(screen); }

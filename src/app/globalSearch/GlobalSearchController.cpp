@@ -486,7 +486,7 @@ std::string GlobalSearchController::footerStatus() const {
 std::vector<Hint> GlobalSearchController::hints() const {
     if (mode_ == Mode::Typing) {
         if (TouchMode()) return {{"B", "Done"}};
-        return {{"A", "Type"}, {"X", "Delete"}, {"Y", "Filters"}, {"B", "Done"}};
+        return OnscreenKeyboard::TypingHints("Done", {{"Y", "Filters"}}, false);
     }
     // Touch: the field types and the Filters button opens filters, so no footer buttons for them.
     if (TouchMode()) return {{"B", "Back"}};

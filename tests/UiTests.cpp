@@ -1144,6 +1144,19 @@ int main() {
         CHECK(MoveAcross("qwerty", 2, 1) == 3 && MoveAcross("qwerty", 2, -1) == 1);
         CHECK(MoveAcross("   ab", 3, -1) == 0);       // a bar at the start: its start
         CHECK(MoveAcross("   ab", 1, -1) == 0);
+        // The footer's hints while typing: the keys' controls, or (the system keyboard types) A brings
+        // it back and B finishes; a screen's own extras go before B.
+        auto joined = [](const std::vector<std::pair<std::string, std::string>>& h) {
+            std::string s;
+            for (const auto& x : h) s += x.first + "=" + x.second + " ";
+            return s;
+        };
+        CHECK(joined(TypingHints(false, "Done")) == "DPAD=Move A=Type X=Delete B=Done ");
+        CHECK(joined(TypingHints(false, "Save", {}, false)) == "A=Type X=Delete B=Save ");
+        CHECK(joined(TypingHints(false, "Done", {{"Y", "Filters"}}, false)) == "A=Type X=Delete Y=Filters B=Done ");
+        CHECK(joined(TypingHints(true, "Done")) == "A=Keyboard B=Done ");
+        CHECK(joined(TypingHints(true, "Save", {}, false)) == "A=Keyboard B=Save ");
+        CHECK(joined(TypingHints(true, "Done", {{"Y", "Filters"}})) == "A=Keyboard Y=Filters B=Done ");
     }
 
     // FilterForm tap ids: every kind decodes back, and the ranges never meet.

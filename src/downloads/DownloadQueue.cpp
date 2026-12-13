@@ -201,6 +201,7 @@ Queue::AddResult Queue::add(Entry entry) {
     std::vector<std::string> staleDirs;
     {
         std::lock_guard<std::mutex> l(m_);
+        if (removing_.count(entry.gameUrl)) return AddResult::BeingRemoved;   // it would delete this download's files
         for (const auto& e : entries_)
             if (e.gameUrl == entry.gameUrl && !isFinal(e.state)) return AddResult::AlreadyThere;
         // An earlier finished/failed attempt at the same game makes room for this one

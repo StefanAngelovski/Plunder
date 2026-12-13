@@ -27,6 +27,8 @@ ListScreen::ListScreen(const std::string& title, const std::string& romSite, con
            const PaginationInfo& paginationInfo)
     : title(title), items(initialItems), onItemSelected1(onSelect), onPageChange(pageChangeCallback), pagination(paginationInfo), romSite(romSite)
 {
+    // The tab bar's taps are checked first: the list's ids stay below the chrome's (ui::kChromeTapBase).
+    static_assert(kTapShape + 1000000 <= ui::kChromeTapBase, "the list's tap ids run into the menu's and tab bar's");
     consoleUrl = paginationInfo.baseUrl;
     if (romSite == "Global") {
         // New results (a key typed, a chip chosen, a site answering a live search): the focus

@@ -90,7 +90,9 @@ public:
     Queue(Hooks hooks, std::string stateFile, int slots);
     ~Queue();                                  // stops workers, keeps .part files
 
-    enum class AddResult { Added, AlreadyThere };
+    // BeingRemoved: its removal (uninstallAsync) is queued or running and would delete what this
+    // download installs; nothing is added.
+    enum class AddResult { Added, AlreadyThere, BeingRemoved };
     AddResult add(Entry entry);                // assigns id, state Queued, starts if a slot is free
     void pause(int id);
     void resume(int id);

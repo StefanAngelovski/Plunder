@@ -287,7 +287,7 @@ void MenuApplication::processEvent(const SDL_Event& e) {
 
 // PLUNDER_LOG_INPUT=1 (or a file "log-input" in the app folder, for Android where env can't be set):
 // every controller, joystick and key event goes to the log (stderr; logcat tag SDL/APP on Android),
-// to see which of Guide / Mode / Select a pad sends.
+// to see which of Guide / Mode / Select a pad sends. Keys that type text are logged without which.
 void MenuApplication::logInput(const SDL_Event& e) {
     static const bool on = [] {
         const char* env = SDL_getenv("PLUNDER_LOG_INPUT");
@@ -305,10 +305,18 @@ void MenuApplication::logInput(const SDL_Event& e) {
         case SDL_JOYBUTTONDOWN: case SDL_JOYBUTTONUP:
             SDL_Log("[input] joystick button %d %s", e.jbutton.button, e.type == SDL_JOYBUTTONDOWN ? "down" : "up");
             break;
-        case SDL_KEYDOWN: case SDL_KEYUP:
-            SDL_Log("[input] key %s sym=%d scancode=%d %s", SDL_GetKeyName(e.key.keysym.sym), (int)e.key.keysym.sym,
-                    (int)e.key.keysym.scancode, e.type == SDL_KEYDOWN ? "down" : "up");
+        case SDL_KEYDOWN: case SDL_KEYUP: {
+            // Which key only for keys that type nothing (Back, Menu, arrows...), and never while text
+            // is typed: a physical keyboard's letters may be a password.
+            const SDL_Keycode sym = e.key.keysym.sym;
+            const SDL_Scancode sc = e.key.keysym.scancode;
+            const bool typesText = (sym >= 0x20 && sym < 0x7F) || (sc >= SDL_SCANCODE_KP_DIVIDE && sc <= SDL_SCANCODE_KP_PERIOD) ||
+                                   (sc >= SDL_SCANCODE_KP_00 && sc <= SDL_SCANCODE_KP_HEXADECIMAL);
+            const char* updown = e.type == SDL_KEYDOWN ? "down" : "up";
+            if (typesText || SDL_IsTextInputActive()) SDL_Log("[input] key %s", updown);
+            else SDL_Log("[input] key %s sym=%d scancode=%d %s", SDL_GetKeyName(sym), (int)sym, (int)sc, updown);
             break;
+        }
         default: break;
     }
 }
@@ -691,7 +699,7 @@ void MenuApplication::openAllSites() {
     currentSite = kAllSites;
     menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading every game"));
     const unsigned gen = menuSystem->navGeneration();
-    std::thread([this, gen]() {
+    std::thread([gen]() {   // nothing of the app: it may be gone (Exit) before the catalog answers
         std::vector<ListItem> consoles;
         size_t total = 0;
         for (const auto& c : Catalog::BrowseConsoles()) {
@@ -716,10 +724,11 @@ void MenuApplication::openAllSites() {
 
 void MenuApplication::fetchConsolesAsync() {
     const unsigned gen = menuSystem->navGeneration();
-    std::thread([this, gen]() {
-        int idx = currentSiteIndex;
-        auto scraper = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].scraper : nullptr;
-        std::string siteId = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].id : "";
+    // Everything the worker needs, taken now: the app may be gone (Exit) or on another site by the time it answers.
+    const int idx = currentSiteIndex;
+    auto scraper = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].scraper : nullptr;
+    const std::string siteId = (idx >= 0 && idx < (int)siteRegistry.size()) ? siteRegistry[idx].id : "";
+    std::thread([scraper, siteId, gen]() {
         // Catalog first (instant); live scraping if the catalog doesn't cover this site.
         std::vector<ListItem> consoles;
         if (scraper && scraper->browseFromCatalog() && !scraper->builtInConsoles()) consoles = Catalog::Consoles(siteId);
@@ -733,17 +742,22 @@ void MenuApplication::fetchConsolesAsync() {
 
 void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool showLoadingScreen, const std::string& title) {
     const unsigned gen = menuSystem->navGeneration();
-    std::thread([this, baseUrl, page, title, gen]() {
+    // Everything the worker needs, taken now: the app may be gone (Exit) or on another game
+    // (the menu's Home) by the time the site answers, and the UI thread changes these strings.
+    auto scraper = currentScraper();
+    const std::string siteId = currentSite, consoleName = currentConsoleName;
+    auto allBrowse = allBrowse_;
+    std::thread([scraper, siteId, consoleName, allBrowse, baseUrl, page, title, gen]() {
         GameListData* gameData = new GameListData();
         std::vector<ListItem> catalogGames;
-        auto site = currentScraper();
         if (baseUrl.rfind("all:", 0) == 0) {
             // All Sites: every game once, A-Z, a page at a time (the whole list would be too big).
             std::shared_ptr<const Catalog::BrowseList> list;
             {
-                std::lock_guard<std::mutex> lock(allBrowseMutex_);
-                if (page == 1 || !allBrowse_[baseUrl]) allBrowse_[baseUrl] = Catalog::Browse(baseUrl.substr(4));
-                list = allBrowse_[baseUrl];
+                std::lock_guard<std::mutex> lock(allBrowse->m);
+                auto& slot = allBrowse->lists[baseUrl];
+                if (page == 1 || !slot) slot = Catalog::Browse(baseUrl.substr(4));
+                list = slot;
             }
             const size_t n = list ? Catalog::BrowseCount(*list) : 0;
             if (list)
@@ -753,7 +767,7 @@ void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool
             gameData->pagination.totalPages = std::max<int>(1, (int)((n + kAllPageSize - 1) / kAllPageSize));
             gameData->pagination.baseUrl = baseUrl;
             gameData->fromCatalog = true;
-        } else if (page == 1 && site && site->browseFromCatalog() && Catalog::Games(currentSite, baseUrl, catalogGames)) {
+        } else if (page == 1 && scraper && scraper->browseFromCatalog() && Catalog::Games(siteId, baseUrl, catalogGames)) {
             // Whole console from the catalog: every game at once, no paging.
             gameData->games = std::move(catalogGames);
             gameData->pagination.currentPage = 1;
@@ -761,16 +775,15 @@ void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool
             gameData->pagination.baseUrl = baseUrl;
             gameData->fromCatalog = true;
         } else {
-            auto scraper = currentScraper();
             auto result = scraper ? scraper->fetchGames(baseUrl, page) : std::make_pair(std::vector<ListItem>(), PaginationInfo());
             gameData->games = result.first;
             gameData->pagination = result.second;
         }
         // Console label without its trailing game count, e.g. "GBA ROMs (1963)" -> "GBA ROMs"
-        gameData->title = std::regex_replace(title.empty() ? currentConsoleName : title, std::regex(R"(\s*\(\d+\)\s*$)"), "");
+        gameData->title = std::regex_replace(title.empty() ? consoleName : title, std::regex(R"(\s*\(\d+\)\s*$)"), "");
         if (gameData->title.empty()) gameData->title = "Games";
         gameData->baseUrl = baseUrl;
-        gameData->consoleName = currentConsoleName; // Use member variable for persistence
+        gameData->consoleName = consoleName;   // the console the list was asked for
         SDL_Event event; SDL_zero(event);
         event.type = SDL_USEREVENT; event.user.code = EVENT_GAMES_LOADED; event.user.data1 = gameData; event.user.data2 = (void*)(uintptr_t)gen;
         SDL_PushEvent(&event);
@@ -782,8 +795,8 @@ void MenuApplication::fetchGameDetailsAsync(const ListItem& game, SDL_Texture* i
     std::cout << "[MenuApplication] downloadUrl: " << game.downloadUrl << std::endl;
     std::cout << "[MenuApplication] consoleName: " << consoleName << std::endl;
     const unsigned gen = menuSystem->navGeneration();
-    std::thread([this, game, iconTexture, consoleName, gen]() {
-        auto scraper = currentScraper();
+    auto scraper = currentScraper();   // taken now: the app may be gone (Exit) or on another site when the page answers
+    std::thread([scraper, game, iconTexture, consoleName, gen]() {
         std::cout << "[MenuApplication] Current scraper available: " << (scraper != nullptr) << std::endl;
         GameDetails details = scraper ? scraper->fetchGameDetails(game.downloadUrl) : GameDetails{};
         // A page the site didn't show (Vimm's human check): what the list knew.
@@ -859,9 +872,15 @@ void MenuApplication::cleanup() {
 }
 
 // Keyboard and touch leave the style alone; a pad switches it to its own.
-void MenuApplication::updatePadStyle(SDL_GameController* pad) {
-    if (!pad) return;
-    ui::SetPadStyle(ui::PadStyleFor(SDL_GameControllerGetType(pad), Platform::HasBuiltInGamepad()));
+void MenuApplication::updatePadStyle(SDL_GameController* pad, bool devicesChanged) {
+    if (devicesChanged || !builtInPadKnown_) {
+        builtInPad_ = Platform::HasBuiltInGamepad();
+        builtInPadKnown_ = true;
+        styledPad_ = nullptr;   // a new controller may have the old one's address
+    }
+    if (!pad || pad == styledPad_) return;
+    styledPad_ = pad;
+    ui::SetPadStyle(ui::PadStyleFor(SDL_GameControllerGetType(pad), builtInPad_));
 }
 
 void MenuApplication::initController() {
@@ -872,7 +891,7 @@ void MenuApplication::initController() {
             if (controller) break;
         }
     }
-    updatePadStyle(controller);
+    updatePadStyle(controller, true);
 #if defined(PLUNDER_PLATFORM_ANDROID)
     // A phone without a controller: show touch buttons, not controller hints.
     if (!controller) UiUtils::SetTouchMode(true);
@@ -884,18 +903,22 @@ void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
     if (e.type == SDL_CONTROLLERDEVICEADDED) {
         if (!controller && SDL_IsGameController(e.cdevice.which)) {
             controller = SDL_GameControllerOpen(e.cdevice.which);
-            if (controller) { UiUtils::SetTouchMode(false); updatePadStyle(controller); }
+            if (controller) UiUtils::SetTouchMode(false);
         }
+        updatePadStyle(controller, true);   // a device came: ask the OS about the built-in pad again
         return;
     }
-    if (e.type != SDL_CONTROLLERDEVICEREMOVED || !controller) return;
+    if (e.type != SDL_CONTROLLERDEVICEREMOVED) return;
+    styledPad_ = nullptr;      // the removed pad's address may come back as another one
+    builtInPadKnown_ = false;  // asked again at the next pad event
+    if (!controller) return;
     SDL_Joystick* js = SDL_GameControllerGetJoystick(controller);
     if (!js || SDL_JoystickInstanceID(js) != e.cdevice.which) return;
     SDL_GameControllerClose(controller);
     controller = nullptr;
     for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i)
         if (SDL_IsGameController(i)) controller = SDL_GameControllerOpen(i);
-    updatePadStyle(controller);
+    updatePadStyle(controller, true);
 #if defined(PLUNDER_PLATFORM_ANDROID)
     if (!controller) UiUtils::SetTouchMode(true);
 #endif

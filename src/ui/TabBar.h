@@ -20,7 +20,8 @@ struct TabSpec {
 
 class TabBar {
 public:
-    static constexpr int kTouchTab = 9100;   // Touch::AddItem ids, one per tab
+    // Touch::AddItem ids, one per tab: the chrome's range (kChromeTapBase), after the Guide menu's.
+    static constexpr int kTouchTab = GuideMenu::kTouchItem + GuideMenu::kMaxItems;
 
     void setTabs(std::vector<TabSpec> tabs) { tabs_ = std::move(tabs); }
     const std::vector<TabSpec>& tabs() const { return tabs_; }

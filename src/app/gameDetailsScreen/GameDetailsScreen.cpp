@@ -311,10 +311,15 @@ void GameDetailsScreen::startDownloadNow() {
     if (gameUrl_.empty()) gameUrl_ = details.downloadUrl;   // opened without a game page: the file names the entry
     Downloads::Entry entry = Downloads::EntryFor(details, site_, gameUrl_);
     if (!listCoverUrl_.empty()) entry.coverUrl = listCoverUrl_;   // the list already cached this one
-    if (q->add(entry) ==
-        Downloads::Queue::AddResult::AlreadyThere) {
+    const Downloads::Queue::AddResult added = q->add(entry);
+    if (added == Downloads::Queue::AddResult::AlreadyThere) {
         showDownloadPopup = true;
         downloadPopupMessage = "Already in your downloads.";
+        return;
+    }
+    if (added == Downloads::Queue::AddResult::BeingRemoved) {   // its removal would delete the new files
+        showDownloadPopup = true;
+        downloadPopupMessage = "Still being removed. Try again in a moment.";
         return;
     }
     if (canShowStage()) openStage();   // the trailer plays behind the download's progress

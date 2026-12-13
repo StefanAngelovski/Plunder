@@ -127,8 +127,9 @@ const char* ReleaseAsset();
 // Called after a ROM was added, so the OS's game list picks it up.
 void RomsChanged();
 
-// Called when main() is done. Android: ends the process, which Android would
-// otherwise keep and reuse (with this run's caches) for the next start.
+// Called when main() is done (the app saved and closed everything): flushes the logs and ends
+// the process without static destructors, which background threads may still be using.
+// Android: also stops Android keeping and reusing the process (with this run's caches).
 void Quit();
 
 // Installs a downloaded update (the release asset at `path`). Linux: quits, and

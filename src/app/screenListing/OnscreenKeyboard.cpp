@@ -186,6 +186,14 @@ bool OnscreenKeyboard::HandleTap(int id) {
     return true;
 }
 
+std::vector<UiUtils::Hint> OnscreenKeyboard::TypingHints(const std::string& done, const std::vector<UiUtils::Hint>& extra, bool dpad) {
+    std::vector<std::pair<std::string, std::string>> more;
+    for (const auto& h : extra) more.push_back({h.button, h.label});
+    std::vector<UiUtils::Hint> hints;
+    for (const auto& h : KeyboardMath::TypingHints(Platform::UseSystemKeyboard(), done, more, dpad)) hints.push_back({h.first, h.second});
+    return hints;
+}
+
 void OnscreenKeyboard::render(SDL_Renderer* renderer, int x, int y, int w) {
     if (Platform::UseSystemKeyboard()) { renderSystemKeyboardPanel(renderer, x, y, w); return; }
     using namespace UiUtils;

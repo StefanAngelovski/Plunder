@@ -571,7 +571,13 @@ void Init() {
 #endif
 }
 
-void Quit() {}
+// Like Android's: no static destructors. Detached workers (art and media lookups, the catalog
+// refresh, search, the update check, curl) may still be running and would use them as they go.
+// main() calls this after the app saved everything (queue, config, recent games) and closed SDL.
+void Quit() {
+    std::fflush(nullptr);
+    std::_Exit(0);
+}
 
 bool CanPickFolder() { return false; }
 void PickFolder(const std::string&) {}
@@ -590,7 +596,7 @@ bool TakeGuideRequest() { return false; }
 
 void InstallUpdate(const std::string&) {
     // launch.sh unpacks the staged zip (see UpdateChecker::writeUpdateMarker) on the next start.
-    std::exit(0);
+    Quit();
 }
 
 #endif

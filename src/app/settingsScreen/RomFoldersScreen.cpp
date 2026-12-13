@@ -289,7 +289,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         SettingsField::Draw(r, SDL_Rect{panel.x + p, y, pw - 2 * p, SettingsField::Height()}, text_, "/path/to/folder", true, true, true);
         y += SettingsField::Height() + ui::space::s4;
         keyboard_.render(r, panel.x + kbInset, y, pw - 2 * kbInset);
-        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
+        ui::HintBar(r, OnscreenKeyboard::TypingHints("Save"));
         return;
     }
     if (Platform::CanPickFolder())

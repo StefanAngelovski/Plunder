@@ -1,5 +1,6 @@
 #pragma once
 // The Library's pure parts (no SDL): installed games grouped by console, and their size on disk.
+#include <map>
 #include <string>
 #include <vector>
 
@@ -16,3 +17,8 @@ std::vector<LibraryGroup> GroupLibrary(std::vector<Downloads::InstalledGame> gam
 // Bytes the files take: folders are walked, missing files count 0. Never throws. Can be slow
 // on an SD card: call it off the UI thread.
 long long SizeOnDisk(const std::vector<std::string>& files);
+
+// A game shows as "Removing…" (no Open, no second Remove) while the Library asked for its removal
+// (`own`) or the queue has one queued or running for it (asked from anywhere). `queue` may be null.
+bool LibraryIsRemoving(const std::string& gameUrl, const std::map<std::string, Downloads::InstalledGame>& own,
+                       const Downloads::Queue* queue);

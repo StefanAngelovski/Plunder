@@ -40,8 +40,11 @@ public:
 
 private:
     // Installed games as listed: the queue's, plus the ones being removed (the queue has already
-    // forgotten them), art packs left out, grouped and sorted (GroupLibrary). Every frame.
-    void rebuild();
+    // forgotten them), art packs left out, grouped and sorted (GroupLibrary). Every kRebuildMs
+    // (removals asked elsewhere), and at once with `force` (a removal asked or reported here).
+    void rebuild(bool force = false);
+    Uint32 builtAt_ = 0;
+    bool built_ = false;
     const Downloads::InstalledGame* focusedGame() const;
     int focusIndex() const;                      // into games_ (-1: none)
     void moveFocus(int delta);
@@ -49,13 +52,15 @@ private:
     void askRemove(const Downloads::InstalledGame& game);
     void confirmRemove();
     void open(const Downloads::InstalledGame& game);
-    bool isRemoving(const std::string& gameUrl) const { return removing_.count(gameUrl) > 0; }
+    // Removing (asked here, or queued or running in the queue from anywhere): no Open, no second Remove.
+    bool isRemoving(const std::string& gameUrl) const;
     long long sizeOf(const Downloads::InstalledGame& game);   // -1 while it's being worked out
     SDL_Texture* coverFor(SDL_Renderer* renderer, const Downloads::InstalledGame& game, std::string& key);
 
     Actions actions_;
     std::vector<std::pair<std::string, std::vector<Downloads::InstalledGame>>> groups_;   // console, games
     std::vector<const Downloads::InstalledGame*> games_;   // every listed game, in order
+    std::vector<long long> sizes_;                          // games_' sizes on disk, -1 = not known yet
     std::string focusUrl_;
     int lastFocus_ = 0;      // games_ index of the focus last frame: where it goes when its game leaves
     float scroll_ = 0, maxScroll_ = 0;
@@ -70,4 +75,8 @@ private:
     std::string confirmUrl_;     // "Remove <game>?" is open for this game
     std::string notice_;         // a removal that failed: its message, until OK
     std::map<std::string, SDL_Texture*> covers_;   // by path; nullptr = none
+    // The cover path each game resolved to (by gameUrl): its cached cover for good; the site's
+    // logo (no cover yet) is checked again after a while, so a cover that arrives shows.
+    struct CoverPath { std::string path; bool cover = false; Uint32 at = 0; };
+    std::map<std::string, CoverPath> coverPaths_;
 };

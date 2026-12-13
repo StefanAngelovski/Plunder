@@ -154,7 +154,7 @@ void FilterForm::render(SDL_Renderer* r) {
         const SDL_Rect area = ui::Sheet(r, title, "", rowH + ui::space::s4 + kbH, -1, kTapBase + Ids::kPanel);
         ui::SheetField(r, SDL_Rect{area.x, area.y, area.w, rowH}, "Search", shown, true, kTapBase + Ids::Row(0), ui::FieldEnd::Caret, empty);
         keyboard_.render(r, portrait ? (SCREEN_W - kbW) / 2 : area.x, area.y + rowH + ui::space::s4, kbW);
-        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
+        ui::HintBar(r, OnscreenKeyboard::TypingHints("Done"));
         return;
     }
 

@@ -134,7 +134,7 @@ void VimmSessionScreen::render(SDL_Renderer* r, TTF_Font*) {
         SettingsField::Draw(r, SDL_Rect{M, y, colW, SettingsField::Height()}, code_, "PHPSESSID value", true, true);
         const SDL_Rect kb = OnscreenKeyboard::Docked();
         keyboard_.render(r, kb.x, kb.y, kb.w);
-        ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
+        ui::HintBar(r, OnscreenKeyboard::TypingHints("Save"));
         return;
     }
 

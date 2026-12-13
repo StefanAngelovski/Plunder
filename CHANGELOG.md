@@ -27,6 +27,9 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Search by console.** Results are grouped by console with a row of filters ("All consoles", then each console with its count), and fill in as each site answers. Each row shows the size and how many sites have it.
 - **Downloads at a glance.** The header sums it up ("2 in the queue · 22 MB/s · 41 GB free"), with Pause all / Resume all. Failed downloads show in red, ones that need a check in amber, finished ones with a check mark.
 - **Settings in one list.** Interface, Sources and accounts, Storage and About, with each control right in its row. New: an accent colour, Reduce effects (turns itself on if your device struggles), and Clear cache with the cache's size.
+- **Exit is in the menu.** Exit is no longer a tile on Home: open the menu (Guide, or B on Home) and pick Exit, the last item. On Trimui and Knulli that's how you leave Plunder.
+- **Patch notes in Settings.** Patch notes moved from Home to Settings → About, next to Check for updates.
+- **Back on Home opens the menu (Android).** The Back button or gesture on Home opens the menu, the way B does with a controller.
 - **Typing.** The on-screen keyboard fits phones held upright and leaves more room for results on small screens. Long option lists in filter sheets scroll by touch.
 
 ### Fixes
