@@ -175,7 +175,14 @@ int HomeScreen::heroText(SDL_Renderer* r, int x, int y, int w, int maxH, bool dr
     const int chipsH = chips.empty() ? 0 : ui::Kit().chipH + 12;
     const int progressH = dl ? 10 + 8 + 8 + TextHeight(cf) : 0;
     std::vector<std::string> bodyLines = body.empty() ? std::vector<std::string>{} : WrapText(bf, body, w);
-    if (bodyLines.size() > 2) bodyLines.resize(2);
+    // At most two lines, and only as many as leave room for one title line (a short hero on
+    // Compact): the last one shown is ellipsized when the text goes on.
+    const int bodyRoom = (maxH - eyebrowH - chipsH - progressH - lineH - 8) / std::max(1, TextHeight(bf) + 2);
+    const size_t bodyMax = (size_t)std::max(0, std::min(2, bodyRoom));
+    if (bodyLines.size() > bodyMax) {
+        bodyLines.resize(bodyMax);
+        if (!bodyLines.empty()) bodyLines.back() = Ellipsize(bf, bodyLines.back() + "\xE2\x80\xA6", w);
+    }
     const int bodyH = bodyLines.empty() ? 0 : 8 + (int)bodyLines.size() * (TextHeight(bf) + 2);
     std::vector<std::string> lines = WrapText(tf, title, w);
     const int fixed = eyebrowH + chipsH + progressH + bodyH;

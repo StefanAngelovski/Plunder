@@ -6,6 +6,7 @@
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "../../ui/Layout.h"
+#include "../../ui/Components.h"
 
 using namespace UiUtils;
 
@@ -66,21 +67,13 @@ void SearchBar::renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing) {
         FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + f.h / 5, 2, f.h - 2 * (f.h / 5)}, 0, t.accentPrimary);
 }
 
-namespace {
-// The keyboard's controls, over it (the hosting screen's footer shows its own hints).
-const std::string kHelp = "A type   X delete   B done";
-int helpH() { return UiUtils::TouchMode() ? 0 : TextHeight(ui::Font(ui::Style::Label)) + ui::space::s2; }
-}  // namespace
-
-int SearchBar::keyboardTop() const { return OnscreenKeyboard::Docked().y - helpH(); }
+int SearchBar::keyboardTop() const { return OnscreenKeyboard::Docked().y; }
 
 void SearchBar::renderKeyboard(SDL_Renderer* r) {
     if (!typing_) return;
     const SDL_Rect k = OnscreenKeyboard::Docked();
-    if (!TouchMode()) {
-        TTF_Font* hf = ui::Font(ui::Style::Label);
-        DrawText(r, hf, kHelp, SCREEN_W - ui::Layout().marginX - TextWidth(hf, kHelp), k.y - helpH(),
-                 Mix(Theme::getInstance().colors().textSecondary, Theme::getInstance().colors().textPrimary, 0.45f));
-    }
+    // The hosting screens draw no hints while typing: the keyboard's controls go in the
+    // footer, with the glyphs of the pad in use.
+    ui::HintBar(r, {{"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
     keyboard_.render(r, k.x, k.y, k.w);
 }
