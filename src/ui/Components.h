@@ -140,6 +140,10 @@ SDL_Rect Dialog(SDL_Renderer* renderer, const std::string& title, const std::vec
 void HintBar(SDL_Renderer* renderer, const std::vector<UiUtils::Hint>& hints);
 
 // --- Helpers shared with screens ----------------------------------------------------
+// Scrolling content stays in its band (R17): ClipTo clips drawing to want ∩ band (nothing when
+// they don't meet); TouchIn registers touch id for the part of rect inside band only.
+void ClipTo(SDL_Renderer* renderer, SDL_Rect want, const SDL_Rect& band);
+void TouchIn(const SDL_Rect& rect, const SDL_Rect& band, int id);
 // Is the colour light (dark text reads better on it)?
 bool IsLight(SDL_Color c);
 // tex cropped to fill box (centred), drawn with alpha.

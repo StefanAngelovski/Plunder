@@ -23,15 +23,6 @@ using namespace UiUtils;
 namespace {
 constexpr int kTapBack = 100000;   // rows: their index in shown_
 
-void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
-    SDL_Rect both;
-    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
-    SDL_RenderSetClipRect(r, &both);
-}
-void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
-    SDL_Rect both;
-    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
-}
 }  // namespace
 
 RomFoldersScreen::RomFoldersScreen() { reload(); refilter(); }
@@ -233,7 +224,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
     const int chipW = ui::ChipWidth("Custom"), chipGap = ui::space::s3;
     const bool listFocus = !search_.typing() && !search_.focused() && !editing_;
 
-    clipTo(r, band, band);
+    ui::ClipTo(r, band, band);
     for (int pos = 0; pos < (int)shown_.size(); ++pos) {
         const SDL_Rect row{M, band.y + inset + pos * (rowH + gap) - off, rowW, rowH};
         if (row.y + row.h < band.y || row.y > band.y + band.h) continue;
@@ -249,7 +240,7 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         const SDL_Color pathColor = dir.empty() ? ui::Warning() : customDir.empty() ? SDL_Color{0, 0, 0, 0} : t.textPrimary;
         ui::ListRow(r, row, nullptr, consoles[idx].name, path, {}, -1, listFocus && pos == focus_,
                     whole && !editing_ ? pos : -1, "", trailing, pathColor);
-        if (!whole && !editing_) touchIn(row, band, pos);
+        if (!whole && !editing_) ui::TouchIn(row, band, pos);
         if (!customDir.empty()) ui::Chip(r, row.x + row.w - ui::ListRowTextInset(row.h) - chipW, row.y + (row.h - kit.chipH) / 2, "Custom", true);
     }
     SDL_RenderSetClipRect(r, nullptr);
@@ -280,9 +271,9 @@ void RomFoldersScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawScrim(r);
         Touch::Block();
         const int p = L.cls == ui::SizeClass::Compact || portrait ? ui::space::s5 : ui::space::s6;
-        const int pw = std::min(W - 2 * M, L.cls == ui::SizeClass::TV ? 1000 : 900);
+        const int pw = std::min(W - 2 * M, ui::ColumnWidth(L.cls) + 2 * ui::space::s6);
         TTF_Font* tf = ui::Font(ui::Style::Heading);
-        const int kbH = 224;
+        const int kbH = ui::kKeyboardH;
         const int ph = p + TextHeight(tf) + ui::space::s1 + TextHeight(mf) + ui::space::s3 + SettingsField::Height() + ui::space::s6 + kbH + ui::space::s3 + p;
         const SDL_Rect panel{(W - pw) / 2, std::max(ui::space::s2, (H - ph) / 2), pw, ph};
         DrawPanel(r, panel, ui::radius::xl);

@@ -106,5 +106,5 @@ void SearchBar::renderKeyboard(SDL_Renderer* r) {
         DrawText(r, hf, help, SCREEN_W - MARGIN_X - TextWidth(hf, help), keyboardTop() - 24, t.textSecondary);
     }
     const int kbW = PanelWidth(712);
-    keyboard_.render(r, GetFont(20), (SCREEN_W - kbW) / 2, keyboardTop() + 16, kbW, 224);
+    keyboard_.render(r, GetFont(20), (SCREEN_W - kbW) / 2, keyboardTop() + 16, kbW, ui::kKeyboardH);
 }

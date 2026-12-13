@@ -148,6 +148,17 @@ void DrawFill(SDL_Renderer* r, SDL_Texture* tex, const SDL_Rect& box, Uint8 alph
     SDL_SetTextureAlphaMod(tex, 255);
 }
 
+void ClipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
+    SDL_Rect both;
+    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
+    SDL_RenderSetClipRect(r, &both);
+}
+
+void TouchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
+    SDL_Rect both;
+    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
+}
+
 void ForgetTexture(SDL_Texture* tex) {
     for (size_t i = 0; i < g_copies.size();) {
         if (g_copies[i].src == tex) dropCopy(i);

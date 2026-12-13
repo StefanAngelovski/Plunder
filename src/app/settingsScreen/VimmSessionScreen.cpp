@@ -2,6 +2,8 @@
 // shown only on screen while typed: never logged.
 #include "include/VimmSessionScreen.h"
 
+#include <algorithm>
+
 #include "../ControllerButtons.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "../../platform/Platform.h"
@@ -122,7 +124,7 @@ void VimmSessionScreen::render(SDL_Renderer* r, TTF_Font*) {
     const SDL_Rect hr = ui::Header(r, saved ? "Settings \xC2\xB7 session saved" : "Settings", "Vimm's Lair", 0,
                                    keyboardOpen_ ? -1 : kTapBack);
     TTF_Font* body = ui::Font(ui::Style::Body);
-    const int colW = std::min(W - 2 * M, L.cls == ui::SizeClass::TV ? 1000 : 860);
+    const int colW = std::min(W - 2 * M, ui::ColumnWidth(L.cls));
     int y = hr.y + hr.h + L.gap;
 
     if (keyboardOpen_) {
@@ -130,7 +132,7 @@ void VimmSessionScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawText(r, label, "Session code", M, y, t.textPrimary);
         y += TextHeight(label) + ui::space::s1;
         SettingsField::Draw(r, SDL_Rect{M, y, colW, SettingsField::Height()}, code_, "PHPSESSID value", true, true);
-        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = 224;
+        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = ui::kKeyboardH;
         keyboard_.render(r, GetFont(20), (W - kbW) / 2, H - L.footerH - kbH - ui::space::s3, kbW, kbH);   // its panel reaches a little past the rect
         ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Save"}});
         return;
@@ -146,9 +148,18 @@ void VimmSessionScreen::render(SDL_Renderer* r, TTF_Font*) {
     // The help text gets what the rows leave of the band (it wraps more on narrow screens).
     const int rowsH = (int)list.size() * (kit.rowH + ui::space::s3);
     const int helpBottom = H - L.footerH - rowsH - ui::space::s4 - (message_.empty() ? 0 : TextHeight(body) * 2);
-    for (const std::string& line : WrapText(body, help, colW)) {
-        if (y + TextHeight(body) > helpBottom) break;
-        DrawText(r, body, line, M, y, lo);
+    const std::vector<std::string> lines = WrapText(body, help, colW);
+    const int fit = std::max(1, std::min((int)lines.size(), (helpBottom - y) / std::max(1, TextHeight(body))));
+    for (int i = 0; i < fit; ++i) {
+        // The last line that fits ends in "…" when the rest is cut (short bands).
+        const bool cut = i == fit - 1 && fit < (int)lines.size();
+        std::string shown = lines[i];
+        if (cut) {
+            const std::string withDots = lines[i] + kEllipsis;
+            // Fits with "…" added, else drop the last word or letters for it (Ellipsize adds the "…").
+            shown = TextWidth(body, withDots) <= colW ? withDots : Ellipsize(body, lines[i], TextWidth(body, lines[i]) - 1);
+        }
+        DrawText(r, body, shown, M, y, lo);
         y += TextHeight(body);
     }
     y += ui::space::s4;

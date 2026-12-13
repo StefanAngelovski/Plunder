@@ -31,16 +31,6 @@ constexpr int kTapBulk = 100000, kTapClear = 100001, kTapBack = 100002;   // abo
 constexpr Uint32 kProbeEveryMs = 5000;   // how often the free space is read again
 
 // A clip that is the intersection of `want` and the band the content may use.
-void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
-    SDL_Rect both;
-    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
-    SDL_RenderSetClipRect(r, &both);
-}
-void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
-    SDL_Rect both;
-    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
-}
-
 const char* label(DownloadsScreen::Action a) {
     switch (a) {
         case DownloadsScreen::Action::Pause: return "Pause";
@@ -345,7 +335,7 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
     const bool scrolls = maxScroll_ > 0;
     const int rowW = W - 2 * M;
 
-    clipTo(r, band, band);
+    ui::ClipTo(r, band, band);
     for (size_t i = 0; i < list.size(); ++i) {
         const Downloads::Entry& d = list[i];
         const SDL_Rect row{M, band.y + tops[i] - off, rowW, heights[i]};
@@ -400,7 +390,7 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
                 bx -= ui::space::s2;
             }
         }
-        if (!whole) touchIn(row, band, (int)i * 10);
+        if (!whole) ui::TouchIn(row, band, (int)i * 10);
         if (hasBar(d)) {
             float p = d.bytesTotal > 0 ? std::min(1.0f, (float)d.bytesDone / (float)d.bytesTotal) : -1.0f;
             if (d.state == State::Finishing) p = -1.0f;

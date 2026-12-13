@@ -56,6 +56,10 @@ public:
     static const std::vector<AccentPreset>& accentPresets();
     std::string accentId() const { return accentId_; }
     void setAccent(const std::string& id);
+    // Writes the accent into the JSON config at `path` ("" removes the key), keeping every other
+    // key; read-modify-write through a temp file. False (and the file left alone) if the file
+    // exists but isn't a JSON object, or can't be written.
+    static bool SaveAccent(const std::string& path, const std::string& id);
     
     // Convenience color getters
     SDL_Color background() const { return currentColors.background; }

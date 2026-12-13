@@ -68,20 +68,33 @@ void Theme::setAccent(const std::string& id) {
     accentId_ = id;
     currentColors = preset(currentThemeId);
     applyAccent();
-    // Saved beside the theme (read-modify-write through a temp file, like ui::Prefs).
-    const std::string path = Platform::AppPath("config.json");
+    SaveAccent(Platform::AppPath("config.json"), id);
+}
+
+bool Theme::SaveAccent(const std::string& path, const std::string& id) {
     json_object* cfg = json_object_from_file(path.c_str());
     struct stat st;
-    if (!cfg && stat(path.c_str(), &st) == 0) return;   // exists but doesn't parse: leave it alone
+    if (!cfg && stat(path.c_str(), &st) == 0) {   // exists but doesn't parse: leave it alone
+        std::cerr << "[Theme] config.json doesn't parse: accent not saved" << std::endl;
+        return false;
+    }
     if (!cfg) cfg = json_object_new_object();
-    if (!json_object_is_type(cfg, json_type_object)) { json_object_put(cfg); return; }
+    if (!json_object_is_type(cfg, json_type_object)) {
+        json_object_put(cfg);
+        std::cerr << "[Theme] config.json isn't a JSON object: accent not saved" << std::endl;
+        return false;
+    }
     if (id.empty()) json_object_object_del(cfg, "accent");
     else json_object_object_add(cfg, "accent", json_object_new_string(id.c_str()));
     const std::string tmp = path + ".tmp";
     bool ok = json_object_to_file_ext(tmp.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;
     json_object_put(cfg);
     if (ok) ok = std::rename(tmp.c_str(), path.c_str()) == 0;
-    if (!ok) std::remove(tmp.c_str());
+    if (!ok) {
+        std::remove(tmp.c_str());
+        std::cerr << "[Theme] couldn't write config.json: accent not saved" << std::endl;
+    }
+    return ok;
 }
 
 void Theme::applyBackground(SDL_Renderer* renderer) const {

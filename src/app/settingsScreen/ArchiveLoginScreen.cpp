@@ -113,7 +113,7 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
     const bool loggedIn = ArchiveAccount::IsLoggedIn();
     TTF_Font* body = ui::Font(ui::Style::Body);
     TTF_Font* label = ui::Font(ui::Style::Label);
-    const int colW = std::min(W - 2 * M, L.cls == ui::SizeClass::TV ? 900 : 760);
+    const int colW = std::min(W - 2 * M, ui::ColumnWidth(L.cls));
     int y = hr.y + hr.h + L.gap;
 
     if (loggedIn) {
@@ -163,7 +163,7 @@ void ArchiveLoginScreen::render(SDL_Renderer* r, TTF_Font*) {
 
     if (keyboardOpen_) {
         // Docked at the bottom, like the search keyboard.
-        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = 224;
+        const int kbW = std::min(W - 2 * M, PanelWidth(712)), kbH = ui::kKeyboardH;
         keyboard_.render(r, GetFont(20), (W - kbW) / 2, H - L.footerH - kbH - ui::space::s3, kbW, kbH);   // its panel reaches a little past the rect
         ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Type"}, {"X", "Delete"}, {"B", "Done"}});
     } else if (loggedIn) {

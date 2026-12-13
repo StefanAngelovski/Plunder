@@ -20,16 +20,6 @@ constexpr Uint32 kRebuildMs = 500, kSweepMs = 5000, kRetryAddedMs = 60000, kShow
 constexpr Uint32 kSettleMs = 250;   // a drag this long ago is over
 
 // A clip that is the intersection of `want` and the band the content may use.
-void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
-    SDL_Rect both;
-    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
-    SDL_RenderSetClipRect(r, &both);
-}
-void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
-    SDL_Rect both;
-    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
-}
-
 }  // namespace
 
 // "62% · 5 MB of 8 MB · 2.1 MB/s · 2 s", "Paused · 19%".
@@ -322,12 +312,12 @@ void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {
     const int off = (int)std::lround(scroll_);
     const SDL_Rect band{0, 0, W, viewBottom()};
 
-    clipTo(r, band, band);
+    ui::ClipTo(r, band, band);
     for (const Placed& p : placed_) {
         if (p.bottom - off < 0 || p.top - off > band.h || (!moving && cutAtFooter(p, off))) continue;
         if (p.s == Section::Hero) {
             drawHero(r, portrait ? SDL_Rect{0, p.top - off, W, m.heroH} : SDL_Rect{M, p.top - off, W - 2 * M, m.heroH});
-            clipTo(r, band, band);
+            ui::ClipTo(r, band, band);
         } else {
             drawSection(r, p.s, p.top - off, band.h);
         }
@@ -361,7 +351,7 @@ void HomeScreen::drawSection(SDL_Renderer* r, Section s, int top, int clipBottom
         const int pw = ui::PillWidth(all, SDL_Color{0, 0, 0, 0}, Icon::ChevronRight);
         const SDL_Rect pill = ui::Pill(r, W - M - pw, top + (headingH - ui::Kit().pillH) / 2, all, SDL_Color{0, 0, 0, 0},
                                        Icon::ChevronRight, false, -1);
-        touchIn(pill, band, kTapAllDownloads);
+        ui::TouchIn(pill, band, kTapAllDownloads);
         rightW = pw + 16;
     } else if (rowFocused && !TouchMode() && row.focused() < rowCount(s)) {
         const std::string t = s == Section::Added ? model_.recentlyAdded[row.focused()].label
@@ -380,7 +370,7 @@ void HomeScreen::drawSection(SDL_Renderer* r, Section s, int top, int clipBottom
     const SDL_Rect area{M - ui::kGridLift, top + headingH + m.headingGap, W - 2 * M + 2 * ui::kGridLift, itemH + 2 * ui::kGridLift};
     row.layout(area, itemW, itemH, m.coverGap, rowCount(s));
     row.render(r, [&](int i, SDL_Rect box, bool focused) {
-        clipTo(r, area, band);
+        ui::ClipTo(r, area, band);
         const bool f = focused && rowFocused;
         const int id = kTapRow + rowIdx * kTapRowStride + i;
         if (s == Section::Downloading) {
@@ -414,7 +404,7 @@ void HomeScreen::drawSection(SDL_Renderer* r, Section s, int top, int clipBottom
             ui::Card(r, box, covers_.get(r, url), "", "", f, -1, url);
         }
         SDL_Rect visible;
-        if (SDL_IntersectRect(&area, &band, &visible)) touchIn(box, visible, id);
+        if (SDL_IntersectRect(&area, &band, &visible)) ui::TouchIn(box, visible, id);
     });
     SDL_RenderSetClipRect(r, &band);
 }

@@ -59,6 +59,20 @@ KitMetrics KitFor(SizeClass cls) {
     }
 }
 
+int SidebarWidth(SizeClass cls, int contentW) {
+    const int w = cls == SizeClass::TV ? 300 : cls == SizeClass::Handheld ? 240 : 0;
+    return w > 0 && contentW - w >= kMinListBesideSidebar ? w : 0;
+}
+
+int ColumnWidth(SizeClass cls) {
+    switch (cls) {
+        case SizeClass::TV: return 1000;
+        case SizeClass::Compact: return 720;     // the whole canvas width: Compact fills it
+        case SizeClass::Portrait: return 420;    // likewise
+        default: return 820;
+    }
+}
+
 GridMetrics GridFor(int contentW, Art::CoverShape shape, Art::CardSize size, SizeClass cls) {
     const int gap = (cls == SizeClass::Compact || cls == SizeClass::Portrait) ? 16 : 24;
     int columns;

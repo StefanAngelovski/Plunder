@@ -17,31 +17,17 @@ using namespace UiUtils;
 
 namespace {
 // Touch ids: row r is kTapFirst + r * kPerRow + part (0 the row, 1 its button, 2 its toggle,
-// kPartOption + i its option / swatch i); the sidebar's group g is kTapGroup + g.
-constexpr int kPerRow = 20, kPartButton = 1, kPartToggle = 2, kPartOption = 3;
+// kPartOption + i its option / swatch i, kPartCut the visible sliver of a row cut by the band's
+// edge); the sidebar's group g is kTapGroup + g.
+constexpr int kPerRow = 20, kPartButton = 1, kPartToggle = 2, kPartOption = 3, kPartCut = kPerRow - 1;
 constexpr int kTapGroup = 9000;
 
 const ThemeColors& T() { return Theme::getInstance().colors(); }
 SDL_Color lo() { return Mix(T().textSecondary, T().textPrimary, 0.45f); }
 SDL_Color soft() { return WithAlpha(T().textPrimary, 173); }
 
-void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
-    SDL_Rect both;
-    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
-    SDL_RenderSetClipRect(r, &both);
-}
-void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
-    SDL_Rect both;
-    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
-}
-
-// The sidebar shows on wide landscape screens only (the mockup's 260-unit column).
-int sidebarWidth(int bandW) {
-    const ui::SizeClass c = ui::Layout().cls;
-    if (c != ui::SizeClass::Handheld && c != ui::SizeClass::TV) return 0;
-    const int w = c == ui::SizeClass::TV ? 300 : 240;
-    return bandW >= 1100 ? w : 0;
-}
+// An Open row's value before its chevron takes at most this much of the row.
+int valueMax(int rowW) { return rowW / 4; }
 int swatchSize() { return ui::Kit().segmentedH * 28 / 40; }
 int swatchGap() { return ui::space::s3; }
 int chevronSize() { return ui::Kit().segmentedH * 24 / 40; }
@@ -50,6 +36,18 @@ TTF_Font* titleFont() { return GetFont(ui::SpecFor(ui::Style::Body, ui::Layout()
 
 // ===================== Rows and focus ===================== //
 void SettingsList::setGroups(std::vector<Group> groups) {
+    // What the layout depends on (besides width and size class): re-measured only when it changes.
+    std::string sig;
+    for (const auto& g : groups) {
+        sig += g.name + '\x1e';
+        for (const auto& it : g.items) {
+            sig += it.title + '\x1f' + it.sub + '\x1f' + std::to_string((int)it.kind) + '\x1f' + it.value + '\x1f' + it.button +
+                   '\x1f' + std::to_string(it.swatches.size()) + '\x1f';
+            for (const auto& o : it.options) sig += o + '\x1f';
+            sig += '\x1e';
+        }
+    }
+    if (sig != layoutSig_) { layoutSig_ = sig; layoutDirty_ = true; }
     groups_ = std::move(groups);
     flat_.clear();
     for (size_t g = 0; g < groups_.size(); ++g)
@@ -138,6 +136,7 @@ bool SettingsList::tap(int id, Change& out, bool& changed) {
     Item* it = itemAt(row);
     if (!it) return true;
     setFocusedKey(it->key);   // a row cut by the band's edge scrolls fully into view
+    if (part == kPartCut) return true;   // ...and that is all a tap on its sliver does
     out = Change{it->key, it->kind, 0, false};
     switch (it->kind) {
         case Kind::Choice:
@@ -176,13 +175,13 @@ bool SettingsList::scrollToFraction(float fraction) {
 }
 
 // ===================== Layout ===================== //
-int SettingsList::controlWidth(const Item& it) const {
+int SettingsList::controlWidth(const Item& it, int rowW) const {
     switch (it.kind) {
         case Kind::Choice: return ui::SegmentedWidth(it.options);
         case Kind::Toggle: return ui::ToggleWidth();
         case Kind::Swatches: return (int)it.swatches.size() * (swatchSize() + swatchGap()) - swatchGap() + 2 * ui::space::s1;
         case Kind::Open: {
-            const int v = it.value.empty() ? 0 : std::min(TextWidth(ui::Font(ui::Style::Label), it.value), 220) + ui::space::s2;
+            const int v = it.value.empty() ? 0 : std::min(TextWidth(ui::Font(ui::Style::Label), it.value), valueMax(rowW)) + ui::space::s2;
             return v + chevronSize();
         }
         case Kind::Button: return 0;   // ListRow's own button
@@ -206,7 +205,7 @@ void SettingsList::layout(int width) {
         y += headH;
         for (size_t i = 0; i < groups_[g].items.size(); ++i) {
             const Item& it = groups_[g].items[i];
-            const int cw = controlWidth(it);
+            const int cw = controlWidth(it, width);
             const SDL_Rect probe{0, 0, width, kit.rowH};
             const std::vector<std::string> buttons = it.kind == Kind::Button && !it.button.empty()
                                                          ? std::vector<std::string>{it.button} : std::vector<std::string>{};
@@ -231,10 +230,15 @@ void SettingsList::render(SDL_Renderer* r, SDL_Rect band, bool interactive) {
     lastBand_ = band;
 
     const int M = L.marginX;
-    const int side = sidebarWidth(band.w);
+    const int side = ui::SidebarWidth(L.cls, band.w - 2 * M);
     const int sideGap = side ? ui::space::s5 + ui::space::s1 : 0;
     const SDL_Rect list{M + side + sideGap, band.y, band.w - 2 * M - side - sideGap, band.h};
-    layout(list.w);
+    if (layoutDirty_ || list.w != laidW_ || (int)L.cls != laidCls_) {
+        layout(list.w);
+        layoutDirty_ = false;
+        laidW_ = list.w;
+        laidCls_ = (int)L.cls;
+    }
     if (side) drawSidebar(r, SDL_Rect{M, band.y, side, band.h}, interactive);
 
     const int focusIdx = focusIndex();
@@ -252,7 +256,7 @@ void SettingsList::render(SDL_Renderer* r, SDL_Rect band, bool interactive) {
     const int off = (int)scroll_;
 
     TTF_Font* hf = GetFont(ui::SpecFor(ui::Style::Body, L.cls).size, Weight::Bold);
-    clipTo(r, band, band);
+    ui::ClipTo(r, band, band);
     for (size_t g = 0; g < groups_.size(); ++g) {
         const int hy = band.y + headTops_[g] - off;
         if (hy + TextHeight(hf) < band.y || hy > band.y + band.h) continue;
@@ -265,7 +269,7 @@ void SettingsList::render(SDL_Renderer* r, SDL_Rect band, bool interactive) {
         const bool whole = row.y >= band.y && row.y + row.h <= band.y + band.h;
         const int tapBase = kTapFirst + (int)i * kPerRow;
         drawItem(r, groups_[p.group].items[p.item], row, p.tall, interactive && (int)i == focusIdx, tapBase, interactive && whole);
-        if (interactive && !whole) touchIn(row, band, tapBase);   // a cut row still takes a tap on its visible part
+        if (interactive && !whole) ui::TouchIn(row, band, tapBase + kPartCut);   // a cut row's sliver: reveals it only
     }
     SDL_RenderSetClipRect(r, nullptr);
 
@@ -279,7 +283,7 @@ void SettingsList::render(SDL_Renderer* r, SDL_Rect band, bool interactive) {
 void SettingsList::drawItem(SDL_Renderer* r, const Item& it, SDL_Rect row, bool tall, bool focused, int tapBase,
                             bool tappable) {
     const ui::KitMetrics& kit = ui::Kit();
-    const int cw = controlWidth(it);
+    const int cw = controlWidth(it, row.w);
     const int gap = ui::space::s3;
     const std::vector<std::string> buttons = it.kind == Kind::Button && !it.button.empty()
                                                  ? std::vector<std::string>{it.button} : std::vector<std::string>{};
@@ -335,7 +339,7 @@ void SettingsList::drawItem(SDL_Renderer* r, const Item& it, SDL_Rect row, bool 
             DrawIcon(r, Icon::ChevronRight, right - chev / 2, row.y + row.h / 2, chev, lo());
             if (!it.value.empty()) {
                 TTF_Font* vf = ui::Font(ui::Style::Label);
-                const std::string v = Ellipsize(vf, it.value, 220);
+                const std::string v = Ellipsize(vf, it.value, valueMax(row.w));
                 DrawText(r, vf, v, right - chev - ui::space::s2 - TextWidth(vf, v), row.y + (row.h - TextHeight(vf)) / 2, soft());
             }
             break;

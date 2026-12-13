@@ -7,7 +7,7 @@
 //
 // Controller: Up/Down move; Left/Right and L/R change a choice / swatch / toggle; A cycles
 // it, flips a toggle, or opens / presses the row. Touch: tap a segment, swatch or toggle
-// directly, tap a row to open it; drag to scroll. On wide screens (Handheld, TV) a sidebar
+// directly, tap a row to open it (a row cut by the band's edge only scrolls into view); drag to scroll. On wide screens (Handheld, TV) a sidebar
 // lists the groups (the focused row's is lit; tapping one goes there).
 // Everything that scrolls stays inside the band given to render (R17): clipped to it, and
 // touch targets only count for their part inside it.
@@ -73,7 +73,7 @@ private:
     Item* itemAt(int flatIndex);
     void drawItem(SDL_Renderer* r, const Item& it, SDL_Rect row, bool tall, bool focused, int tapBase, bool tappable);
     void drawSidebar(SDL_Renderer* r, SDL_Rect area, bool interactive);
-    int controlWidth(const Item& it) const;
+    int controlWidth(const Item& it, int rowW) const;
 
     std::vector<Group> groups_;
     std::vector<std::pair<int, int>> flat_;   // (group, item) of every row, in order
@@ -85,4 +85,8 @@ private:
     bool reveal_ = true;                      // bring the focused row into view at the next render
     SDL_Rect lastBand_{0, 0, 0, 0};
     int lastCls_ = -1;
+    // The layout (placed_, contentH_) is redone only when the rows' texts, the width or the size class change.
+    std::string layoutSig_;
+    bool layoutDirty_ = true;
+    int laidW_ = -1, laidCls_ = -1;
 };

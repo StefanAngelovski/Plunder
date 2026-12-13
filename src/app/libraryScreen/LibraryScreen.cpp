@@ -32,16 +32,6 @@ constexpr int kTapBack = 100002, kTapConfirm = 100010, kTapKeep = 100011, kTapNo
 const std::string kDot = "  \xC2\xB7  ";
 const std::string kEllipsis = "\xE2\x80\xA6";
 
-void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
-    SDL_Rect both;
-    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
-    SDL_RenderSetClipRect(r, &both);
-}
-void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
-    SDL_Rect both;
-    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
-}
-
 // Sizes on disk, for the app's life: worked out once per game and file list, off the UI thread.
 struct SizeCache {
     std::mutex m;
@@ -384,7 +374,7 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     const bool chips = ui::ListRowTextArea(SDL_Rect{M, 0, rowW, rowH}, true, {"Remove"},
                                            ui::ChipWidth("888 MB") + chipGap).w * 2 >= rowW;
 
-    clipTo(r, band, band);
+    ui::ClipTo(r, band, band);
     for (size_t g = 0; g < groups_.size(); ++g) {
         const int hy = band.y + headTops[g] - off;
         if (hy + headH < band.y || hy > band.y + band.h) continue;
@@ -420,7 +410,7 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
             const SDL_Rect text = ui::ListRowTextArea(row, tex != nullptr, buttons, chipW + chipGap);
             ui::Chip(r, text.x + text.w + chipGap, row.y + (row.h - kit.chipH) / 2, size);
         }
-        if (!whole && !dialogOpen) touchIn(row, band, (int)i * 10);   // a cut row still takes a tap on its visible part
+        if (!whole && !dialogOpen) ui::TouchIn(row, band, (int)i * 10);   // a cut row still takes a tap on its visible part
     }
     SDL_RenderSetClipRect(r, nullptr);
 

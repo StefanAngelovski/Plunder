@@ -56,6 +56,19 @@ struct KitMetrics {
 // Pure: the component sizes on a size class (Handheld is the reference).
 KitMetrics KitFor(SizeClass cls);
 
+// --- Lists and forms ---------------------------------------------------------------------
+
+// The group sidebar beside a settings list, when the content is contentW units wide: Handheld
+// 240, TV 300, and only if the list beside it keeps at least kMinListBesideSidebar units;
+// else 0 (no sidebar: Compact, Portrait, narrow canvases).
+constexpr int kMinListBesideSidebar = 820;
+int SidebarWidth(SizeClass cls, int contentW);
+// The widest a column of text and fields gets (forms, help text): wider than this reads badly.
+// Callers clamp it to the content width.
+int ColumnWidth(SizeClass cls);
+// The gamepad keyboard (OnscreenKeyboard) docked at the bottom: its height in units.
+constexpr int kKeyboardH = 224;
+
 // --- Card grids and focus ----------------------------------------------------------------
 
 // A grid of cards in a content area contentW units wide: gap between cards, columns per

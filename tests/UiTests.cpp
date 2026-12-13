@@ -20,11 +20,17 @@
 #include "../src/app/globalSearch/SearchGroups.h"
 #include "../src/ui/Grid.h"
 #include "../src/app/settingsScreen/SettingsModel.h"
+#include "../src/utils/include/Theme.h"
+#include "../src/platform/Platform.h"
 #include <sys/stat.h>
 
 // Type.cpp's Font() opens real fonts; the tests only need SpecFor, so stub the loader.
 namespace UiUtils {
 TTF_Font* GetFont(int, Weight) { return nullptr; }
+}
+// Theme.cpp finds config.json through Platform::AppPath: a folder that doesn't exist here.
+namespace Platform {
+std::string AppPath(const std::string& relative) { return "/tmp/plunder-ui-tests-no-app/" + relative; }
 }
 
 static int failures = 0;
@@ -975,6 +981,49 @@ int main() {
         CHECK(fresh.Load(ipath + ".missing"));
         CHECK(!fresh.introDisabled());
         unlink(ipath.c_str());
+    }
+
+    // --- Layout tokens for lists and forms (Settings' sidebar, form columns) ---
+    {
+        CHECK(SidebarWidth(SizeClass::Handheld, 1184) == 240);   // 1280 canvas, margins 48
+        CHECK(SidebarWidth(SizeClass::TV, 1136) == 300);         // TV: margins 72
+        CHECK(SidebarWidth(SizeClass::Handheld, 864) == 0);      // 1024x768: the list would be too narrow
+        CHECK(SidebarWidth(SizeClass::Handheld, 240 + kMinListBesideSidebar) == 240);
+        CHECK(SidebarWidth(SizeClass::Handheld, 239 + kMinListBesideSidebar) == 0);
+        CHECK(SidebarWidth(SizeClass::Compact, 1184) == 0);
+        CHECK(SidebarWidth(SizeClass::Portrait, 372) == 0);
+        CHECK(ColumnWidth(SizeClass::Handheld) == 820);
+        CHECK(ColumnWidth(SizeClass::TV) == 1000);
+        CHECK(ColumnWidth(SizeClass::Compact) == 720);
+        CHECK(ColumnWidth(SizeClass::Portrait) == 420);
+    }
+
+    // --- Theme accent: saved in config.json, "" removes it, other keys stay ---
+    {
+        char ttmpl[] = "/tmp/plunder_accent_XXXXXX";
+        const int tfd = mkstemp(ttmpl);
+        close(tfd);
+        const std::string tpath = ttmpl;
+        auto read = [](const std::string& f) { std::ifstream in(f); std::stringstream ss; ss << in.rdbuf(); return ss.str(); };
+        std::ofstream(tpath) << "{\"theme\": \"ocean\", \"rom_folders\": {\"GBA\": \"/x\"}}";
+        CHECK(Theme::SaveAccent(tpath, "sky"));
+        std::string t = read(tpath);
+        CHECK(t.find("\"accent\"") != std::string::npos && t.find("\"sky\"") != std::string::npos);
+        CHECK(t.find("\"ocean\"") != std::string::npos && t.find("rom_folders") != std::string::npos);
+        CHECK(Theme::SaveAccent(tpath, ""));
+        t = read(tpath);
+        CHECK(t.find("accent") == std::string::npos);
+        CHECK(t.find("\"ocean\"") != std::string::npos && t.find("rom_folders") != std::string::npos);
+        const std::string junk = "{\"theme\": ";
+        std::ofstream(tpath) << junk;
+        CHECK(!Theme::SaveAccent(tpath, "gold"));
+        CHECK(read(tpath) == junk);                          // left alone
+        CHECK(access((tpath + ".tmp").c_str(), F_OK) != 0);
+        unlink(tpath.c_str());
+        CHECK(Theme::SaveAccent(tpath, "gold"));             // no file yet: made
+        CHECK(read(tpath).find("\"gold\"") != std::string::npos);
+        unlink(tpath.c_str());
+        CHECK(Theme::accentPresets().size() == 5);
     }
 
     if (failures == 0) std::printf("ui tests passed\n");

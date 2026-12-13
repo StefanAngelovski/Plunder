@@ -62,5 +62,5 @@ refuse media.tsv 'Beta'
 refuse media.tsv 'kirby'
 [ $fail = 0 ] && echo "artpack checks passed" || exit 1
 
-g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/UiTests.cpp src/ui/Type.cpp src/ui/LayoutMath.cpp src/ui/Layout.cpp src/ui/Prefs.cpp src/ui/Effects.cpp src/ui/Glyphs.cpp src/ui/RecentGames.cpp src/app/homeScreen/HomeModel.cpp src/app/sitesScreen/SitesModel.cpp src/app/screenListing/GridModel.cpp src/art/CoverShape.cpp src/ui/InlineTrailerMath.cpp src/app/gameDetailsScreen/GamePageLayout.cpp src/app/globalSearch/SearchGroups.cpp src/ui/Grid.cpp src/app/settingsScreen/SettingsModel.cpp -o "$out/ui_tests" -ljson-c $(sdl2-config --libs)
+g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/UiTests.cpp src/ui/Type.cpp src/ui/LayoutMath.cpp src/ui/Layout.cpp src/ui/Prefs.cpp src/ui/Effects.cpp src/ui/Glyphs.cpp src/ui/RecentGames.cpp src/app/homeScreen/HomeModel.cpp src/app/sitesScreen/SitesModel.cpp src/app/screenListing/GridModel.cpp src/art/CoverShape.cpp src/ui/InlineTrailerMath.cpp src/app/gameDetailsScreen/GamePageLayout.cpp src/app/globalSearch/SearchGroups.cpp src/ui/Grid.cpp src/app/settingsScreen/SettingsModel.cpp src/utils/Theme.cpp -o "$out/ui_tests" -ljson-c $(sdl2-config --libs)
 "$out/ui_tests"

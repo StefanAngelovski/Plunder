@@ -48,37 +48,38 @@ std::string coverShapeLine(Art::CoverShape s) {
     }
 }
 
-// What the rows show that is slow-ish to read (files on the SD card): read once a second.
-struct Slow {
-    Uint32 at = 0;
-    bool archive = false, vimm = false;
-    std::string archiveName;
-    size_t customFolders = 0, packs = 0;
-};
-Slow& slow() {
-    static Slow s;
-    const Uint32 now = SDL_GetTicks();
-    if (s.at == 0 || now - s.at > 1000) {
-        s.at = now ? now : 1;
-        s.archive = ArchiveAccount::IsLoggedIn();
-        s.archiveName = s.archive ? ArchiveAccount::ScreenName() : "";
-        s.vimm = VimmAccount::HasSession();
-        // Custom ROM folders: config.json's "rom_folders" (read once, not once per console).
-        s.customFolders = 0;
-        if (json_object* cfg = json_object_from_file(configPath().c_str())) {
-            json_object* folders = nullptr;
-            if (json_object_object_get_ex(cfg, "rom_folders", &folders) && json_object_is_type(folders, json_type_object)) {
-                json_object_object_foreach(folders, key, val) {
-                    (void)key;
-                    const char* v = json_object_get_string(val);
-                    s.customFolders += v && *v;
-                }
-            }
-            json_object_put(cfg);
-        }
-        s.packs = Art::Packs().Installed().size();
+// The accent presets offered beside the theme's own (indices into Theme::accentPresets()): one that
+// looks like the theme's own accent (Mint on the default teal) is left out, unless it is the
+// chosen one, so no two swatches look the same.
+std::vector<int> shownAccents() {
+    const Theme& th = Theme::getInstance();
+    const SDL_Color own = Theme::preset(th.getCurrentThemeId()).accentPrimary;
+    std::vector<int> out;
+    const auto& presets = Theme::accentPresets();
+    for (size_t i = 0; i < presets.size(); ++i) {
+        const SDL_Color c = presets[i].color;
+        const int dr = c.r - own.r, dg = c.g - own.g, db = c.b - own.b;
+        const bool close = dr * dr + dg * dg + db * db < 64 * 64;
+        if (!close || th.accentId() == presets[i].id) out.push_back((int)i);
     }
-    return s;
+    return out;
+}
+
+// Custom ROM folders: config.json's "rom_folders" with a folder set (one read, not one per console).
+size_t countCustomFolders(const std::string& path) {
+    size_t n = 0;
+    if (json_object* cfg = json_object_from_file(path.c_str())) {
+        json_object* folders = nullptr;
+        if (json_object_object_get_ex(cfg, "rom_folders", &folders) && json_object_is_type(folders, json_type_object)) {
+            json_object_object_foreach(folders, key, val) {
+                (void)key;
+                const char* v = json_object_get_string(val);
+                n += v && *v;
+            }
+        }
+        json_object_put(cfg);
+    }
+    return n;
 }
 }  // namespace
 
@@ -169,6 +170,32 @@ void SettingsScreen::pressUpdate() {
     }
 }
 
+// ===================== Account and folder lines ===================== //
+// What these rows show is read from files (SD card): on a worker, when Settings opens and when it
+// is back on top after a screen it opened (which may have changed it). Never on the UI thread.
+void SettingsScreen::refreshFacts() {
+    std::weak_ptr<Facts> weak = facts_;
+    const std::string config = configPath();
+    std::thread([weak, config]() {
+        Facts f;
+        f.archive = ArchiveAccount::IsLoggedIn();
+        f.archiveName = f.archive ? ArchiveAccount::ScreenName() : "";
+        f.vimm = VimmAccount::HasSession();
+        f.customFolders = countCustomFolders(config);
+        f.packs = Art::Packs().Installed().size();
+        f.known = true;
+        if (auto out = weak.lock()) {
+            std::lock_guard<std::mutex> l(out->m);
+            out->archive = f.archive;
+            out->archiveName = f.archiveName;
+            out->vimm = f.vimm;
+            out->customFolders = f.customFolders;
+            out->packs = f.packs;
+            out->known = true;
+        }
+    }).detach();
+}
+
 // ===================== The cache ===================== //
 std::string SettingsScreen::CacheDir() { return Platform::AppPath("cache"); }
 
@@ -199,7 +226,7 @@ void SettingsScreen::clearCache() {
     const bool fake = (bool)actions_.cacheBytes;   // fixtures: nothing is deleted
     std::thread([weak, fake]() {
         bool ok = true;
-        long long left = 0;
+        long long left = 0;   // < 0: keep the size shown (nothing was deleted)
         if (!fake) {
             const std::string dir = CacheDir();
             // Only ever the app's own cache folder (never "/cache" if the app folder were unknown).
@@ -210,14 +237,18 @@ void SettingsScreen::clearCache() {
                 mkdir(dir.c_str(), 0755);
                 mkdir((dir + "/images").c_str(), 0755);
                 left = SettingsModel::DirBytes(dir);
+                std::cerr << "[Settings] cache cleared" << (ok ? "" : " (some files couldn't be removed)") << std::endl;
+            } else {
+                ok = false;
+                left = -1;
+                std::cerr << "[Settings] cache not cleared: the app folder is unknown" << std::endl;
             }
-            std::cerr << "[Settings] cache cleared" << (ok ? "" : " (some files couldn't be removed)") << std::endl;
         }
         if (auto c = weak.lock()) {
             std::lock_guard<std::mutex> l(c->m);
             c->clearing = false;
             c->failed = !ok;
-            c->bytes = left;
+            if (left >= 0) c->bytes = left;
         }
     }).detach();
 }
@@ -226,6 +257,7 @@ void SettingsScreen::clearCache() {
 SettingsScreen::SettingsScreen(Actions actions) : actions_(std::move(actions)) {
     android_ = std::string(Platform::Name()) == "Android";
     refreshCacheSize();
+    refreshFacts();
     // The start-up check's result, once: an update it found can be downloaded from here.
     if (!actions_.offline && UpdateChecker::hasCheckedForUpdates()) {
         auto f = UpdateFlow::Get();
@@ -246,7 +278,16 @@ SettingsScreen::SettingsScreen(Actions actions) : actions_(std::move(actions)) {
 std::vector<SettingsList::Group> SettingsScreen::buildRows() {
     using K = SettingsList::Kind;
     const ui::Prefs& prefs = ui::Prefs::Instance();
-    const Slow& s = slow();
+    Facts s;
+    {
+        std::lock_guard<std::mutex> l(facts_->m);
+        s.archive = facts_->archive;
+        s.archiveName = facts_->archiveName;
+        s.vimm = facts_->vimm;
+        s.customFolders = facts_->customFolders;
+        s.packs = facts_->packs;
+        s.known = facts_->known;
+    }
     const SettingsModel::UpdateView uv = updateView();
     long long cacheBytes;
     bool clearing, failed;
@@ -296,13 +337,15 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
                     break;
                 case RowId::Accent: {
                     const Theme& th = Theme::getInstance();
+                    const auto& presets = Theme::accentPresets();
                     it.swatches.push_back(Theme::preset(th.getCurrentThemeId()).accentPrimary);   // the theme's own
-                    for (size_t i = 0; i < Theme::accentPresets().size(); ++i) {
-                        it.swatches.push_back(Theme::accentPresets()[i].color);
-                        if (th.accentId() == Theme::accentPresets()[i].id) it.selected = (int)i + 1;
+                    const std::vector<int> shown = shownAccents();
+                    for (size_t k = 0; k < shown.size(); ++k) {
+                        it.swatches.push_back(presets[shown[k]].color);
+                        if (th.accentId() == presets[shown[k]].id) it.selected = (int)k + 1;
                     }
                     it.sub = it.selected == 0 ? "Glow, focus and buttons: the theme's own"
-                                              : std::string("Glow, focus and buttons: ") + Theme::accentPresets()[it.selected - 1].name;
+                                              : std::string("Glow, focus and buttons: ") + presets[shown[it.selected - 1]].name;
                     break;
                 }
                 case RowId::ReduceEffects:
@@ -348,6 +391,10 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
                     it.sub = "What's new in Plunder";
                     break;
             }
+            // The account / folder lines until the worker has read them (a moment): "…", never a wrong state.
+            const bool fact = row.id == RowId::InternetArchive || row.id == RowId::Vimm || row.id == RowId::RomFolders ||
+                              row.id == RowId::Artwork;
+            if (fact && !s.known) it.sub = "\xE2\x80\xA6";
             group.items.push_back(std::move(it));
         }
         out.push_back(std::move(group));
@@ -368,7 +415,8 @@ void SettingsScreen::apply(const SettingsList::Change& c) {
         case RowId::Theme: if (actions_.openThemes) actions_.openThemes(); break;
         case RowId::Accent: {
             const auto& presets = Theme::accentPresets();
-            Theme::getInstance().setAccent(c.value <= 0 || c.value > (int)presets.size() ? "" : presets[c.value - 1].id);
+            const std::vector<int> shown = shownAccents();   // swatch k > 0 is presets[shown[k - 1]]
+            Theme::getInstance().setAccent(c.value <= 0 || c.value > (int)shown.size() ? "" : presets[shown[c.value - 1]].id);
             break;
         }
         case RowId::ReduceEffects:
@@ -393,7 +441,11 @@ void SettingsScreen::apply(const SettingsList::Change& c) {
         case RowId::CheckUpdates: pressUpdate(); break;
         case RowId::PatchNotes: if (actions_.openPatchNotes) actions_.openPatchNotes(); break;
     }
-    slow().at = 0;   // re-read what a sub-screen may change
+    // A screen opened from here may change the account / folder lines: re-read them on return.
+    switch ((RowId)c.key) {
+        case RowId::InternetArchive: case RowId::Vimm: case RowId::RomFolders: case RowId::Artwork: refreshOnReturn_ = true; break;
+        default: break;
+    }
 }
 
 void SettingsScreen::showForScreenshot(const std::string& what) {
@@ -445,6 +497,8 @@ void SettingsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
 // ===================== Drawing ===================== //
 void SettingsScreen::render(SDL_Renderer* r, TTF_Font*) {
     renderer_ = r;
+    // Only the top screen renders: the first frame after a screen opened from here closed.
+    if (refreshOnReturn_) { refreshOnReturn_ = false; refreshFacts(); }
     list_.setGroups(buildRows());
     const ui::LayoutInfo& L = ui::Layout();
     ui::Backdrop(r, nullptr);

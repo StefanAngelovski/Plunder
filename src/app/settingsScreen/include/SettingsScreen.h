@@ -52,6 +52,16 @@ private:
         bool failed = false;    // the last clear left something behind
     };
 
+    // The account / folder lines (files on the SD card), read on a worker (refreshFacts).
+    struct Facts {
+        std::mutex m;
+        bool known = false;
+        bool archive = false, vimm = false;
+        std::string archiveName;
+        size_t customFolders = 0, packs = 0;
+    };
+    void refreshFacts();
+
     std::vector<SettingsList::Group> buildRows();
     void apply(const SettingsList::Change& c);
     void refreshCacheSize();
@@ -62,6 +72,8 @@ private:
     Actions actions_;
     SettingsList list_;
     std::shared_ptr<CacheState> cache_ = std::make_shared<CacheState>();
+    std::shared_ptr<Facts> facts_ = std::make_shared<Facts>();
+    bool refreshOnReturn_ = false;   // a screen opened from here: re-read the facts when back on top
     bool confirmClear_ = false;
     int dialogFocus_ = 0;
     bool android_ = false;

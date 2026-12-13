@@ -24,15 +24,6 @@ using namespace UiUtils;
 namespace {
 constexpr int kTapBack = 100, kTapRow = 1000;   // row i: kTapRow + i
 
-void clipTo(SDL_Renderer* r, SDL_Rect want, const SDL_Rect& band) {
-    SDL_Rect both;
-    if (!SDL_IntersectRect(&want, &band, &both)) both = SDL_Rect{want.x, want.y, 0, 0};
-    SDL_RenderSetClipRect(r, &both);
-}
-void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
-    SDL_Rect both;
-    if (SDL_IntersectRect(&rect, &band, &both)) Touch::AddItem(both, id);
-}
 }  // namespace
 
 ThemesScreen::ThemesScreen(std::function<void()> onBack) : onBack_(std::move(onBack)) {
@@ -124,7 +115,7 @@ void ThemesScreen::render(SDL_Renderer* r, TTF_Font*) {
     const int dotsW = 4 * dot + 3 * dotGap;
     const int chipW = ui::ChipWidth("Active");
     const int rowW = W - 2 * M;
-    clipTo(r, band, band);
+    ui::ClipTo(r, band, band);
     for (size_t i = 0; i < themes_.size(); ++i) {
         const SDL_Rect row{M, band.y + inset + (int)i * (rowH + gap) - off, rowW, rowH};
         if (row.y + row.h < band.y || row.y > band.y + band.h) continue;
@@ -133,7 +124,7 @@ void ThemesScreen::render(SDL_Renderer* r, TTF_Font*) {
         const int trailing = dotsW + ui::space::s4 + chipW;
         ui::ListRow(r, row, nullptr, themes_[i].name, themes_[i].line, {}, -1, (int)i == focus_, whole ? kTapRow + (int)i : -1, "",
                     trailing);
-        if (!whole) touchIn(row, band, kTapRow + (int)i);
+        if (!whole) ui::TouchIn(row, band, kTapRow + (int)i);
         const SDL_Rect text = ui::ListRowTextArea(row, false, {}, trailing);
         int x = text.x + text.w + 6;
         const int cy = row.y + row.h / 2;
