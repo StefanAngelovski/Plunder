@@ -57,11 +57,12 @@ bool MenuApplication::initialize() {
     // The built-in browser (checks, trailers) lives inside the window through X11: under Wayland
     // that's XWayland. Without an X display (or SDL_VIDEODRIVER set) SDL picks as usual and the
     // browser stays off.
+    // (The SDL_VIDEODRIVER variable, not the hint: SDL before 2.0.22, as on Ubuntu 22.04, has no hint.)
     const bool triedX11 = !SDL_getenv("SDL_VIDEODRIVER") && SDL_getenv("DISPLAY");
-    if (triedX11) SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
+    if (triedX11) setenv("SDL_VIDEODRIVER", "x11", 1);
     // The pad still reaches Plunder while a page has the keyboard focus.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    if (triedX11 && SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) SDL_SetHint(SDL_HINT_VIDEODRIVER, "");
+    if (triedX11 && SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) unsetenv("SDL_VIDEODRIVER");
 #endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0 || TTF_Init() == -1 || IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG) == 0) {
         std::cerr << "Initialization Error" << std::endl;

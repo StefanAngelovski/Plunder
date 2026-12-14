@@ -123,7 +123,7 @@ jobs:
         run: |
           # The repo goes to /src: the image keeps its own tools in /app.
           docker run --rm --privileged -v "$PWD":/src -w /src \
-            ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08 packaging/linux/build-flatpak.sh
+            ghcr.io/flathub-infra/flatpak-github-actions:gnome-47 packaging/linux/build-flatpak.sh
           cp build/flatpak/Plunder.flatpak Plunder.flatpak
           ls -la Plunder.flatpak
 

@@ -3,7 +3,7 @@
 # the flatpak builder image, which needs --privileged for flatpak-builder's sandbox. Not at /app:
 # the image keeps its own tools there.
 #   docker run --rm --privileged -v "$PWD":/src -w /src \
-#       ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08 packaging/linux/build-flatpak.sh
+#       ghcr.io/flathub-infra/flatpak-github-actions:gnome-47 packaging/linux/build-flatpak.sh
 # Install it with: flatpak install --user Plunder.flatpak
 set -euo pipefail
 cd "$(dirname "$0")/../.."

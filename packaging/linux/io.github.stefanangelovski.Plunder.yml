@@ -1,19 +1,27 @@
 # Plunder's Flatpak (packaging/linux/build-flatpak.sh builds it into a single-file bundle).
-# The freedesktop runtime has SDL2 (+ttf, image, mixer), curl, libarchive, libwebp and zlib;
-# json-c is built here.
+# The GNOME runtime (built on the freedesktop one) has SDL2 (+ttf, image, mixer), curl, libarchive,
+# libwebp, zlib, GTK 3 and WebKitGTK (the built-in browser); json-c is built here. The browser sits
+# inside Plunder's window through X11 (XWayland on a Wayland desktop), hence x11, not fallback-x11.
 app-id: io.github.stefanangelovski.Plunder
-runtime: org.freedesktop.Platform
-runtime-version: '24.08'
-sdk: org.freedesktop.Sdk
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
 command: plunder
 finish-args:
   - --share=network
   - --share=ipc
-  - --socket=wayland
-  - --socket=fallback-x11
+  - --socket=x11
   - --socket=pulseaudio
   - --device=all            # game controllers
   - --filesystem=home       # ~/Emulation/roms and any ROM folder chosen in Settings
+# H.264 for trailers (Steam's are H.264): the runtime's full FFmpeg, as GStreamer's codec.
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-path: .
+cleanup-commands:
+  - mkdir -p /app/lib/ffmpeg
 modules:
   - name: json-c
     buildsystem: cmake-ninja

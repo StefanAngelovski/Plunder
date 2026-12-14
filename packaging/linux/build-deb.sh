@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds build/deb/plunder_<version>_<arch>.deb from the repo (run from its root, in the image
-# from packaging/linux/Dockerfile.deb). Depends: is worked out by dpkg-shlibdeps from the binary.
+# from packaging/linux/Dockerfile.deb). Depends: is worked out by dpkg-shlibdeps from the binary;
+# Recommends: the GStreamer codecs the built-in browser plays trailers with.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/^#define PLUNDER_VERSION "\(.*\)"/\1/p' src/Version.h)
@@ -24,6 +25,7 @@ Architecture: $arch
 Maintainer: Plunder <https://github.com/StefanAngelovski/Plunder>
 Installed-Size: $size
 Depends: $depends, ca-certificates
+Recommends: gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav
 Section: games
 Priority: optional
 Homepage: https://github.com/StefanAngelovski/Plunder

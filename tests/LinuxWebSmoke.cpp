@@ -2,6 +2,7 @@
 // Xvfb and two local web servers). Drives it with the SDL controller events a pad sends.
 #include <SDL2/SDL.h>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include "../src/platform/LinuxWeb.h"
 #include "../src/platform/Platform.h"
@@ -43,7 +44,7 @@ static bool waitFor(const std::string& js, int ms = 8000) {
 }
 
 int main() {
-    SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
+    setenv("SDL_VIDEODRIVER", "x11", 1);
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { std::printf("no X display: %s\n", SDL_GetError()); return 1; }
     SDL_Window* window = SDL_CreateWindow("Plunder", 0, 0, 1280, 720, SDL_WINDOW_SHOWN);
     Platform::AttachWindow(window);
