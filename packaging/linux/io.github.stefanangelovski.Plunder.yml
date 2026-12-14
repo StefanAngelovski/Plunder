@@ -1,0 +1,46 @@
+# Plunder's Flatpak (packaging/linux/build-flatpak.sh builds it into a single-file bundle).
+# The freedesktop runtime has SDL2 (+ttf, image, mixer), curl, libarchive, libwebp and zlib;
+# json-c is built here.
+app-id: io.github.stefanangelovski.Plunder
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: plunder
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=all            # game controllers
+  - --filesystem=home       # ~/Emulation/roms and any ROM folder chosen in Settings
+modules:
+  - name: json-c
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_STATIC_LIBS=OFF
+      - -DBUILD_TESTING=OFF
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - /lib/cmake
+    sources:
+      - type: archive
+        url: https://s3.amazonaws.com/json-c_releases/releases/json-c-0.18.tar.gz
+        sha256: 876ab046479166b869afc6896d288183bbc0e5843f141200c677b3e8dfb11724
+
+  - name: plunder
+    buildsystem: simple
+    build-commands:
+      - make PLATFORM=linux BUILD_ROOT=build/flatpak-app -j"$FLATPAK_BUILDER_N_JOBS"
+      - make PLATFORM=linux BUILD_ROOT=build/flatpak-app install PREFIX=/app
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - build
+          - android
+          - .superpowers
+          - .flatpak-builder
