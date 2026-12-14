@@ -95,6 +95,16 @@ constexpr bool kLinuxHandheld =
 // The device has its own gamepad (Trimui, Knulli handhelds; Android: a non-external
 // SOURCE_GAMEPAD input device, API 29+). Desktop builds: false.
 bool HasBuiltInGamepad();
+// Interface size Auto means Compact on this device in landscape: Trimui and Knulli builds, and
+// Android phones (not a TV, no built-in gamepad), where Handheld's controls are too small to tap.
+inline bool PrefersCompact() {
+#ifdef __ANDROID__
+    static const bool phone = !IsTv() && !HasBuiltInGamepad();
+    return phone;
+#else
+    return kLinuxHandheld;
+#endif
+}
 
 // // Asks the OS for an orientation (Android: setRequestedOrientation; Auto = follow the device).
 // Elsewhere nothing happens.

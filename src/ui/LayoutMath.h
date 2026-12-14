@@ -12,10 +12,10 @@ enum class SizeClass { Compact, Handheld, TV, Portrait };
 enum class SizeOverride { Auto, Compact, Handheld, TV };
 
 // Auto: Portrait when taller than wide; else TV on an Android TV or a short side of
-// 1200 px or more; Compact on Trimui and Knulli handhelds (linuxHandheld), below 600 px,
-// and on squarish screens up to 800 px (720x720 handhelds); else Handheld. A non-Auto
-// override replaces the landscape pick.
-SizeClass PickSizeClass(int pxW, int pxH, bool isTv, SizeOverride override, bool linuxHandheld = false);
+// 1200 px or more; Compact on Trimui and Knulli handhelds and on Android phones (compactDevice,
+// see Platform::PrefersCompact), below 600 px, and on squarish screens up to 800 px (720x720
+// handhelds); else Handheld. A non-Auto override replaces the landscape pick.
+SizeClass PickSizeClass(int pxW, int pxH, bool isTv, SizeOverride override, bool compactDevice = false);
 
 // The canvas in layout units, and how many real pixels one unit is.
 struct Canvas {

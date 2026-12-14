@@ -98,7 +98,7 @@ int main() {
     CHECK(pick(1280, 720) == SizeClass::Handheld);
     CHECK(pick(1920, 1080) == SizeClass::Handheld);
     CHECK(pick(3840, 2160) == SizeClass::TV);
-    // Trimui and Knulli builds: Auto is Compact on a landscape screen; a choice, portrait and TV still win.
+    // Trimui and Knulli builds and Android phones: Auto is Compact on a landscape screen; a choice, portrait and TV still win.
     CHECK(PickSizeClass(1280, 720, false, SizeOverride::Auto, true) == SizeClass::Compact);
     CHECK(PickSizeClass(1920, 1080, false, SizeOverride::Auto, true) == SizeClass::Compact);
     CHECK(PickSizeClass(1280, 720, false, SizeOverride::Handheld, true) == SizeClass::Handheld);

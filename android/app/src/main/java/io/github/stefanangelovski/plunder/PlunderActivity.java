@@ -154,10 +154,12 @@ public class PlunderActivity extends SDLActivity {
     /**
      * The intro video (res/raw/intro, from src/videos/Intro.mp4) over the app while
      * it starts, like launch.sh does on the handhelds. Skipped with any button or a
-     * tap, ends after at most 10 s, and is off when "Disable Intro" is set.
+     * tap, ends after at most 10 s, and is off when "Disable Intro" is set or the
+     * app starts in portrait (the video is landscape).
      */
     private void playIntro() {
         if (introDisabled()) return;
+        if (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) return;
         int id = getResources().getIdentifier("intro", "raw", getPackageName());
         if (id == 0) return;
         introView = new FrameLayout(this);

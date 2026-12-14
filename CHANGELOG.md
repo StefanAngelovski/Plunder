@@ -13,6 +13,13 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Fixes
+
+- **Bigger controls on phones.** Held sideways, Android phones now use the Compact layout, so buttons and the side menu are big enough to tap. Change it in Settings → Interface size.
+- **No intro when upright.** The intro video is skipped when Plunder starts in portrait.
+
 ## v4.0.0
 
 ### Improvements in this update

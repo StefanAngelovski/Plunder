@@ -4,7 +4,7 @@
 
 namespace ui {
 
-SizeClass PickSizeClass(int pxW, int pxH, bool isTv, SizeOverride override, bool linuxHandheld) {
+SizeClass PickSizeClass(int pxW, int pxH, bool isTv, SizeOverride override, bool compactDevice) {
     if (pxH > pxW) return SizeClass::Portrait;
     switch (override) {
         case SizeOverride::Compact: return SizeClass::Compact;
@@ -13,7 +13,7 @@ SizeClass PickSizeClass(int pxW, int pxH, bool isTv, SizeOverride override, bool
         case SizeOverride::Auto: break;
     }
     if (isTv || pxH >= 1200) return SizeClass::TV;
-    if (linuxHandheld) return SizeClass::Compact;
+    if (compactDevice) return SizeClass::Compact;
     const bool squarish = pxH <= 800 && pxW * 10 <= pxH * 11;   // 720x720
     if (pxH < 600 || squarish) return SizeClass::Compact;
     return SizeClass::Handheld;
