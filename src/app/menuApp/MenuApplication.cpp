@@ -398,6 +398,7 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             touchHorizontal_ = false;
             touchVx_ = 0.0f;
             touchEdge_ = ui::InEdgeZone(e.button.x);   // started at the left edge: may open the menu
+            if (!menuSystem->menuOpen()) if (auto screen = menuSystem->getCurrentScreen()) screen->touchDown(e.button.x, e.button.y);
             return true;
         case SDL_MOUSEMOTION:
             if (touchBar_) {

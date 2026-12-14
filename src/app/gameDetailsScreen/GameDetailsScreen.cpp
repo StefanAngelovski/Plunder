@@ -204,6 +204,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         else if (b == BUTTON_A) activate(nActions ? actionIds_[std::min(actionIdx_, nActions - 1)] : 0, menuSystem);
         else if (b == BUTTON_DPAD_DOWN) focusRow(nTiles ? 1 : 2);
     } else if (focusRow_ == 1) {
+        if (b == BUTTON_DPAD_LEFT || b == BUTTON_DPAD_RIGHT) { galleryFree_ = false; galleryVel_ = 0.0f; }
         if (b == BUTTON_DPAD_LEFT) galleryIdx_ = std::max(0, galleryIdx_ - 1);
         else if (b == BUTTON_DPAD_RIGHT) galleryIdx_ = std::min(std::max(0, nTiles - 1), galleryIdx_ + 1);
         else if (b == BUTTON_A && nTiles) {
@@ -778,8 +779,21 @@ void GameDetailsScreen::stepViewer(int dir) {
     viewerSlidePx_ = std::max(-(float)UiUtils::SCREEN_W, std::min(viewerSlidePx_, (float)UiUtils::SCREEN_W));
 }
 
+void GameDetailsScreen::touchDown(int x, int y) {
+    (void)x;
+    const int top = galleryTop_ - (int)std::lround(pageScroll_), bottom = galleryBottom_ - (int)std::lround(pageScroll_);
+    touchOnGallery_ = !viewerOpen_ && !stripTiles_.empty() && y >= top && y < bottom;
+    galleryVel_ = 0.0f;   // a finger on the row stops it sliding
+}
+
 bool GameDetailsScreen::dragX(int dxPixels) {
-    if (!viewerOpen_) return false;
+    if (!viewerOpen_) {
+        // The Media row, when it is wider than the screen.
+        if (!touchOnGallery_ || galleryMax_ <= 0.0f) return false;
+        galleryDragging_ = galleryFree_ = true;
+        galleryScroll_ = std::max(0.0f, std::min(galleryScroll_ - dxPixels, galleryMax_));
+        return true;
+    }
     viewerDragging_ = true;
     // One picture: it moves a little and springs back.
     viewerSlidePx_ += shotIndexes().size() > 1 ? dxPixels : dxPixels / 3.0f;
@@ -787,6 +801,12 @@ bool GameDetailsScreen::dragX(int dxPixels) {
 }
 
 void GameDetailsScreen::dragXEnd(float vx) {
+    if (galleryDragging_) {
+        galleryDragging_ = false;
+        galleryVel_ = -std::max(-6000.0f, std::min(vx, 6000.0f));
+        galleryTick_ = SDL_GetTicks();
+        return;
+    }
     if (!viewerDragging_) return;
     viewerDragging_ = false;
     if (shotIndexes().size() < 2) return;

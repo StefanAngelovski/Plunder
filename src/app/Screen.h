@@ -20,6 +20,9 @@ public:
     // Horizontal finger drag (UI pixels, + = finger moved right). False if the
     // screen doesn't follow drags sideways (a flick then becomes D-pad presses).
     virtual bool dragX(int dxPixels) { (void)dxPixels; return false; }
+    // A finger went down at (x, y) (UI pixels): before any dragX, so a screen can tell which
+    // part of it a sideways drag started on.
+    virtual void touchDown(int x, int y) { (void)x; (void)y; }
     // The finger lifted after dragX; `vx` = its speed in UI pixels per second.
     virtual void dragXEnd(float vx) { (void)vx; }
     // Called every frame before render (continuous input such as the analog stick).

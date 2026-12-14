@@ -149,7 +149,7 @@ int main() {
         CHECK(p.Load(path + ".missing"));   // a missing file is fine: all Auto
         CHECK(p.sizeOverride() == SizeOverride::Auto);
         CHECK(p.reduceEffects() == Tristate::Auto);
-        CHECK(p.rotation() == Rotation::Auto);
+        CHECK(p.rotation() == Rotation::Landscape);   // landscape unless chosen
     }
     {
         std::ofstream(path) << "{\"rom_folders\": {\"GBA\": \"/x\"}, \"other\": 7}";
@@ -184,7 +184,23 @@ int main() {
         CHECK(p.Load(path));
         CHECK(p.sizeOverride() == SizeOverride::Auto);
         CHECK(p.reduceEffects() == Tristate::Auto);
+        CHECK(p.rotation() == Rotation::Landscape);   // the old key's Auto is now Landscape
+    }
+    {
+        // The old "rotation" key: only a Portrait choice carries over; the new key wins.
+        std::ofstream(path) << "{\"rotation\": \"portrait\"}";
+        Prefs p;
+        CHECK(p.Load(path));
+        CHECK(p.rotation() == Rotation::Portrait);
+        std::ofstream(path) << "{\"rotation\": \"auto\"}";
+        CHECK(p.Load(path));
+        CHECK(p.rotation() == Rotation::Landscape);
+        std::ofstream(path) << "{\"rotation\": \"portrait\", \"screen_rotation\": \"auto\"}";
+        CHECK(p.Load(path));
         CHECK(p.rotation() == Rotation::Auto);
+        std::ofstream(path) << "{\"screen_rotation\": \"sideways\"}";
+        CHECK(p.Load(path));
+        CHECK(p.rotation() == Rotation::Landscape);
     }
     {
         // A config.json that doesn't parse is left byte-identical by Save.

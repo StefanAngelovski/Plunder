@@ -8,7 +8,8 @@ namespace ui {
 namespace {
 constexpr const char* kSize = "ui_size";
 constexpr const char* kReduce = "reduce_effects";
-constexpr const char* kRotation = "rotation";
+constexpr const char* kRotation = "screen_rotation";   // default Landscape
+constexpr const char* kOldRotation = "rotation";       // before 4.0.1: default Auto
 constexpr const char* kIntro = "disable_intro";
 
 const char* const kSizeNames[] = {"auto", "compact", "handheld", "tv"};
@@ -41,7 +42,15 @@ bool Prefs::Load(const std::string& path) {
     if (!json_object_is_type(cfg, json_type_object)) { json_object_put(cfg); return false; }
     size_ = (SizeOverride)readEnum(cfg, kSize, kSizeNames, 4);
     reduce_ = (Tristate)readEnum(cfg, kReduce, kTristateNames, 3);
-    rotation_ = (Rotation)readEnum(cfg, kRotation, kRotationNames, 3);
+    // Screen rotation: Landscape unless chosen (an unknown value too). The older key only keeps
+    // a Portrait choice: its Auto was the default, now Landscape.
+    json_object* rot = nullptr;
+    if (json_object_object_get_ex(cfg, kRotation, &rot)) {
+        const char* r = json_object_is_type(rot, json_type_string) ? json_object_get_string(rot) : "";
+        for (int i = 0; i < 3; ++i) if (std::strcmp(r, kRotationNames[i]) == 0) rotation_ = (Rotation)i;
+    } else if (readEnum(cfg, kOldRotation, kRotationNames, 3) == (int)Rotation::Portrait) {
+        rotation_ = Rotation::Portrait;
+    }
     json_object* intro = nullptr;
     introDisabled_ = json_object_object_get_ex(cfg, kIntro, &intro) && json_object_get_boolean(intro);
     json_object_put(cfg);

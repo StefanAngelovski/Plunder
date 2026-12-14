@@ -8,7 +8,8 @@ enum class Tristate { Auto, On, Off };
 enum class Rotation { Auto, Landscape, Portrait };
 
 // The interface preferences stored in config.json ("ui_size", "reduce_effects",
-// "rotation", "disable_intro"). Unknown or missing values read as Auto.
+// "screen_rotation", "disable_intro"). Unknown or missing values read as Auto, except the
+// rotation: Landscape (a Portrait choice in the older "rotation" key is kept).
 class Prefs {
 public:
     // The app's preferences (loaded from AppPath("config.json") by MenuApplication).
@@ -33,7 +34,7 @@ public:
 private:
     SizeOverride size_ = SizeOverride::Auto;
     Tristate reduce_ = Tristate::Auto;
-    Rotation rotation_ = Rotation::Auto;
+    Rotation rotation_ = Rotation::Landscape;
     bool introDisabled_ = false;
 };
 

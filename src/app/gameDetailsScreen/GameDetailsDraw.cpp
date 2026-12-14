@@ -477,12 +477,28 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         galleryTop_ = py;
         const int th = P.tileH, tw = th * 16 / 9, gap = portrait ? ui::space::s3 : L.gap + 4;
         const int n = (int)stripTiles_.size(), rowW = W - 2 * M, total = n * (tw + gap) - gap;
-        {
+        galleryMax_ = (float)std::max(0, total - rowW);
+        if (galleryFree_) {
+            // Moved by touch: a flick slides on and slows down; the focus stays on a tile in view.
+            const Uint32 now = SDL_GetTicks();
+            if (galleryVel_ != 0.0f && !galleryDragging_) {
+                const float dt = std::min(0.05f, (now - galleryTick_) / 1000.0f);
+                galleryScroll_ += galleryVel_ * dt;
+                galleryVel_ *= std::pow(0.02f, dt);
+                if (std::fabs(galleryVel_) < 30.0f || galleryScroll_ <= 0.0f || galleryScroll_ >= galleryMax_) galleryVel_ = 0.0f;
+            }
+            galleryTick_ = now;
+            galleryScroll_ = std::max(0.0f, std::min(galleryScroll_, galleryMax_));
+            const int step = tw + gap;
+            const int first = std::min(n - 1, (int)std::ceil(galleryScroll_ / step));
+            const int last = std::max(first, std::min(n - 1, (int)std::floor((galleryScroll_ + rowW - tw) / step)));
+            galleryIdx_ = std::max(first, std::min(galleryIdx_, last));
+        } else {
             float want = galleryScroll_;
             const float fx = (float)galleryIdx_ * (tw + gap);
             if (fx - want > rowW - tw) want = fx - (rowW - tw);
             if (fx < want) want = fx;
-            want = std::max(0.0f, std::min(want, (float)std::max(0, total - rowW)));
+            want = std::max(0.0f, std::min(want, galleryMax_));
             galleryScroll_ += (want - galleryScroll_) * 0.3f;
             if (std::fabs(want - galleryScroll_) < 0.5f) galleryScroll_ = want;
         }

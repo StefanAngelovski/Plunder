@@ -87,6 +87,13 @@ public class PlunderActivity extends SDLActivity {
         // SDL's surface keeps the focus; after key or D-pad input Android outlines the
         // focused view, a coloured frame round the whole screen. The app draws its own focus.
         if (mSurface != null) mSurface.setDefaultFocusHighlightEnabled(false);
+        // The saved Screen rotation, before the first frame (native code sets it again later).
+        if (!isTv()) {
+            String r = savedRotation();
+            setRequestedOrientation(r.equals("portrait") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : r.equals("auto") ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
         if (savedInstanceState == null) playIntro();
         requestFilesAccess();
         handleOpenDownloads(getIntent());
@@ -158,8 +165,8 @@ public class PlunderActivity extends SDLActivity {
      * app starts in portrait (the video is landscape).
      */
     private void playIntro() {
-        if (introDisabled()) return;
-        if (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) return;
+        if (introDisabled() || savedRotation().equals("portrait")) return;
+        if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) return;
         int id = getResources().getIdentifier("intro", "raw", getPackageName());
         if (id == 0) return;
         introView = new FrameLayout(this);
@@ -181,6 +188,13 @@ public class PlunderActivity extends SDLActivity {
         new Handler(Looper.getMainLooper()).postDelayed(this::endIntro, 10000);
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Turned upright while the intro plays (Screen rotation Auto): the video is landscape, stop it.
+        if (newConfig.orientation == Configuration.ORIENTATION_PORTRAIT) endIntro();
+    }
+
     private void endIntro() {
         if (introView == null) return;
         ViewGroup parent = (ViewGroup) introView.getParent();
@@ -188,16 +202,32 @@ public class PlunderActivity extends SDLActivity {
         introView = null;
     }
 
-    /** "disable_intro": true in the app's config.json (Settings > Disable Intro). */
-    private boolean introDisabled() {
+    /** The app's config.json, or an empty object. */
+    private JSONObject readConfig() {
         try {
             File config = new File(getFilesDir(), "config.json");
-            if (!config.exists()) return false;
+            if (!config.exists()) return new JSONObject();
             String text = new String(Files.readAllBytes(config.toPath()), StandardCharsets.UTF_8);
-            return new JSONObject(text).optBoolean("disable_intro", false);
+            return new JSONObject(text);
         } catch (Exception e) {
-            return false;
+            return new JSONObject();
         }
+    }
+
+    /** "disable_intro": true in the app's config.json (Settings > Disable Intro). */
+    private boolean introDisabled() {
+        return readConfig().optBoolean("disable_intro", false);
+    }
+
+    /**
+     * Settings > Screen rotation: "landscape", "auto" or "portrait", read like ui::Prefs::Load:
+     * "screen_rotation", else the older "rotation" key when it says "portrait", else landscape.
+     */
+    private String savedRotation() {
+        JSONObject cfg = readConfig();
+        String r = cfg.optString("screen_rotation", "");
+        if (r.equals("landscape") || r.equals("auto") || r.equals("portrait")) return r;
+        return cfg.optString("rotation", "").equals("portrait") ? "portrait" : "landscape";
     }
 
     // While the intro plays, buttons skip it instead of reaching the app.

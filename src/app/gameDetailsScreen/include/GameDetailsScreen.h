@@ -57,8 +57,9 @@ class GameDetailsScreen : public Screen {
         void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
         void handleTap(int id, MenuSystem& menuSystem) override;
         bool scrollBy(int dyPixels) override;
-        bool dragX(int dxPixels) override;          // the screenshot viewer follows the finger
+        bool dragX(int dxPixels) override;          // the screenshot viewer and the Media row follow the finger
         void dragXEnd(float vx) override;
+        void touchDown(int x, int y) override;
         void tick() override;
         // Drawn in place of the cover when the game has none (the site's logo).
         void setPlaceholderLogo(const std::string& path) { placeholderPath_ = path; }
@@ -174,6 +175,13 @@ class GameDetailsScreen : public Screen {
         std::vector<int> actionIds_;          // the action buttons as drawn: 0 Download, 6 Sources, 29 Trailer, 3 Remove
         int galleryIdx_ = 0;
         float galleryScroll_ = 0.0f;          // the gallery row's horizontal scroll
+        // Touch: the Media row scrolls with the finger and keeps sliding after a flick, until the
+        // D-pad moves its focus again (then it follows the focus).
+        bool galleryFree_ = false;            // scrolled by touch: don't pull it back to the focus
+        bool touchOnGallery_ = false, galleryDragging_ = false;
+        float galleryMax_ = 0.0f;             // the row's furthest scroll, measured while drawing
+        float galleryVel_ = 0.0f;             // flick speed, UI pixels per second
+        Uint32 galleryTick_ = 0;
         std::vector<int> stripTiles_;         // the gallery's tiles as drawn: a shot index, or -1 for the trailer
         void focusRow(int row);
         // The download screen (Android): the trailer behind the download's progress.
