@@ -21,6 +21,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Typing on Linux PCs.** Search and other fields take your keyboard directly (Backspace deletes, Enter or Esc finishes, Ctrl+V pastes). The on-screen keyboard only shows while a controller is connected.
 - **Card trailers start halfway through**, past the opening logos.
 - **Zoom on Linux PCs.** Plunder's window now uses the screen like a desktop app: smaller text, more cards per row and a slimmer header. Settings has a Zoom slider (50% to 200%), and Ctrl + / Ctrl − / Ctrl 0 or Ctrl and the mouse wheel zoom like in a browser.
+- **Web pages no longer stay grey on some Linux PCs.** Pages inside Plunder are drawn without the GPU, which some graphics drivers couldn't show inside Plunder's window (`PLUNDER_WEB_GPU=1` turns the GPU back on).
 - **The download screen on Linux.** Starting a download, or pressing the trailer button while one runs, now opens the download screen with the trailer behind it (its page was missing from the Linux build).
 - **FitGirl, Vimm's check and trailers on Linux.** Web pages open inside Plunder's window, as on Android, so FitGirl Repacks is listed, Vimm's "are you human" check can be passed, and trailers play (full screen and muted in game cards). Everything works with a controller. On a web page, the left stick or D-pad moves a pointer, A clicks, the right stick scrolls, B goes back and Start closes. In a trailer, A plays or pauses, Y mutes and B closes.
 

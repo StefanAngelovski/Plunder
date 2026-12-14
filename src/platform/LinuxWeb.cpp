@@ -211,6 +211,7 @@ gboolean onLoadFailed(WebKitWebView* v, WebKitLoadEvent, gchar* uri, GError* err
     if (g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
         g_error_matches(error, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE))
         return FALSE;
+    SDL_Log("[LinuxWeb] page failed to load: %s", error ? error->message : "?");
     const std::string html =
         "<!DOCTYPE html><html><body style=\"margin:0;height:100vh;display:flex;align-items:center;justify-content:center;"
         "background:#051216;color:#e6f4f1;font:18px system-ui,sans-serif;text-align:center\"><div>"
@@ -221,6 +222,7 @@ gboolean onLoadFailed(WebKitWebView* v, WebKitLoadEvent, gchar* uri, GError* err
 }
 
 void onLoadChanged(WebKitWebView* v, WebKitLoadEvent ev, gpointer) {
+    if (ev == WEBKIT_LOAD_FINISHED) SDL_Log("[LinuxWeb] page loaded");
     if (ev != WEBKIT_LOAD_FINISHED || v != view()) return;
     if (S().page.onLoaded) {
         auto f = S().page.onLoaded;   // may close the page
@@ -239,6 +241,11 @@ gboolean onDecide(WebKitWebView*, WebKitPolicyDecision* d, WebKitPolicyDecisionT
     return FALSE;
 }
 
+bool gpuAllowed() {
+    const char* e = std::getenv("PLUNDER_WEB_GPU");
+    return e && *e == '1';
+}
+
 GtkWidget* newView() {
     WebKitWebsitePolicies* policies = webkit_website_policies_new_with_policies("autoplay", WEBKIT_AUTOPLAY_ALLOW, nullptr);
     GtkWidget* v = GTK_WIDGET(g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", S().context, "website-policies", policies, nullptr));
@@ -247,6 +254,13 @@ GtkWidget* newView() {
     webkit_settings_set_enable_javascript(st, TRUE);
     webkit_settings_set_media_playback_requires_user_gesture(st, FALSE);
     webkit_settings_set_enable_fullscreen(st, FALSE);
+    // Drawn without the GPU: inside another program's X window, GPU compositing leaves pages blank
+    // (grey) on some drivers. PLUNDER_WEB_GPU=1 keeps WebKit's default.
+    if (!gpuAllowed()) webkit_settings_set_hardware_acceleration_policy(st, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+    g_signal_connect(v, "web-process-terminated", G_CALLBACK(+[](WebKitWebView*, WebKitWebProcessTerminationReason r, gpointer) {
+        SDL_Log("[LinuxWeb] the page's web process ended (%s)", r == WEBKIT_WEB_PROCESS_CRASHED ? "crashed"
+                : r == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT ? "out of memory" : "terminated");
+    }), nullptr);
     // No pop-up windows: the "create" signal isn't handled, so window.open opens nothing.
     return v;
 }
@@ -372,6 +386,8 @@ void Attach(SDL_Window* window) {
     }
     if (!std::getenv("DISPLAY")) return;
     gdk_set_allowed_backends("x11");
+    // WebKit's GPU frame sharing (DMA-BUF) shows blank pages under XWayland on some drivers (NVIDIA).
+    if (!gpuAllowed()) setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0);
     if (!gtk_init_check(nullptr, nullptr)) {
         SDL_Log("[LinuxWeb] GTK failed to start: no built-in browser");
         return;
