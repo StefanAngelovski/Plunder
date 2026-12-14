@@ -1,0 +1,11 @@
+# Builds Plunder's .deb (packaging/linux/build-deb.sh). Ubuntu 22.04: the .deb then installs on
+# Ubuntu 22.04 and newer and Debian 12 and newer (its glibc and libraries are the oldest of those).
+#   docker build -t plunder-deb -f packaging/linux/Dockerfile.deb packaging/linux
+#   docker run --rm -v "$PWD":/app -w /app plunder-deb packaging/linux/build-deb.sh
+FROM ubuntu:22.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config dpkg-dev ca-certificates \
+        libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsdl2-mixer-dev \
+        libjson-c-dev libcurl4-openssl-dev libarchive-dev libwebp-dev zlib1g-dev \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
