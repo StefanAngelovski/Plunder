@@ -14,7 +14,7 @@ const std::string kDot = " \xC2\xB7 ";
 const std::string kEllipsis = "\xE2\x80\xA6";
 }  // namespace
 
-std::vector<Group> Groups(bool android) {
+std::vector<Group> Groups(bool android, bool desktop) {
     std::vector<Group> out;
     Group ui{"Interface", {
         {RowId::InterfaceSize, "Interface size", Control::Choice},
@@ -24,6 +24,7 @@ std::vector<Group> Groups(bool android) {
         {RowId::Accent, "Accent colour", Control::Swatches},
         {RowId::ReduceEffects, "Reduce effects", Control::Choice},
     }};
+    if (desktop) ui.rows[0] = {RowId::Zoom, "Zoom", Control::Slider};
     if (android) ui.rows.push_back({RowId::Rotation, "Screen rotation", Control::Choice});
     ui.rows.push_back({RowId::IntroVideo, "Intro video", Control::Toggle});
     out.push_back(ui);
@@ -50,6 +51,11 @@ std::vector<std::string> ChoiceLabels(RowId id) {
         case RowId::CoverShape: return {"Wide", "Square", "Portrait"};
         case RowId::ReduceEffects: return {"Auto", "On", "Off"};
         case RowId::Rotation: return {"Auto", "Landscape", "Portrait"};
+        case RowId::Zoom: {
+            std::vector<std::string> out;
+            for (int z : ui::ZoomSteps()) out.push_back(std::to_string(z) + "%");
+            return out;
+        }
         default: return {};
     }
 }

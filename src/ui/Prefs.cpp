@@ -11,6 +11,7 @@ constexpr const char* kReduce = "reduce_effects";
 constexpr const char* kRotation = "screen_rotation";   // default Landscape
 constexpr const char* kOldRotation = "rotation";       // before 4.0.1: default Auto
 constexpr const char* kIntro = "disable_intro";
+constexpr const char* kZoom = "ui_zoom";
 
 const char* const kSizeNames[] = {"auto", "compact", "handheld", "tv"};
 const char* const kTristateNames[] = {"auto", "on", "off"};
@@ -51,6 +52,9 @@ bool Prefs::Load(const std::string& path) {
     } else if (readEnum(cfg, kOldRotation, kRotationNames, 3) == (int)Rotation::Portrait) {
         rotation_ = Rotation::Portrait;
     }
+    json_object* zoom = nullptr;
+    if (json_object_object_get_ex(cfg, kZoom, &zoom) && json_object_is_type(zoom, json_type_int))
+        zoom_ = ZoomStep(json_object_get_int(zoom), 0);
     json_object* intro = nullptr;
     introDisabled_ = json_object_object_get_ex(cfg, kIntro, &intro) && json_object_get_boolean(intro);
     json_object_put(cfg);
@@ -71,6 +75,7 @@ bool Prefs::Save(const std::string& path) const {
     writeEnum(cfg, kReduce, kTristateNames[(int)reduce_]);
     writeEnum(cfg, kRotation, kRotationNames[(int)rotation_]);
     json_object_object_add(cfg, kIntro, json_object_new_boolean(introDisabled_));
+    json_object_object_add(cfg, kZoom, json_object_new_int(zoom_));
     // Write beside the file and rename, so a failed write never leaves config.json half-written.
     const std::string tmp = path + ".tmp";
     bool ok = json_object_to_file_ext(tmp.c_str(), cfg, JSON_C_TO_STRING_PRETTY) == 0;

@@ -122,6 +122,17 @@ inline bool PrefersCompact() {
 #endif
 }
 
+// A PC window (Linux, not a Steam Deck): Settings has Zoom, Ctrl + / Ctrl - zoom, and the
+// canvas follows the window's pixels (MakeDesktopLayout) instead of a 720-unit screen.
+inline bool IsDesktopWindow() {
+#if defined(PLUNDER_PLATFORM_LINUX)
+    static const bool desk = !HasBuiltInGamepad();
+    return desk;
+#else
+    return false;
+#endif
+}
+
 // // Asks the OS for an orientation (Android: setRequestedOrientation; Auto = follow the device).
 // Elsewhere nothing happens.
 void SetRotation(ui::Rotation rotation);

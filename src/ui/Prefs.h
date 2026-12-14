@@ -28,6 +28,9 @@ public:
     Rotation rotation() const { return rotation_; }
     void setRotation(Rotation v) { rotation_ = v; }
     // "disable_intro" (true: launch.sh and the Android activity skip the intro video).
+    // "ui_zoom": a PC window's zoom in percent, one of ZoomSteps() (default 100).
+    int zoom() const { return zoom_; }
+    void setZoom(int percent) { zoom_ = ZoomStep(percent, 0); }
     bool introDisabled() const { return introDisabled_; }
     void setIntroDisabled(bool v) { introDisabled_ = v; }
 
@@ -36,6 +39,7 @@ private:
     Tristate reduce_ = Tristate::Auto;
     Rotation rotation_ = Rotation::Landscape;
     bool introDisabled_ = false;
+    int zoom_ = 100;
 };
 
 // The orientation to ask the OS for: Auto on a device with its own gamepad (a handheld) means

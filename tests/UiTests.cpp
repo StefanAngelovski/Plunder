@@ -133,6 +133,47 @@ int main() {
     CHECK(MakeLayout(SizeClass::Portrait, 1080, 2400).marginX == 24);
     CHECK(MakeLayout(SizeClass::Compact, 640, 480).canvas.unitsW == 720);
 
+    // --- Desktop zoom (a PC window): browser-like steps; 100% is one unit per pixel (x base) ---
+    CHECK(ZoomSteps().front() == 50 && ZoomSteps().back() == 200);
+    CHECK(ZoomStep(100, 1) == 110);
+    CHECK(ZoomStep(100, -1) == 90);
+    CHECK(ZoomStep(200, 1) == 200);
+    CHECK(ZoomStep(50, -1) == 50);
+    CHECK(ZoomStep(105, 1) == 110);     // off-step values move to the next step their way
+    CHECK(ZoomStep(105, -1) == 100);
+    CHECK(ZoomStep(105, 0) == 100);     // 0: the nearest step (a tie goes down)
+    CHECK(ZoomStep(30, 0) == 50);
+    CHECK(ZoomStep(999, 0) == 200);
+    CHECK(ZoomIndex(100) == 5 && ZoomSteps()[ZoomIndex(100)] == 100);
+    CHECK(ZoomIndex(104) == 5);
+    CHECK(std::abs(DesktopBaseScale(1080) - 1.0f) < 1e-4);
+    CHECK(std::abs(DesktopBaseScale(1440) - 1.0f) < 1e-4);
+    CHECK(std::abs(DesktopBaseScale(2160) - 1.5f) < 1e-4);
+    CHECK(std::abs(DesktopBaseScale(0) - 1.0f) < 1e-4);
+    auto desk = [](int w, int h, float base, int zoom, int uw, int uh) {
+        const Canvas k = DesktopCanvas(w, h, base, zoom);
+        return k.unitsW == uw && k.unitsH == uh;
+    };
+    CHECK(desk(1920, 1080, 1.0f, 100, 1920, 1080));
+    CHECK(desk(1920, 1160, 1.0f, 100, 1920, 1160));
+    CHECK(desk(1920, 1080, 1.0f, 150, 1280, 720));
+    CHECK(desk(1280, 720, 1.0f, 50, 2560, 1440));
+    CHECK(desk(3840, 2160, 1.5f, 100, 2560, 1440));
+    CHECK(desk(800, 450, 1.0f, 100, 960, 540));       // never under 540 units tall: zooms out to fit
+    CHECK(std::abs(DesktopCanvas(800, 450, 1.0f, 100).pxPerUnit - 450.0f / 540.0f) < 1e-4);
+    CHECK(desk(10000, 1000, 1.0f, 100, 4000, 1000));  // ultra-wide: width clamped
+    CHECK(std::abs(DesktopCanvas(1920, 1080, 1.0f, 125).pxPerUnit - 1.25f) < 1e-4);
+    {
+        const LayoutInfo d = MakeDesktopLayout(1920, 1080, 1.0f, 100);
+        CHECK(d.desktop && d.cls == SizeClass::Handheld);
+        CHECK(d.canvas.unitsW == 1920 && d.canvas.unitsH == 1080);
+        CHECK(d.headerH < MakeLayout(SizeClass::Handheld, 1280, 720).headerH);   // a slimmer header
+        CHECK(!MakeLayout(SizeClass::Handheld, 1280, 720).desktop);
+        CHECK(MakeDesktopLayout(800, 450, 1.0f, 100).cls == SizeClass::Compact);   // a small window
+        CHECK(MakeDesktopLayout(1000, 1600, 1.0f, 100).cls == SizeClass::Portrait); // taller than wide
+        CHECK(MakeDesktopLayout(1000, 1600, 1.0f, 100, true).tabBarH == kTabBarHeight);
+    }
+
     // Layout() is the single source of the current class; Font() follows it.
     CHECK(Layout().cls == SizeClass::Handheld);
     SetLayout(MakeLayout(SizeClass::TV, 3840, 2160));
@@ -150,6 +191,7 @@ int main() {
         CHECK(p.sizeOverride() == SizeOverride::Auto);
         CHECK(p.reduceEffects() == Tristate::Auto);
         CHECK(p.rotation() == Rotation::Landscape);   // landscape unless chosen
+        CHECK(p.zoom() == 100);
     }
     {
         std::ofstream(path) << "{\"rom_folders\": {\"GBA\": \"/x\"}, \"other\": 7}";
@@ -163,6 +205,11 @@ int main() {
         CHECK(q.sizeOverride() == SizeOverride::TV);
         CHECK(q.reduceEffects() == Tristate::On);
         CHECK(q.rotation() == Rotation::Portrait);
+        CHECK(q.zoom() == 100);
+        q.setZoom(125);
+        CHECK(q.Save(path));
+        Prefs z;
+        CHECK(z.Load(path) && z.zoom() == 125);
         p.setSizeOverride(SizeOverride::Compact);
         p.setReduceEffects(Tristate::Off);
         p.setRotation(Rotation::Landscape);
@@ -179,12 +226,13 @@ int main() {
         CHECK(ss.str().find("\"other\"") != std::string::npos);
     }
     {
-        std::ofstream(path) << "{\"ui_size\": \"huge\", \"reduce_effects\": 5, \"rotation\": \"sideways\"}";
+        std::ofstream(path) << "{\"ui_size\": \"huge\", \"reduce_effects\": 5, \"rotation\": \"sideways\", \"ui_zoom\": 333}";
         Prefs p;
         CHECK(p.Load(path));
         CHECK(p.sizeOverride() == SizeOverride::Auto);
         CHECK(p.reduceEffects() == Tristate::Auto);
         CHECK(p.rotation() == Rotation::Landscape);   // the old key's Auto is now Landscape
+        CHECK(p.zoom() == 200);   // snapped to a step
     }
     {
         // The old "rotation" key: only a Portrait choice carries over; the new key wins.
@@ -901,6 +949,11 @@ int main() {
               "[Sources and accounts]Internet Archive;Vimm's Lair;"
               "[Storage]ROM folders;Artwork;Clear cache;"
               "[About]Check for updates;Patch notes;");
+        // A PC: Zoom (a slider) instead of Interface size.
+        CHECK(names(Groups(false, true)).find("[Interface]Zoom;Card size;") == 0);
+        for (const auto& r : Groups(false, true)[0].rows)
+            if (r.id == RowId::Zoom) CHECK(r.control == Control::Slider && ChoiceLabels(r.id).size() == ZoomSteps().size());
+        CHECK(ChoiceLabels(RowId::Zoom).front() == "50%" && ChoiceLabels(RowId::Zoom)[5] == "100%");
         const auto android = Groups(true);
         CHECK(names(android).find("Reduce effects;Screen rotation;Intro video;") != std::string::npos);
         CHECK(android.size() == 4 && android[0].rows.size() == 8);

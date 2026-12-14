@@ -50,6 +50,59 @@ LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar) {
     return l;
 }
 
+const std::vector<int>& ZoomSteps() {
+    static const std::vector<int> steps{50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200};
+    return steps;
+}
+
+int ZoomIndex(int percent) {
+    const std::vector<int>& s = ZoomSteps();
+    int best = 0;
+    for (int i = 1; i < (int)s.size(); ++i)
+        if (std::abs(s[i] - percent) < std::abs(s[best] - percent)) best = i;
+    return best;
+}
+
+int ZoomStep(int percent, int delta) {
+    const std::vector<int>& s = ZoomSteps();
+    if (delta > 0) {
+        for (int v : s) if (v > percent) return v;
+        return s.back();
+    }
+    if (delta < 0) {
+        for (auto it = s.rbegin(); it != s.rend(); ++it) if (*it < percent) return *it;
+        return s.front();
+    }
+    return s[ZoomIndex(percent)];
+}
+
+float DesktopBaseScale(int displayH) { return std::max(1.0f, displayH / 1440.0f); }
+
+Canvas DesktopCanvas(int pxW, int pxH, float basePpu, int zoomPercent) {
+    pxW = std::max(pxW, 1);
+    pxH = std::max(pxH, 1);
+    float ppu = std::max(0.1f, basePpu) * ZoomStep(zoomPercent, 0) / 100.0f;
+    int h = (int)std::lround(pxH / ppu);
+    if (h < 540) { h = 540; ppu = pxH / 540.0f; }
+    const int w = (int)std::lround(pxW / ppu);
+    return {std::max(1, std::min(w, 4000)), h, ppu};
+}
+
+LayoutInfo MakeDesktopLayout(int pxW, int pxH, float basePpu, int zoomPercent, bool tabBar) {
+    if (pxH > pxW) {
+        LayoutInfo l = MakeLayout(SizeClass::Portrait, pxW, pxH, tabBar);
+        l.desktop = true;
+        return l;
+    }
+    const Canvas c = DesktopCanvas(pxW, pxH, basePpu, zoomPercent);
+    const SizeClass cls = c.unitsH < 600 ? SizeClass::Compact : SizeClass::Handheld;
+    LayoutInfo l = MakeLayout(cls, pxW, pxH);
+    l.canvas = c;
+    l.desktop = true;
+    if (cls == SizeClass::Handheld) { l.marginX = 40; l.headerH = 80; l.footerH = 56; }
+    return l;
+}
+
 // Handheld is the reference (the mockups' px at 1280x720); the other classes scale it.
 KitMetrics KitFor(SizeClass cls) {
     switch (cls) {

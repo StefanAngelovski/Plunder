@@ -1,5 +1,6 @@
 #pragma once
 #include "../art/CoverShape.h"
+#include <vector>
 
 // Pure layout maths shared by every screen: which size class a screen is, and how
 // the app's unit canvas fits it. No SDL in here.
@@ -34,6 +35,7 @@ struct LayoutInfo {
     Canvas canvas;
     int marginX, headerH, footerH, gap;
     int tabBarH;   // the portrait tab bar's height, 0 when hidden; already part of footerH
+    bool desktop = false;   // a PC window (MakeDesktopLayout): a slimmer header
 };
 
 // Height of the portrait tab bar in units (HomePhone mockup: 82).
@@ -44,6 +46,24 @@ bool TabBarVisible(SizeClass cls, bool controllerConnected);
 // The LayoutInfo for a class on a screen of pxW x pxH real pixels. With tabBar (and only
 // in Portrait) footerH grows by the tab bar's height, so screens lay out above it.
 LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar = false);
+
+// --- Desktop zoom (a PC window, like a browser's Ctrl + / Ctrl -) --------------------------
+
+// The zoom steps in percent, 50 .. 200 (100 is the default).
+const std::vector<int>& ZoomSteps();
+// From `percent`, the next step up (delta > 0) or down (delta < 0), stopping at the ends; an
+// off-step value moves to the next step its way. delta 0: the nearest step (a tie goes down).
+int ZoomStep(int percent, int delta);
+// The index in ZoomSteps() of ZoomStep(percent, 0).
+int ZoomIndex(int percent);
+// Pixels per unit at 100% on a monitor displayH pixels tall: 1 up to 1440, then in proportion.
+float DesktopBaseScale(int displayH);
+// A PC window's canvas: basePpu * zoom / 100 pixels per unit, the window's shape. Never under 540
+// units tall (a small window zooms out to fit) nor over 4000 wide (SDL letterboxes the rest).
+Canvas DesktopCanvas(int pxW, int pxH, float basePpu, int zoomPercent);
+// The layout for a PC window: Handheld on DesktopCanvas, Compact when it is under 600 units tall,
+// Portrait (MakeLayout's) when the window is taller than wide; desktop = true, a slimmer header.
+LayoutInfo MakeDesktopLayout(int pxW, int pxH, float basePpu, int zoomPercent, bool tabBar = false);
 
 // Sizes of the components on the current size class (units). Screens use them to
 // place things next to a component before drawing it (heights, a right-aligned row).

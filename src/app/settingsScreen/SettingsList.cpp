@@ -32,6 +32,13 @@ int swatchSize() { return ui::Kit().segmentedH * 28 / 40; }
 int swatchGap() { return ui::space::s3; }
 int chevronSize() { return ui::Kit().segmentedH * 24 / 40; }
 TTF_Font* titleFont() { return ui::Font(ui::Style::Body, Weight::Bold); }
+// A Slider: its track, then its value ("110%") at the right.
+int sliderTrackW() { return ui::Kit().segmentedH * 7; }
+int sliderValueW(const SettingsList::Item& it) {
+    int w = 0;
+    for (const auto& o : it.options) w = std::max(w, TextWidth(ui::Font(ui::Style::Label), o));
+    return w;
+}
 }  // namespace
 
 // ===================== Rows and focus ===================== //
@@ -94,11 +101,12 @@ bool SettingsList::handle(const SDL_Event& e, Change& out, bool& changed) {
     if (b == BUTTON_DPAD_UP) { moveFocus(-1); return true; }
     if (!it) return false;
     out = Change{it->key, it->kind, 0, false};
-    const int count = it->kind == Kind::Choice ? (int)it->options.size() : (int)it->swatches.size();
+    const bool steps = it->kind == Kind::Choice || it->kind == Kind::Slider;
+    const int count = steps ? (int)it->options.size() : (int)it->swatches.size();
     const bool left = b == BUTTON_DPAD_LEFT || b == BUTTON_LEFTSHOULDER;
     const bool right = b == BUTTON_DPAD_RIGHT || b == BUTTON_RIGHTSHOULDER;
     if (left || right) {
-        if (it->kind == Kind::Choice || it->kind == Kind::Swatches) {
+        if (steps || it->kind == Kind::Swatches) {
             const int to = std::max(0, std::min(count - 1, it->selected + (right ? 1 : -1)));
             if (to == it->selected) return true;
             out.value = to;
@@ -108,13 +116,14 @@ bool SettingsList::handle(const SDL_Event& e, Change& out, bool& changed) {
             out.value = right ? 1 : 0;
             changed = true;
         }
-        return it->kind == Kind::Choice || it->kind == Kind::Swatches || it->kind == Kind::Toggle;
+        return steps || it->kind == Kind::Swatches || it->kind == Kind::Toggle;
     }
     if (b == BUTTON_A) {
         switch (it->kind) {
             case Kind::Choice:
             case Kind::Swatches: out.value = count > 0 ? (it->selected + 1) % count : 0; break;
             case Kind::Toggle: out.value = it->on ? 0 : 1; break;
+            case Kind::Slider: return true;   // Left / Right move it
             case Kind::Button: if (it->button.empty()) return true; out.activate = true; break;
             case Kind::Open: out.activate = true; break;
         }
@@ -140,8 +149,9 @@ bool SettingsList::tap(int id, Change& out, bool& changed) {
     out = Change{it->key, it->kind, 0, false};
     switch (it->kind) {
         case Kind::Choice:
+        case Kind::Slider:
         case Kind::Swatches: {
-            const int count = it->kind == Kind::Choice ? (int)it->options.size() : (int)it->swatches.size();
+            const int count = it->kind == Kind::Swatches ? (int)it->swatches.size() : (int)it->options.size();
             if (part < kPartOption || part - kPartOption >= count) return true;   // the row itself: focus only
             out.value = part - kPartOption;
             changed = out.value != it->selected;
@@ -185,6 +195,7 @@ int SettingsList::controlWidth(const Item& it, int rowW) const {
             return v + chevronSize();
         }
         case Kind::Button: return 0;   // ListRow's own button
+        case Kind::Slider: return sliderTrackW() + ui::space::s3 + sliderValueW(it);
     }
     return 0;
 }
@@ -345,6 +356,27 @@ void SettingsList::drawItem(SDL_Renderer* r, const Item& it, SDL_Rect row, bool 
             break;
         }
         case Kind::Button: break;
+        case Kind::Slider: {
+            // A track with the part up to the knob in the accent colour, the knob, the value after it.
+            const int n = std::max(1, (int)it.options.size());
+            const int tw = sliderTrackW(), th = 6, knob = ui::Kit().segmentedH / 2;
+            const int sel = std::max(0, std::min(n - 1, it.selected));
+            const int kx = cx + knob / 2 + (n > 1 ? (tw - knob) * sel / (n - 1) : 0);
+            const SDL_Color acc = T().accentPrimary;
+            FillRoundedRect(r, SDL_Rect{cx, cy - th / 2, tw, th}, th / 2, WithAlpha(T().textPrimary, 40));
+            FillRoundedRect(r, SDL_Rect{cx, cy - th / 2, std::max(th, kx - cx), th}, th / 2, acc);
+            if (focused) FillCircle(r, kx, cy, knob / 2 + 5, WithAlpha(acc, 70));
+            FillCircle(r, kx, cy, knob / 2, T().textPrimary);
+            TTF_Font* vf = ui::Font(ui::Style::Label);
+            const std::string v = sel < (int)it.options.size() ? it.options[sel] : std::string();
+            DrawText(r, vf, v, cx + tw + ui::space::s3, cy - TextHeight(vf) / 2, T().textPrimary);
+            if (tappable)   // each step owns its slice of the track
+                for (int i = 0; i < n; ++i) {
+                    const int x0 = cx + tw * i / n, x1 = cx + tw * (i + 1) / n;
+                    Touch::AddItem(SDL_Rect{x0, row.y, x1 - x0, row.h}, tapBase + kPartOption + i);
+                }
+            break;
+        }
     }
 }
 

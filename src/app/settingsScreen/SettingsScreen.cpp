@@ -258,6 +258,7 @@ void SettingsScreen::clearCache() {
 // ===================== Screen ===================== //
 SettingsScreen::SettingsScreen(Actions actions) : actions_(std::move(actions)) {
     android_ = std::string(Platform::Name()) == "Android";
+    desktop_ = Platform::IsDesktopWindow();
     refreshCacheSize();
     refreshFacts();
     // The start-up check's result, once: an update it found can be downloaded from here.
@@ -306,7 +307,7 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
     const ui::SizeClass autoPick = ui::PickSizeClass(pxW, pxH, isTv, ui::SizeOverride::Auto, Platform::PrefersCompact());
 
     std::vector<SettingsList::Group> out;
-    for (const auto& g : SettingsModel::Groups(android_)) {
+    for (const auto& g : SettingsModel::Groups(android_, desktop_)) {
         SettingsList::Group group{g.name, {}};
         for (const auto& row : g.rows) {
             SettingsList::Item it;
@@ -319,11 +320,16 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
                 case SettingsModel::Control::Swatches: it.kind = K::Swatches; break;
                 case SettingsModel::Control::Open: it.kind = K::Open; break;
                 case SettingsModel::Control::Action: it.kind = K::Button; break;
+                case SettingsModel::Control::Slider: it.kind = K::Slider; break;
             }
             switch (row.id) {
                 case RowId::InterfaceSize:
                     it.selected = (int)prefs.sizeOverride();
                     it.sub = SettingsModel::InterfaceSizeLine(autoPick);
+                    break;
+                case RowId::Zoom:
+                    it.selected = ui::ZoomIndex(prefs.zoom());
+                    it.sub = "Also Ctrl + and Ctrl \xE2\x88\x92, or Ctrl and the mouse wheel; Ctrl 0 resets";
                     break;
                 case RowId::CardSize:
                     it.selected = (int)Art::CurrentCardSize();
@@ -412,6 +418,13 @@ void SettingsScreen::apply(const SettingsList::Change& c) {
             savePrefs();
             if (actions_.relayout) actions_.relayout();   // the size class changes now
             break;
+        case RowId::Zoom: {
+            const std::vector<int>& steps = ui::ZoomSteps();
+            prefs.setZoom(steps[std::max(0, std::min((int)steps.size() - 1, c.value))]);
+            savePrefs();
+            if (actions_.relayout) actions_.relayout();
+            break;
+        }
         case RowId::CardSize: Art::SetCurrentCardSize((Art::CardSize)c.value); break;
         case RowId::CoverShape: Art::SetCurrentCoverShape((Art::CoverShape)c.value); break;
         case RowId::Theme: if (actions_.openThemes) actions_.openThemes(); break;
@@ -526,6 +539,7 @@ void SettingsScreen::render(SDL_Renderer* r, TTF_Font*) {
     if (const SettingsList::Item* it = list_.focusedItem()) {
         switch (it->kind) {
             case SettingsList::Kind::Choice:
+            case SettingsList::Kind::Slider:
             case SettingsList::Kind::Swatches: hints.push_back({"LR", "Change"}); break;
             case SettingsList::Kind::Toggle: hints.push_back({"A", it->on ? "Turn off" : "Turn on"}); break;
             case SettingsList::Kind::Open: hints.push_back({"A", "Open"}); break;

@@ -11,7 +11,7 @@
 namespace SettingsModel {
 
 enum class RowId {
-    InterfaceSize, CardSize, CoverShape, Theme, Accent, ReduceEffects, Rotation, IntroVideo,   // Interface
+    InterfaceSize, Zoom, CardSize, CoverShape, Theme, Accent, ReduceEffects, Rotation, IntroVideo,   // Interface
     InternetArchive, Vimm,                                                                     // Sources and accounts
     RomFolders, Artwork, ClearCache,                                                           // Storage
     CheckUpdates, PatchNotes                                                                   // About
@@ -19,7 +19,8 @@ enum class RowId {
 
 // How a row is changed: Choice (a segmented control), Toggle (on/off), Swatches (colour dots),
 // Open (opens a screen: a chevron), Action (a button on the row).
-enum class Control { Choice, Toggle, Swatches, Open, Action };
+// Slider: a track with a knob over ChoiceLabels' steps (Zoom).
+enum class Control { Choice, Toggle, Swatches, Open, Action, Slider };
 
 struct Row {
     RowId id;
@@ -32,7 +33,8 @@ struct Group {
 };
 
 // The groups and rows, in order. Screen rotation only on Android (the OS can turn the screen).
-std::vector<Group> Groups(bool android);
+// desktop (a PC window): Zoom in place of Interface size.
+std::vector<Group> Groups(bool android, bool desktop = false);
 
 // The options of a Choice row, in the order of the enum they stand for (Interface size:
 // Auto/Compact/Handheld/TV = ui::SizeOverride; Card size: Small/Medium/Big = Art::CardSize;

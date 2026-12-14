@@ -17,7 +17,7 @@
 
 class SettingsList {
 public:
-    enum class Kind { Choice, Toggle, Swatches, Open, Button };
+    enum class Kind { Choice, Toggle, Swatches, Open, Button, Slider };   // Slider: options as steps on a track
     struct Item {
         int key = 0;                       // the caller's id for the row
         std::string title, sub;

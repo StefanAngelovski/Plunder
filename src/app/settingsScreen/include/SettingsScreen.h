@@ -77,5 +77,6 @@ private:
     bool confirmClear_ = false;
     int dialogFocus_ = 0;
     bool android_ = false;
+    bool desktop_ = false;   // a PC window: Zoom instead of Interface size
     SDL_Renderer* renderer_ = nullptr;   // for the window's size ("Auto picks ...")
 };

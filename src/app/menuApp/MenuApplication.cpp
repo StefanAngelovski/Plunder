@@ -262,6 +262,32 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
         return;
     }
+    // Zoom, like a browser: Ctrl + / Ctrl - / Ctrl 0, and Ctrl with the mouse wheel.
+    if (Platform::IsDesktopWindow()) {
+        int zoomDelta = 0;
+        bool zoomReset = false;
+        if (e.type == SDL_KEYDOWN && (e.key.keysym.mod & KMOD_CTRL)) {
+            switch (e.key.keysym.sym) {
+                case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: zoomDelta = 1; break;
+                case SDLK_MINUS: case SDLK_KP_MINUS: zoomDelta = -1; break;
+                case SDLK_0: case SDLK_KP_0: zoomReset = true; break;
+                default: break;
+            }
+        } else if (e.type == SDL_MOUSEWHEEL && (SDL_GetModState() & KMOD_CTRL) && e.wheel.y != 0) {
+            zoomDelta = (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y) > 0 ? 1 : -1;
+        }
+        if (zoomDelta || zoomReset) {
+            ui::Prefs& prefs = ui::Prefs::Instance();
+            const int to = zoomReset ? 100 : ui::ZoomStep(prefs.zoom(), zoomDelta);
+            if (to != prefs.zoom()) {
+                prefs.setZoom(to);
+                prefs.Save(Platform::AppPath("config.json"));
+                InlineTrailer::Hide();   // the card moves
+                updateLayoutSize();
+            }
+            return;
+        }
+    }
 #endif
     // Touch mode (no selection highlight) while a finger / mouse is used.
     switch (e.type) {
@@ -358,10 +384,20 @@ void MenuApplication::updateLayoutSize() {
         if (const char* e = std::getenv("PLUNDER_REDUCE_EFFECTS")) if (*e == '1') ui::Prefs::Instance().setReduceEffects(ui::Tristate::On);
     }
     static const bool isTv = Platform::IsTv();
-    const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride(), Platform::PrefersCompact());
-    const ui::LayoutInfo info = ui::MakeLayout(cls, w, h, ui::TabBarVisible(cls, controller != nullptr));
+    ui::LayoutInfo info;
+    if (Platform::IsDesktopWindow()) {
+        // A PC window: the canvas follows the window's pixels at the chosen zoom (no 720-unit screen).
+        SDL_DisplayMode dm;
+        const int display = window ? SDL_GetWindowDisplayIndex(window) : 0;
+        const int displayH = SDL_GetDesktopDisplayMode(display < 0 ? 0 : display, &dm) == 0 ? dm.h : h;
+        info = ui::MakeDesktopLayout(w, h, ui::DesktopBaseScale(displayH), ui::Prefs::Instance().zoom(),
+                                     ui::TabBarVisible(h > w ? ui::SizeClass::Portrait : ui::SizeClass::Handheld, controller != nullptr));
+    } else {
+        const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride(), Platform::PrefersCompact());
+        info = ui::MakeLayout(cls, w, h, ui::TabBarVisible(cls, controller != nullptr));
+    }
     const ui::LayoutInfo& old = ui::Layout();
-    const bool rescaled = old.cls != info.cls || old.canvas.pxPerUnit != info.canvas.pxPerUnit;
+    const bool rescaled = old.cls != info.cls || old.canvas.pxPerUnit != info.canvas.pxPerUnit || old.desktop != info.desktop;
     ui::SetLayout(info);
     UiUtils::SetScreenSize(info.canvas.unitsW, info.canvas.unitsH);
     UiUtils::SetUiScale(info.canvas.pxPerUnit);   // text and shapes at the screen's real resolution

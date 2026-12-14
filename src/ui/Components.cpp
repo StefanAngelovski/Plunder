@@ -201,7 +201,7 @@ SDL_Rect Header(SDL_Renderer* r, const std::string& eyebrow, const std::string& 
     const bool portrait = L.cls == SizeClass::Portrait;
     const int top = portrait ? kOverlayPillBottom : L.headerH * 26 / 104;
     TTF_Font* ef = Font(Style::Label);
-    TTF_Font* tf = Font(Style::Title);
+    TTF_Font* tf = Font(L.desktop && !portrait ? Style::Headline : Style::Title);   // a PC window: a slimmer header
     const int eyebrowH = eyebrow.empty() ? 0 : TextHeight(ef) + 2;
     const int titleH = TextHeight(tf) * 85 / 100;   // the visible text: the line box has room for descenders
     // Back chevron: on Portrait, and in touch mode where the hint bar (and its B) is hidden.
