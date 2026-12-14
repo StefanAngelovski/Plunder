@@ -85,6 +85,13 @@ bool TakeGuideRequest();
 
 // The device is a TV (Android: UI_MODE_TYPE_TELEVISION); picks the TV size class. Others: false.
 bool IsTv();
+// A Trimui (stock OS / CrossMix) or Knulli handheld build: Interface size Auto means Compact there.
+constexpr bool kLinuxHandheld =
+#if defined(PLUNDER_PLATFORM_TRIMUI) || defined(PLUNDER_PLATFORM_KNULLI)
+    true;
+#else
+    false;
+#endif
 // The device has its own gamepad (Trimui, Knulli handhelds; Android: a non-external
 // SOURCE_GAMEPAD input device, API 29+). Desktop builds: false.
 bool HasBuiltInGamepad();

@@ -20,7 +20,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Home.** Plunder opens on a home screen: a big card for what you're doing (a download in progress, or the game you looked at last), then rows of your recent games and what was just added on the site you used last. B opens the menu.
 - **Library.** A new screen lists every game Plunder installed, grouped by console, with its size on disk. Open a game, or remove it; removing happens in the background, so nothing freezes while the files go.
 - **The menu.** Press Guide (or Esc on Home, or swipe in from the left edge) for a menu with Home, Rom Sites, Search, Library, Downloads, Artwork and Settings. On a phone held upright, a tab bar along the bottom does the same.
-- **Fits your screen.** Plunder picks a layout for your screen size: Compact for small screens like 640x480, Handheld, TV, and a phone layout when held upright. Change it in Settings → Interface size.
+- **Fits your screen.** Plunder picks a layout for your screen size: Compact for small screens like 640x480 (and on Trimui and Knulli handhelds), Handheld, TV, and a phone layout when held upright. Change it in Settings → Interface size.
 - **Rotation (Android).** Turn your phone and Plunder turns with it, keeping your place. Settings → Screen rotation locks it if you prefer.
 - **Card size and cover shape in the grid.** Press Up from the first row of games to switch between small, medium and big cards, and tall, square or wide covers. The page number follows the game you're on.
 - **Trailers in wide grids (Android).** With wide covers, rest on a game for a second and its trailer plays, muted, right in the card.

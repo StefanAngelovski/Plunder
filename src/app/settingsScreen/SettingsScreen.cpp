@@ -301,7 +301,7 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
     int pxW = 1280, pxH = 720;
     if (SDL_Renderer* rr = renderer_) SDL_GetRendererOutputSize(rr, &pxW, &pxH);
     static const bool isTv = Platform::IsTv();
-    const ui::SizeClass autoPick = ui::PickSizeClass(pxW, pxH, isTv, ui::SizeOverride::Auto);
+    const ui::SizeClass autoPick = ui::PickSizeClass(pxW, pxH, isTv, ui::SizeOverride::Auto, Platform::kLinuxHandheld);
 
     std::vector<SettingsList::Group> out;
     for (const auto& g : SettingsModel::Groups(android_)) {

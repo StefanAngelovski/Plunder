@@ -9,7 +9,7 @@ APP_LABEL_SLUG = $(shell echo "$(APP_LABEL)" | tr ' ' '_')
 PLATFORM ?= trimui
 ifeq ($(PLATFORM),trimui)
 BUILD_ROOT = build
-PLATFORM_FLAGS =
+PLATFORM_FLAGS = -DPLUNDER_PLATFORM_TRIMUI
 JSONC_LIB = -ljson-c
 else ifeq ($(PLATFORM),knulli)
 BUILD_ROOT = build/knulli

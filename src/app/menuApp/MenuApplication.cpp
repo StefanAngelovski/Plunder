@@ -334,7 +334,7 @@ void MenuApplication::updateLayoutSize() {
         if (const char* e = std::getenv("PLUNDER_REDUCE_EFFECTS")) if (*e == '1') ui::Prefs::Instance().setReduceEffects(ui::Tristate::On);
     }
     static const bool isTv = Platform::IsTv();
-    const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride());
+    const ui::SizeClass cls = ui::PickSizeClass(w, h, isTv, ui::Prefs::Instance().sizeOverride(), Platform::kLinuxHandheld);
     const ui::LayoutInfo info = ui::MakeLayout(cls, w, h, ui::TabBarVisible(cls, controller != nullptr));
     const ui::LayoutInfo& old = ui::Layout();
     const bool rescaled = old.cls != info.cls || old.canvas.pxPerUnit != info.canvas.pxPerUnit;

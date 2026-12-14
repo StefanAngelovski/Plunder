@@ -38,7 +38,7 @@ export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1
 # Build the desktop app (same flags as demo/entrypoint.sh), from a copy of the repo.
 rsync -a --delete --exclude .git --exclude build --exclude demo --exclude .superpowers \
     --exclude 'android/app/build' --exclude 'android/.gradle' "$SRC/" "$WORK/src/"
-if ! (cd "$WORK/src" && make -j4 CXX=g++ CC=gcc CFLAGS="-O1 -g" \
+if ! (cd "$WORK/src" && make -j4 PLATFORM_FLAGS= CXX=g++ CC=gcc CFLAGS="-O1 -g" \
         CXXFLAGS="-I. -O1 -g $(sdl2-config --cflags)" LDFLAGS="" \
         LIBS="-lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -ljson-c -lcurl -larchive -lwebp -lz -lpthread -lm" \
         > "$WORK/build.log" 2>&1); then
