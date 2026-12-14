@@ -3,6 +3,8 @@
 // (see tests/README.md) and these show exactly what broke.
 //
 // Build & run from the repo root: tests/run.sh
+#include <algorithm>
+#include "../src/scraper/Sites.h"
 #include "scraper/Hexrom/include/HexromScraper.h"
 #include "scraper/Romspedia/include/RomspediaScraper.h"
 #include "app/consolePolicies/ConsoleFolderMap.h"
@@ -701,6 +703,14 @@ int main() {
         checkEq(d.downloadUrl, "", "no download");
         checkEq(d.downloadNote, "No direct download (torrent only)", "note");
         check(d.hostCheckUrl.empty() && !d.unpackTogether, "no check, no unpack");
+    });
+
+    // FitGirl needs a browser for its file host's check: listed on Android and Linux only (this
+    // build has neither macro, like Trimui's; tests/SitesLinuxTests.cpp checks Linux).
+    test("sites: no FitGirl without a browser", [&] {
+        const std::vector<std::string> ids = Sites::Ids();
+        check(std::find(ids.begin(), ids.end(), "FitGirl") == ids.end(), "FitGirl not listed");
+        check(std::find(ids.begin(), ids.end(), "Hexrom") != ids.end(), "Hexrom listed");
     });
 
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);

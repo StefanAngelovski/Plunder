@@ -13,9 +13,17 @@ g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
     src/scraper/engine/*.cpp src/scraper/Hexrom/HexromScraper.cpp src/scraper/Romspedia/RomspediaScraper.cpp \
     src/scraper/Archive/*.cpp src/scraper/FitGirl/*.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
     src/scraper/GithubReleases/GitHubReleasesScraper.cpp \
-    src/utils/HttpUtils.cpp src/net/Http.cpp \
+    src/utils/HttpUtils.cpp src/net/Http.cpp src/scraper/Sites.cpp \
     "$out/htmlq.o" -o "$out/scraper_tests" -ljson-c -lcurl
 "$out/scraper_tests"   # run from the repo root: fixtures and res/blacklist.txt are relative
+g++ -O1 -std=c++17 -Isrc -DPLUNDER_PLATFORM_LINUX $(sdl2-config --cflags) \
+    tests/SitesLinuxTests.cpp tools/catalog/stubs.cpp src/scraper/Sites.cpp \
+    src/scraper/engine/*.cpp src/scraper/Hexrom/HexromScraper.cpp src/scraper/Romspedia/RomspediaScraper.cpp \
+    src/scraper/Archive/*.cpp src/scraper/FitGirl/*.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
+    src/scraper/GithubReleases/GitHubReleasesScraper.cpp \
+    src/utils/HttpUtils.cpp src/net/Http.cpp \
+    "$out/htmlq.o" -o "$out/sites_linux_tests" -ljson-c -lcurl
+"$out/sites_linux_tests"
 
 g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp \
     src/scraper/engine/Url.cpp src/utils/Archive.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp \

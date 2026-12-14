@@ -11,8 +11,9 @@ namespace Sites {
 
 std::vector<std::string> Ids() {
     std::vector<std::string> ids = {"Hexrom", "Romspedia", ArchiveScraper::kId, VimmScraper::kId, ConsoleRomsScraper::kId};
-#if defined(PLUNDER_PLATFORM_ANDROID)
-    ids.push_back(FitGirlScraper::kId);   // its file host's check is passed in Android's web view
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
+    // Its file host's check is passed in a browser: Android's web view, Linux's built-in one.
+    ids.push_back(FitGirlScraper::kId);
 #endif
     return ids;
 }
