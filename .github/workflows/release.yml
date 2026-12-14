@@ -11,6 +11,8 @@
 #                       PLUNDER_KEYSTORE_BASE64 / PLUNDER_KEYSTORE_PASSWORD secrets.
 #                       Every release must use the same key, or installed apps
 #                       can't update.
+#   plunder_X.Y.Z_amd64.deb  Linux (Debian/Ubuntu), built on Ubuntu 22.04 (packaging/linux/build-deb.sh)
+#   Plunder.flatpak     Linux (any distro, Steam Deck), single-file bundle (packaging/linux/build-flatpak.sh)
 # The in-app updater picks its own OS's zip (Platform::ReleaseAsset). Updaters
 # from before v2.7.0 take the first .zip in the release, so Plunder.zip must
 # stay the first asset: it is uploaded on its own before the others.
@@ -108,6 +110,23 @@ jobs:
           cp build/android/Plunder.apk Plunder.apk
           ls -la Plunder.apk
 
+      - name: Build the Linux .deb
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          docker build -t plunder-deb -f packaging/linux/Dockerfile.deb packaging/linux
+          docker run --rm -v "$PWD":/app -w /app plunder-deb packaging/linux/build-deb.sh
+          cp "build/deb/plunder_${{ steps.version.outputs.version }}_amd64.deb" .
+          dpkg-deb -I "plunder_${{ steps.version.outputs.version }}_amd64.deb" | grep -E 'Version|Depends'
+
+      - name: Build the Linux Flatpak
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          # The repo goes to /src: the image keeps its own tools in /app.
+          docker run --rm --privileged -v "$PWD":/src -w /src \
+            ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08 packaging/linux/build-flatpak.sh
+          cp build/flatpak/Plunder.flatpak Plunder.flatpak
+          ls -la Plunder.flatpak
+
       - name: Publish release
         if: steps.version.outputs.exists == 'false'
         run: |
@@ -118,6 +137,7 @@ jobs:
             --target "$GITHUB_SHA"
           gh release upload "$tag" Plunder_Knulli.zip
           gh release upload "$tag" Plunder.apk
+          gh release upload "$tag" "plunder_${{ steps.version.outputs.version }}_amd64.deb" Plunder.flatpak
           first=$(gh api "repos/${{ github.repository }}/releases/tags/$tag" --jq '[.assets[].name | select(endswith(".zip"))][0]')
           if [ "$first" != "Plunder.zip" ]; then
             echo "::error::First .zip asset is $first; updaters before v2.7.0 would install it"

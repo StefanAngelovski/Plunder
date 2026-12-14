@@ -164,7 +164,8 @@ install: all
 	cd $(BUILD_DIR) && cp -r res images sounds icon.png build-id $(abspath $(DESTDIR)$(PREFIX))/share/plunder/
 	install -Dm644 packaging/linux/$(APP_ID).desktop $(DESTDIR)$(PREFIX)/share/applications/$(APP_ID).desktop
 	install -Dm644 packaging/linux/$(APP_ID).png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/$(APP_ID).png
-	install -Dm644 packaging/linux/$(APP_ID).metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/$(APP_ID).metainfo.xml
+	mkdir -p $(DESTDIR)$(PREFIX)/share/metainfo
+	sed 's/@VERSION@/$(PLUNDER_VERSION)/' packaging/linux/$(APP_ID).metainfo.xml > $(DESTDIR)$(PREFIX)/share/metainfo/$(APP_ID).metainfo.xml
 
 clean:
 	rm -rf $(BUILD_DIR) $(OBJ_DIR) $(BUILD_ROOT)/Plunder.sh

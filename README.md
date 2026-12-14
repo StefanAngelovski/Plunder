@@ -3,7 +3,7 @@
 **A romsite scraper and frontend for your favourite handhelds!**  
 
 Plunder makes it easy to browse, search, and download games directly from your device.  
-It works on the **stock Trimui OS**, **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)**, **[Knulli](https://knulli.org)** and **Android** (e.g. Retroid Pocket).  
+It works on the **stock Trimui OS**, **[CrossMix OS](https://github.com/cizia64/CrossMix-OS)**, **[Knulli](https://knulli.org)**, **Android** (e.g. Retroid Pocket) and **Linux** desktops, including the Steam Deck.  
 
 ---
 
@@ -17,7 +17,9 @@ Download the latest release from [Releases](https://github.com/StefanAngelovski/
 
 **Android:** install **Plunder.apk** on the device, then allow **All files access** when Plunder asks. Games go to `/storage/emulated/0/ROMs/<console>` (ES-DE folder names); pick other folders per console under **Settings → ROM Folders**. Works with the built-in controls and touch.
 
-To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`).
+**Linux (Debian, Ubuntu, Mint...):** install **plunder_<version>_amd64.deb** (`sudo apt install ./plunder_*.deb`). **Any distro or Steam Deck:** `flatpak install --user Plunder.flatpak`. Games go to `~/Emulation/roms/<console>` (EmuDeck's folders, so EmuDeck finds them); pick other folders under **Settings → ROM Folders**. F11 toggles fullscreen; on a Steam Deck it starts fullscreen.
+
+To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`). Linux: `make PLATFORM=linux` with the SDL2, json-c, curl, libarchive and libwebp development packages (runs from `build/linux/Plunder/`); packages: `packaging/linux/build-deb.sh` and `packaging/linux/build-flatpak.sh` (see their headers).
 
 ---
 
