@@ -102,7 +102,8 @@ std::string TrailerPage(const std::string& url, const std::string& youtubeId, bo
                    " allow=\"autoplay; encrypted-media\"></iframe>"
                    "<script>window.onYouTubeIframeAPIReady=function(){var p=new YT.Player('yt',{events:{"
                    "onReady:function(e){e.target.mute();e.target.playVideo();},"
-                   "onStateChange:function(e){if(e.data===1)" + playing + ";}}});};</script>"
+                   "onStateChange:function(e){if(e.data!==1)return;if(!window.half){window.half=1;"
+                   "if(e.target.getDuration()>0){e.target.seekTo(e.target.getDuration()/2,true);return;}}" + playing + ";}}});};</script>"
                    "<script src=\"https://www.youtube.com/iframe_api\"></script>";
         } else {
             body = "<iframe id=\"yt\" src=\"https://www.youtube.com/embed/" + id +
@@ -120,6 +121,7 @@ std::string TrailerPage(const std::string& url, const std::string& youtubeId, bo
             body = "<video id=\"v\" muted loop autoplay playsinline></video>"
                    "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>"
                    "<script>var v=document.getElementById('v'),u=" + js + ";v.muted=true;"
+                   "v.addEventListener('loadedmetadata',function(){if(!v.half&&isFinite(v.duration)&&v.duration>0){v.half=1;v.currentTime=v.duration/2;}});"
                    "v.addEventListener('playing',function(){" + playing + ";});"
                    "if(window.Hls&&Hls.isSupported()){var h=new Hls({capLevelToPlayerSize:true});h.loadSource(u);h.attachMedia(v);"
                    "h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}else{v.src=u;}</script>";
@@ -135,6 +137,7 @@ std::string TrailerPage(const std::string& url, const std::string& youtubeId, bo
     } else if (inline_) {
         body = "<video id=\"v\" src=\"" + htmlEscape(url) + "\" muted loop autoplay playsinline></video>"
                "<script>var v=document.getElementById('v');v.muted=true;"
+               "v.addEventListener('loadedmetadata',function(){if(!v.half&&isFinite(v.duration)&&v.duration>0){v.half=1;v.currentTime=v.duration/2;}});"
                "v.addEventListener('playing',function(){" + playing + ";});</script>";
     } else {
         body = "<video src=\"" + htmlEscape(url) + "\" controls controlslist=\"nofullscreen\" autoplay playsinline></video>";

@@ -1361,7 +1361,7 @@ void MenuApplication::openFixtureGames(bool openFirstGame) {
     for (int copy = 0; copy < 5; ++copy) games.insert(games.end(), fixtureItems_.begin(), fixtureItems_.end());
     PaginationInfo pages;
     pages.totalPages = 38;
-    auto list = std::make_shared<ListScreen>(fixtureTitle_, currentSite, games, renderer, [](const ListItem&) {}, nullptr, pages);
+    auto list = std::make_shared<ListScreen>(fixtureTitle_, currentSite, games, renderer, [this](const ListItem& it) { openFixtureGame(it.downloadUrl, nullptr); }, nullptr, pages);
     list->setTallGridMode(true);
     menuSystem->pushScreen(list);
     if (openFirstGame) openFixtureGame(fixtureItems_[0].downloadUrl, nullptr);

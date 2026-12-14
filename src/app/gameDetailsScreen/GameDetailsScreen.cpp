@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <cmath>
 #include "../../art/CoverShape.h"
 #include "../../utils/include/Touch.h"
@@ -323,6 +324,7 @@ void GameDetailsScreen::startDownloadNow() {
         downloadPopupMessage = "Still being removed. Try again in a moment.";
         return;
     }
+    SDL_Log("[game] queued; download screen %s", canShowStage() ? "opens" : "unavailable (no trailer or art)");
     if (canShowStage()) openStage();   // the trailer plays behind the download's progress
 }
 
@@ -460,7 +462,7 @@ void GameDetailsScreen::openStage() {
     json_object_object_add(c, "touch", json_object_new_boolean(UiUtils::TouchMode()));
     const std::string config = json_object_to_json_string_ext(c, JSON_C_TO_STRING_PLAIN);
     json_object_put(c);
-    if (!Platform::ShowDownloadStage(config)) return;
+    if (!Platform::ShowDownloadStage(config)) { SDL_Log("[game] the download screen didn't open"); return; }
     stageOpen_ = true;
     stageSentAt_ = 0;
     updateStage();
@@ -722,6 +724,11 @@ void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
     if (!media_->done) return;
     media_->done = false;
     mediaInfo_ = media_->media;
+    // Test hook (the screenshot harness): PLUNDER_TEST_TRAILER=<url> gives every game that trailer.
+    if (const char* t = std::getenv("PLUNDER_TEST_TRAILER")) {
+        if (!mediaInfo_) mediaInfo_ = Art::Media{};
+        mediaInfo_->trailer = t;
+    }
     for (auto [surface, texture] : {std::pair<SDL_Surface**, SDL_Texture**>{&media_->hero, &heroTex_}, {&media_->logo, &logoTex_},
                                      {&media_->trailerThumb, &trailerThumb_}}) {
         if (!*surface) continue;
@@ -753,6 +760,7 @@ bool GameDetailsScreen::canPlayTrailer() const {
 }
 
 void GameDetailsScreen::playTrailer() {
+    SDL_Log("[game] trailer: %s", canPlayTrailer() ? mediaInfo_->trailer.c_str() : "none");
     if (!canPlayTrailer()) return;
     Platform::PlayTrailer(mediaInfo_->trailer, mediaInfo_->youtubeId);
 }

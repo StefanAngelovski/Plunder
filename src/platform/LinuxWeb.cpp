@@ -176,6 +176,7 @@ gboolean onRealMotion(GtkWidget*, GdkEventMotion* e, gpointer) {
 void destroyPage() {
     Page& p = S().page;
     if (!p.window) return;
+    SDL_Log("[LinuxWeb] page %d closed", p.id);
     GtkWidget* w = p.window;
     std::function<void()> closed = std::move(p.onClosed);
     if (p.view) webkit_web_view_load_uri(WEBKIT_WEB_VIEW(p.view), "about:blank");   // stops media at once
@@ -282,6 +283,7 @@ void openPage(WebPointer::Mode mode, const std::string& barTitle, std::function<
     Page& p = S().page;
     p.id = ++nextId;
     p.mode = mode;
+    SDL_Log("[LinuxWeb] page %d opened (mode %d)", p.id, (int)mode);
     p.onLoaded = std::move(onLoaded);
     p.onClosed = std::move(onClosed);
     p.window = childWindow(0, 0, w, h);

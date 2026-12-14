@@ -7,6 +7,7 @@
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "KeyboardMath.h"
+#include "../ControllerButtons.h"
 
 OnscreenKeyboard::OnscreenKeyboard()
     : mode(Mode::Letters), caps(false), row(0), col(0) {
@@ -161,8 +162,13 @@ void OnscreenKeyboard::EndFrame() {
 
 int OnscreenKeyboard::Height(int w) { return ui::KeyboardFor(ui::Layout().cls, w).height; }
 
+bool OnscreenKeyboard::KeysShown() {
+    return KeyboardMath::ShowKeys(Platform::UseSystemKeyboard(), Platform::IsDesktopWindow(), FirstController() != nullptr);
+}
+
 SDL_Rect OnscreenKeyboard::Docked() {
-    const int w = dockedWidth(), h = Height(w);
+    const int w = dockedWidth();
+    const int h = Platform::IsDesktopWindow() && !KeysShown() ? 0 : Height(w);
     return SDL_Rect{(UiUtils::SCREEN_W - w) / 2, UiUtils::SCREEN_H - ui::Layout().footerH - h - ui::space::s2, w, h};
 }
 
@@ -190,12 +196,22 @@ std::vector<UiUtils::Hint> OnscreenKeyboard::TypingHints(const std::string& done
     std::vector<std::pair<std::string, std::string>> more;
     for (const auto& h : extra) more.push_back({h.button, h.label});
     std::vector<UiUtils::Hint> hints;
+    if (Platform::IsDesktopWindow() && !KeysShown()) {   // typed on the PC's keyboard: only how to finish
+        hints = extra;
+        hints.push_back({"B", done});
+        return hints;
+    }
     for (const auto& h : KeyboardMath::TypingHints(Platform::UseSystemKeyboard(), done, more, dpad)) hints.push_back({h.first, h.second});
     return hints;
 }
 
 void OnscreenKeyboard::render(SDL_Renderer* renderer, int x, int y, int w) {
     if (Platform::UseSystemKeyboard()) { renderSystemKeyboardPanel(renderer, x, y, w); return; }
+    if (KeyboardMath::TypesKeys(false, Platform::IsDesktopWindow())) {   // a PC: its keyboard types while this is up
+        if (!SDL_IsTextInputActive()) SDL_StartTextInput();
+        g_panelDrawn = true;
+        if (!KeysShown()) return;
+    }
     using namespace UiUtils;
     g_drawing = this;
     const ThemeColors& t = Theme::getInstance().colors();
@@ -264,6 +280,40 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
                 return true;
             default:
                 return false;
+        }
+    }
+    if (KeyboardMath::TypesKeys(false, Platform::IsDesktopWindow())) {
+        // A PC's keyboard: letters arrive as text, Backspace deletes, Enter / Esc finish, Ctrl+V pastes.
+        switch (e.type) {
+            case SDL_TEXTINPUT:
+                text += e.text.text;
+                return true;
+            case SDL_KEYDOWN:
+                switch (e.key.keysym.sym) {
+                    case SDLK_BACKSPACE: popUtf8(text); return true;
+                    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_ESCAPE:
+                        showOnscreenKeyboard = false;
+                        resetPosition();
+                        return true;
+                    case SDLK_v:
+                        if ((e.key.keysym.mod & KMOD_CTRL) && SDL_HasClipboardText()) {
+                            if (char* clip = SDL_GetClipboardText()) {
+                                for (const char* c = clip; *c; ++c) if (*c != '\n' && *c != '\r') text += *c;
+                                SDL_free(clip);
+                            }
+                        }
+                        return true;
+                    default: return true;
+                }
+            case SDL_KEYUP: return true;
+            default: break;
+        }
+        if (!KeysShown()) {   // no keys on screen: a controller's B still finishes
+            if (e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == BUTTON_B) {
+                showOnscreenKeyboard = false;
+                resetPosition();
+            }
+            return e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP;
         }
     }
     const auto& oskRows = currentRows;

@@ -35,6 +35,14 @@ int main() {
     CHECK(JoinCookies({{"a", "1"}, {"b", "2"}}) == "a=1; b=2");
     CHECK(JoinCookies({}) == "");
     CHECK(JsQuote("it's \"x\"\n</script>") == "\"it's \\\"x\\\"\\n<\\/script>\"");
+    // Card trailers start halfway through (the opening is mostly logos); full trailers from the start.
+    CHECK(has(TrailerPage("", "AbC123", true), "getDuration()/2"));
+    CHECK(has(TrailerPage("https://x/a.m3u8", "", true), "v.duration/2"));
+    CHECK(has(TrailerPage("https://x/a.mp4", "", true), "v.duration/2"));
+    CHECK(!has(TrailerPage("", "AbC123", false), "getDuration()/2"));
+    CHECK(!has(TrailerPage("https://x/a.m3u8", "", false), "duration/2"));
+    CHECK(!has(TrailerPage("https://x/a.mp4", "", false), "duration/2"));
+
     // The pages and checks Android uses, verbatim.
     CHECK(std::string(kBaseUrl) == "https://stefanangelovski.github.io/Plunder/");
     CHECK(std::string(kHostPassedJs) == "document.title.length > 0 && document.title.indexOf('Just a moment') < 0");

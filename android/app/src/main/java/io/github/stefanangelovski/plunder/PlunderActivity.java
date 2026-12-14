@@ -529,19 +529,22 @@ public class PlunderActivity extends SDLActivity {
                  + " allow=\"autoplay; encrypted-media\"></iframe>"
                  + "<script>window.onYouTubeIframeAPIReady=function(){var p=new YT.Player('yt',{events:{"
                  + "onReady:function(e){e.target.mute();e.target.playVideo();},"
-                 + "onStateChange:function(e){if(e.data===1)plunderInline.playing();}}});};</script>"
+                 + "onStateChange:function(e){if(e.data!==1)return;if(!window.half){window.half=1;"
+                 + "if(e.target.getDuration()>0){e.target.seekTo(e.target.getDuration()/2,true);return;}}plunderInline.playing();}}});};</script>"
                  + "<script src=\"https://www.youtube.com/iframe_api\"></script>";
         } else if (url.contains(".m3u8")) {
             String js = org.json.JSONObject.quote(url);
             body = "<video id=\"v\" muted loop autoplay playsinline></video>"
                  + "<script src=\"https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js\"></script>"
                  + "<script>var v=document.getElementById('v'),u=" + js + ";v.muted=true;"
+                 + "v.addEventListener('loadedmetadata',function(){if(!v.half&&isFinite(v.duration)&&v.duration>0){v.half=1;v.currentTime=v.duration/2;}});"
                  + "v.addEventListener('playing',function(){plunderInline.playing();});"
                  + "if(window.Hls&&Hls.isSupported()){var h=new Hls({capLevelToPlayerSize:true});h.loadSource(u);h.attachMedia(v);"
                  + "h.on(Hls.Events.MANIFEST_PARSED,function(){v.play();});}else{v.src=u;}</script>";
         } else {
             body = "<video id=\"v\" src=\"" + android.text.TextUtils.htmlEncode(url) + "\" muted loop autoplay playsinline></video>"
                  + "<script>var v=document.getElementById('v');v.muted=true;"
+                 + "v.addEventListener('loadedmetadata',function(){if(!v.half&&isFinite(v.duration)&&v.duration>0){v.half=1;v.currentTime=v.duration/2;}});"
                  + "v.addEventListener('playing',function(){plunderInline.playing();});</script>";
         }
         web.loadDataWithBaseURL("https://stefanangelovski.github.io/Plunder/",

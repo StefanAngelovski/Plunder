@@ -28,6 +28,9 @@ public:
     // Where the panel goes docked at the bottom of the screen, above the footer (its hints,
     // the portrait tab bar): the space it is centred in, its height the panel's.
     static SDL_Rect Docked();
+    // The keys are drawn (KeyboardMath::ShowKeys): on a PC only while a controller is connected;
+    // there the PC's own keyboard always types (Docked() is then 0 tall when they're hidden).
+    static bool KeysShown();
     // The footer's hints while a field is typed into, for the keyboard in use: the keys' controls
     // (DPAD Move with `dpad`, A Type, X Delete), or with the system keyboard A to bring it back;
     // then `extra`, then B `done` ("Done", "Save"). KeyboardMath::TypingHints.

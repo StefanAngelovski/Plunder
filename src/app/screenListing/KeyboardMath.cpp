@@ -45,4 +45,10 @@ std::vector<std::pair<std::string, std::string>> TypingHints(bool systemKeyboard
     return h;
 }
 
+bool ShowKeys(bool systemKeyboard, bool desktop, bool controllerConnected) {
+    return !systemKeyboard && (!desktop || controllerConnected);
+}
+
+bool TypesKeys(bool systemKeyboard, bool desktop) { return systemKeyboard || desktop; }
+
 }  // namespace KeyboardMath

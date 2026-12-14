@@ -18,6 +18,12 @@ bool FromTapId(int id, int& row, int& col);
 // Left from it goes past its start. At either end of the row it stays.
 int MoveAcross(const std::string& keys, int col, int delta);
 
+// Whether the on-screen keys show: not with a system keyboard (Android), and on a PC
+// (desktop) only while a controller is connected; elsewhere always.
+bool ShowKeys(bool systemKeyboard, bool desktop, bool controllerConnected);
+// Whether a real keyboard's keys type into the field (a system keyboard, or a PC's own).
+bool TypesKeys(bool systemKeyboard, bool desktop);
+
 // The footer's hints (button, label) while a field is typed into. The on-screen keys: DPAD Move
 // (with `dpad`), A Type, X Delete, `extra`, B `done`. The system keyboard (Android) types itself:
 // A brings it back ("Keyboard"), `extra`, B `done`.

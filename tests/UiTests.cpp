@@ -1213,6 +1213,12 @@ int main() {
         const std::string keys = std::string("\x19/") + "     " + ".\x1a";   // ?123 / [space x5] . done
         // Right: onto the space bar, then over all of it in one step.
         CHECK(MoveAcross(keys, 0, 1) == 1);
+        // A PC types with its own keyboard; the on-screen keys only show with a controller there.
+        CHECK(ShowKeys(false, false, false));   // a handheld: always the keys
+        CHECK(!ShowKeys(true, false, true));    // Android: its system keyboard
+        CHECK(!ShowKeys(false, true, false));   // a PC, keyboard and mouse
+        CHECK(ShowKeys(false, true, true));     // a PC with a controller
+        CHECK(TypesKeys(false, true) && TypesKeys(true, false) && !TypesKeys(false, false));
         CHECK(MoveAcross(keys, 1, 1) == 2);
         CHECK(MoveAcross(keys, 2, 1) == 7);
         CHECK(MoveAcross(keys, 4, 1) == 7);    // from the middle of the bar too

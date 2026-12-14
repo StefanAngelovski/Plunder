@@ -151,7 +151,7 @@ endif
 # build-id changes with every build: the app copies these files into its data folder again.
 linux_resources: $(OUT)
 	mkdir -p $(BUILD_DIR)/res $(BUILD_DIR)/images $(BUILD_DIR)/sounds
-	cp res/blacklist.txt res/PlusJakartaSans-*.ttf res/PlusJakartaSans-LICENSE.txt res/MaterialIconsRound-Regular.otf res/MaterialIcons-LICENSE.txt $(BUILD_DIR)/res/
+	cp res/blacklist.txt res/download-stage.html res/PlusJakartaSans-*.ttf res/PlusJakartaSans-LICENSE.txt res/MaterialIconsRound-Regular.otf res/MaterialIcons-LICENSE.txt $(BUILD_DIR)/res/
 	cp $(CA_BUNDLE) $(BUILD_DIR)/res/cacert.pem
 	cp res/icon.png $(BUILD_DIR)/icon.png
 	cp -r src/images/* $(BUILD_DIR)/images/
