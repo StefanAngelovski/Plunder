@@ -19,6 +19,8 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 - **Bigger controls on phones.** Held sideways, Android phones now use the Compact layout, so buttons and the side menu are big enough to tap. Change it in Settings → Interface size.
 - **No intro when upright.** The intro video is skipped when Plunder starts in portrait.
+- **Swipe through screenshots.** On a game page, slide the Media row with your finger to scroll through the trailer and screenshots; a flick keeps it sliding.
+- **Landscape by default on Android.** Plunder now starts in landscape. Pick Auto or Portrait in Settings → Screen rotation; a Portrait choice you already made is kept.
 
 ## v4.0.0
 
