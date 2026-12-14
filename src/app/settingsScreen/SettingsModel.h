@@ -65,6 +65,7 @@ struct UpdateView {
     std::string installed;       // PLUNDER_VERSION
     std::string latest;          // the release found
     int percent = -1;            // Downloading: 0..100, or -1 when the size is unknown
+    bool selfUpdates = true;     // false: the package manager / Flatpak updates the app (Linux)
 };
 // Check for updates' second line, its button ("" = none while busy) and the header's eyebrow.
 std::string UpdateLine(const UpdateView& v);

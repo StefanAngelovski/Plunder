@@ -107,6 +107,7 @@ SettingsModel::UpdateView SettingsScreen::updateView() const {
     v.state = f->state;
     v.checked = f->checked;
     v.latest = f->info.latestVersion;
+    v.selfUpdates = Platform::SelfUpdates();
     const long total = f->total.load();
     if (f->state == UpdateState::Downloading && total > 0) v.percent = (int)(f->progress.load() * 100 / total);
     return v;
@@ -135,6 +136,7 @@ void SettingsScreen::pressUpdate() {
             }).detach();
             return;
         case UpdateState::UpdateAvailable: {
+            if (!Platform::SelfUpdates()) return;   // updated by the package manager / Flatpak
             const UpdateInfo info = f->info;
             if (info.downloadUrl.empty()) { f->state = UpdateState::Error; return; }
             f->state = UpdateState::Downloading;

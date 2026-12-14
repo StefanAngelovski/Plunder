@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Plunder
+GenericName=ROM browser
+Comment=Find and download games for your emulators
+Exec=plunder
+Icon=io.github.stefanangelovski.Plunder
+Terminal=false
+Categories=Game;Emulator;
+Keywords=roms;emulation;retro;games;

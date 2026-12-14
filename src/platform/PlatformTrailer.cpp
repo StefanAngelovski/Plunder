@@ -1,6 +1,11 @@
 // Trailers (and the device queries IsTv / HasBuiltInGamepad): Android plays them in a web view over the app (PlunderActivity.playTrailer).
 // Elsewhere there's no video playback.
 #include "Platform.h"
+#if defined(PLUNDER_PLATFORM_LINUX)
+#include <cstdlib>
+#include <fstream>
+#include "Desktop.h"
+#endif
 
 #if defined(PLUNDER_PLATFORM_ANDROID)
 #include <SDL2/SDL_system.h>
@@ -130,9 +135,21 @@ bool ShowDownloadStage(const std::string&) { return false; }
 void UpdateDownloadStage(const std::string&, float, const std::string&) {}
 bool DownloadStageOpen() { return false; }
 bool IsTv() { return false; }
-// Every non-Android build is a handheld: Trimui (the default build, no macro in Platform.cpp's
-// #else branch) or Knulli. There is no desktop build to tell apart.
+#if defined(PLUNDER_PLATFORM_LINUX)
+// A Linux desktop has none, unless it is a Steam Deck.
+bool HasBuiltInGamepad() {
+    static const bool deck = [] {
+        std::string product;
+        std::getline(std::ifstream("/sys/devices/virtual/dmi/id/product_name"), product);
+        return Desktop::IsSteamDeck(product, std::getenv("SteamDeck"));
+    }();
+    return deck;
+}
+#else
+// The other non-Android builds are handhelds: Trimui (the default build, no macro in
+// Platform.cpp's #else branch) or Knulli.
 bool HasBuiltInGamepad() { return true; }
+#endif
 void SetRotation(ui::Rotation) {}
 void SetEdgeGestureExclusion(float) {}
 }  // namespace Platform

@@ -13,6 +13,9 @@
 //   android            APK (android/): app files in the app's private storage, ROMs in
 //                      a shared folder (default /storage/emulated/0/ROMs/<gba|snes...>,
 //                      ES-DE folder names)
+//   linux              Linux desktops (.deb, Flatpak): data in ~/.local/share/Plunder, read-only
+//                      files in <prefix>/share/plunder, ROMs in ~/Emulation/roms/<gba|snes...>
+//                      (ES-DE / EmuDeck folder names)
 //
 // Internally a console is identified by its Trimui stock folder name ("GBA",
 // "SFC", "MD"; see consolePolicies/ConsoleFolderMap.h). RomFolder() turns that
@@ -93,7 +96,7 @@ constexpr bool kLinuxHandheld =
     false;
 #endif
 // The device has its own gamepad (Trimui, Knulli handhelds; Android: a non-external
-// SOURCE_GAMEPAD input device, API 29+). Desktop builds: false.
+// SOURCE_GAMEPAD input device, API 29+; Linux: a Steam Deck).
 bool HasBuiltInGamepad();
 // Interface size Auto means Compact on this device in landscape: Trimui and Knulli builds, and
 // Android phones (not a TV, no built-in gamepad), where Handheld's controls are too small to tap.
@@ -101,6 +104,8 @@ inline bool PrefersCompact() {
 #ifdef __ANDROID__
     static const bool phone = !IsTv() && !HasBuiltInGamepad();
     return phone;
+#elif defined(PLUNDER_PLATFORM_LINUX)
+    return HasBuiltInGamepad();   // a Steam Deck
 #else
     return kLinuxHandheld;
 #endif
@@ -114,7 +119,7 @@ void SetRotation(ui::Rotation rotation);
 // menu's swipe starts (pxPerUnit = real pixels per layout unit). Elsewhere nothing happens.
 void SetEdgeGestureExclusion(float pxPerUnit);
 
-// "Trimui", "Knulli" or "Android".
+// "Trimui", "Knulli", "Android" or "Linux".
 const char* Name();
 
 // Folder the app runs from (holds the binary, config.json, images/, cache/...).
@@ -138,8 +143,10 @@ std::string CustomRomDir(const std::string& consoleId);
 // Sets (or with "" clears) the user's folder for a console. False if config.json can't be written.
 bool SetCustomRomDir(const std::string& consoleId, const std::string& path);
 
-// Name of this OS's build in a GitHub release ("Plunder.zip", "Plunder_Knulli.zip").
+// Name of this OS's build in a GitHub release ("Plunder.zip", "Plunder_Knulli.zip"); "" on Linux.
 const char* ReleaseAsset();
+// The app installs its own updates (false on Linux: the package manager or Flatpak does).
+bool SelfUpdates();
 
 // Called after a ROM was added, so the OS's game list picks it up.
 void RomsChanged();

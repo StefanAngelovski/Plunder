@@ -14,6 +14,22 @@
 
 #include "../scraper/engine/Blacklist.h"
 
+// Every console is listed (Knulli, Android, Linux desktops), and with ES-DE's folder names
+// (Android, Linux: what ES-DE and EmuDeck use).
+#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
+#define PLUNDER_ALL_CONSOLES 1
+#endif
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
+#define PLUNDER_ESDE_FOLDERS 1
+#endif
+
+#if defined(PLUNDER_PLATFORM_LINUX)
+#include <dirent.h>
+#include <fstream>
+#include "../net/Http.h"
+#include "Desktop.h"
+#endif
+
 #if defined(PLUNDER_PLATFORM_ANDROID)
 #include <SDL2/SDL_system.h>
 #include <android/asset_manager.h>
@@ -35,7 +51,7 @@ bool isDir(const std::string& path) {
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID)
+#if defined(PLUNDER_ALL_CONSOLES)
 
 // Trimui folder name -> Knulli (Batocera) system folder. Consoles Knulli has no
 // system for (3DO, PC-FX, Enterprise) are left out.
@@ -89,13 +105,10 @@ const char* kDefaultAppDir = "/data/local/tmp/plunder";   // only if SDL can't t
 const char* kReleaseAsset = "Plunder.apk";
 const char* kDefaultRomRoot = "/storage/emulated/0/ROMs";
 
-// ES-DE (the usual Android frontend) names, where they differ from Knulli's.
-const std::unordered_map<std::string, std::string> kAndroidFolders = {
-    {"AMIGA", "amiga"}, {"SG1000", "sg-1000"}, {"VIC20", "vic20"}, {"VIDEOPAC", "odyssey2"},
-    {"WS", "wonderswan"}, {"WSC", "wonderswancolor"},
-    {"GAMECUBE", "gc"}, {"3DS", "n3ds"}, {"JAGUAR", "atarijaguar"}, {"BBC", "bbcmicro"}, {"CDI", "cdimono1"},
-    {"PLUS4", "plus4"}, {"PICO", "segapico"},
-};
+#elif defined(PLUNDER_PLATFORM_LINUX)
+
+const char* kName = "Linux";
+const char* kReleaseAsset = "";   // updated by the package manager / Flatpak, not the app
 
 #else  // Trimui stock OS / CrossMix
 
@@ -104,6 +117,16 @@ const char* kDefaultAppDir = "/mnt/SDCARD/Apps/Plunder";
 const char* kReleaseAsset = "Plunder.zip";
 const std::vector<std::string> kRomRoots = {"/mnt/SDCARD/Roms", "/mnt/SDCARD/ROMS", "Roms", "ROMS", "../Roms", "../ROMS"};
 
+#endif
+
+#if defined(PLUNDER_ESDE_FOLDERS)
+// ES-DE (the usual Android frontend, and EmuDeck's) names, where they differ from Knulli's.
+const std::unordered_map<std::string, std::string> kAndroidFolders = {
+    {"AMIGA", "amiga"}, {"SG1000", "sg-1000"}, {"VIC20", "vic20"}, {"VIDEOPAC", "odyssey2"},
+    {"WS", "wonderswan"}, {"WSC", "wonderswancolor"},
+    {"GAMECUBE", "gc"}, {"3DS", "n3ds"}, {"JAGUAR", "atarijaguar"}, {"BBC", "bbcmicro"}, {"CDI", "cdimono1"},
+    {"PLUS4", "plus4"}, {"PICO", "segapico"},
+};
 #endif
 
 }  // namespace
@@ -123,50 +146,20 @@ bool UseSystemKeyboard() {
 unsigned WindowFlags() {
 #if defined(PLUNDER_PLATFORM_ANDROID)
     return SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN;
+#elif defined(PLUNDER_PLATFORM_LINUX)
+    // A window on a desktop (F11: fullscreen); fullscreen on a Steam Deck.
+    return SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (HasBuiltInGamepad() ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 #else
     return SDL_WINDOW_SHOWN;
 #endif
 }
 const char* ReleaseAsset() { return kReleaseAsset; }
 
-const std::string& AppDir() {
-    static const std::string dir = [] {
-#if defined(PLUNDER_PLATFORM_ANDROID)
-        const char* internal = SDL_AndroidGetInternalStoragePath();
-        return std::string(internal ? internal : kDefaultAppDir);
-#endif
-        char buf[PATH_MAX];
-        ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-        if (n > 0) {
-            std::string exe(buf, (size_t)n);
-            size_t slash = exe.find_last_of('/');
-            if (slash != std::string::npos && slash > 0) return exe.substr(0, slash);
-        }
-        return std::string(kDefaultAppDir);
-    }();
-    return dir;
-}
-
-std::string AppPath(const std::string& relative) { return AppDir() + "/" + relative; }
-
-std::string RomFolder(const std::string& consoleId) {
-    // "@name": a console with no known id, listed on Knulli / Android only.
-    if (!consoleId.empty() && consoleId[0] == '@') {
-#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID)
-        return consoleId.substr(1);
+bool SelfUpdates() {
+#if defined(PLUNDER_PLATFORM_LINUX)
+    return false;
 #else
-        return "";
-#endif
-    }
-#if defined(PLUNDER_PLATFORM_ANDROID)
-    auto custom = kAndroidFolders.find(consoleId);
-    if (custom != kAndroidFolders.end()) return custom->second;
-#endif
-#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID)
-    auto it = kFolders.find(consoleId);
-    return it == kFolders.end() ? "" : it->second;
-#else
-    return consoleId;
+    return true;
 #endif
 }
 
@@ -176,6 +169,63 @@ void makeDirs(const std::string& path) {
         if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0775);
 }
 
+// The folder holding the running binary ("" if unknown).
+std::string exeDir() {
+    char buf[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0) return "";
+    std::string exe(buf, (size_t)n);
+    size_t slash = exe.find_last_of('/');
+    return slash != std::string::npos && slash > 0 ? exe.substr(0, slash) : "";
+}
+}  // namespace
+
+const std::string& AppDir() {
+    static const std::string dir = [] {
+#if defined(PLUNDER_PLATFORM_ANDROID)
+        const char* internal = SDL_AndroidGetInternalStoragePath();
+        return std::string(internal ? internal : kDefaultAppDir);
+#elif defined(PLUNDER_PLATFORM_LINUX)
+        // ~/.local/share/Plunder (XDG); the binary's folder if there's no usable home.
+        std::string data = Desktop::DataDir(std::getenv("XDG_DATA_HOME"), std::getenv("HOME"));
+        if (!data.empty()) {
+            makeDirs(data);
+            if (isDir(data)) return data;
+        }
+        const std::string exe = exeDir();
+        return exe.empty() ? std::string(".") : exe;
+#else
+        const std::string exe = exeDir();
+        return exe.empty() ? std::string(kDefaultAppDir) : exe;
+#endif
+    }();
+    return dir;
+}
+
+std::string AppPath(const std::string& relative) { return AppDir() + "/" + relative; }
+
+std::string RomFolder(const std::string& consoleId) {
+    // "@name": a console with no known id, listed on Knulli / Android only.
+    if (!consoleId.empty() && consoleId[0] == '@') {
+#if defined(PLUNDER_ALL_CONSOLES)
+        return consoleId.substr(1);
+#else
+        return "";
+#endif
+    }
+#if defined(PLUNDER_ESDE_FOLDERS)
+    auto custom = kAndroidFolders.find(consoleId);
+    if (custom != kAndroidFolders.end()) return custom->second;
+#endif
+#if defined(PLUNDER_ALL_CONSOLES)
+    auto it = kFolders.find(consoleId);
+    return it == kFolders.end() ? "" : it->second;
+#else
+    return consoleId;
+#endif
+}
+
+namespace {
 std::string trimSlashes(std::string path) {
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     return path;
@@ -193,14 +243,27 @@ std::string romRoot() {
     }
     return trimSlashes(root);
 }
+#elif defined(PLUNDER_PLATFORM_LINUX)
+// ROM root: "rom_folder" in config.json, else ~/Emulation/roms (EmuDeck's).
+std::string romRoot() {
+    std::string configured;
+    if (json_object* cfg = json_object_from_file(AppPath("config.json").c_str())) {
+        json_object* v = nullptr;
+        if (json_object_object_get_ex(cfg, "rom_folder", &v) && json_object_get_string_len(v) > 0)
+            configured = json_object_get_string(v);
+        json_object_put(cfg);
+    }
+    return Desktop::RomRoot(configured, std::getenv("HOME"));
+}
 #endif
 }  // namespace
 
 std::string DefaultRomDir(const std::string& consoleId) {
     std::string folder = RomFolder(consoleId);
     if (folder.empty()) return "";
-#if defined(PLUNDER_PLATFORM_ANDROID)
-    return romRoot() + "/" + folder;
+#if defined(PLUNDER_ESDE_FOLDERS)
+    const std::string root = romRoot();
+    return root.empty() ? "" : root + "/" + folder;
 #else
     for (const auto& root : kRomRoots) {
         std::string dir = root + "/" + folder;
@@ -226,7 +289,7 @@ std::string storedRomDir(const std::string& consoleId) {
 
 std::string CustomRomDir(const std::string& consoleId) {
     std::string path = storedRomDir(consoleId);
-#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID)
+#if defined(PLUNDER_ALL_CONSOLES)
     // A console filed under its own name ("@windows", from FitGirl) has no row in ROM
     // Folders; it uses the custom folder of the known console whose usual folder has that
     // name (PC -> "windows").
@@ -271,8 +334,8 @@ std::string RomDir(const std::string& consoleId) {
         makeDirs(custom);
         return isDir(custom) ? custom : "";
     }
-#if defined(PLUNDER_PLATFORM_ANDROID)
-    // No preinstalled folders on Android: create the console's folder on first use.
+#if defined(PLUNDER_ESDE_FOLDERS)
+    // No preinstalled folders on Android and desktops: create the console's folder on first use.
     std::string dir = DefaultRomDir(consoleId);
     if (dir.empty()) return "";
     makeDirs(dir);
@@ -562,6 +625,68 @@ void InstallUpdate(const std::string& path) {
 
 #else
 
+#if defined(PLUNDER_PLATFORM_LINUX)
+namespace {
+// Copies the installed read-only files (fonts, images, sounds, CA bundle: <prefix>/share/plunder)
+// into the data folder when the installed build changed (its build-id differs from the one last
+// copied), like the Android build unpacks its APK's assets. Other files there are left alone.
+bool copyFile(const std::string& from, const std::string& to) {
+    std::ifstream in(from, std::ios::binary);
+    if (!in) return false;
+    const size_t slash = to.find_last_of('/');
+    if (slash != std::string::npos) makeDirs(to.substr(0, slash));
+    const std::string tmp = to + ".tmp";
+    bool ok;
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << in.rdbuf();
+        ok = (bool)out;
+    }
+    if (ok) ok = std::rename(tmp.c_str(), to.c_str()) == 0;
+    if (!ok) std::remove(tmp.c_str());
+    return ok;
+}
+
+bool copyTree(const std::string& from, const std::string& to, int& copied) {
+    DIR* d = opendir(from.c_str());
+    if (!d) return false;
+    bool ok = true;
+    while (dirent* e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name == "." || name == "..") continue;
+        const std::string src = from + "/" + name, dst = to + "/" + name;
+        if (isDir(src)) ok = copyTree(src, dst, copied) && ok;
+        else if (copyFile(src, dst)) ++copied;
+        else { SDL_Log("[Platform] couldn't copy %s", src.c_str()); ok = false; }
+    }
+    closedir(d);
+    return ok;
+}
+
+void installResources() {
+    const std::string exe = exeDir();
+    if (exe.empty()) return;
+    const std::string res = Desktop::ResourceDir(exe + "/plunder");
+    if (res == AppDir()) return;   // running from its own folder: nothing to copy
+    std::string build, copied;
+    std::getline(std::ifstream(res + "/build-id"), build);
+    std::getline(std::ifstream(AppPath(".assets_build")), copied);
+    if (build.empty() || build == copied) return;
+    int n = 0;
+    const bool ok = copyTree(res, AppDir(), n);
+    if (ok) std::ofstream(AppPath(".assets_build")) << build << "\n";
+    SDL_Log("[Platform] copied %d files from %s%s", n, res.c_str(), ok ? "" : " (some failed, will retry)");
+}
+}  // namespace
+
+void Init() {
+    Blacklist::SetEnabled(false);           // a PC runs every console
+    Blacklist::SetAndroidOnlyShown(true);   // including the ones only Android lists (Windows games, ...)
+    installResources();
+    if (chdir(AppDir().c_str()) != 0) SDL_Log("[Platform] chdir %s failed", AppDir().c_str());
+    Http::SetCaBundle(AppPath("res/cacert.pem"));
+}
+#else
 void Init() {
     // Only the Trimui stock / CrossMix build hides consoles it can't play.
 #if defined(PLUNDER_PLATFORM_KNULLI)
@@ -570,6 +695,7 @@ void Init() {
     Blacklist::SetEnabled(true);
 #endif
 }
+#endif   // PLUNDER_PLATFORM_LINUX
 
 // Like Android's: no static destructors. Detached workers (art and media lookups, the catalog
 // refresh, search, the update check, curl) may still be running and would use them as they go.

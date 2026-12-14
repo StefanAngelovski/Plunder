@@ -241,7 +241,8 @@ UpdateInfo UpdateChecker::checkForUpdates() {
         // Get release notes
         info.releaseNotes = extractJsonString(releaseJson, "body");
         
-        // Find downloadable asset
+        // Find downloadable asset (none needed where the package manager updates the app)
+        if (!Platform::SelfUpdates()) return info;
         if (!findZipAsset(releaseJson, info.downloadUrl, info.assetName, info.assetSize)) {
             info.errorMessage = std::string("This release has no ") + Platform::Name() + " build yet.";
             info.updateAvailable = false;

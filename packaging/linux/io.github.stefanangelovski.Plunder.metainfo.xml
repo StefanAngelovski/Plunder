@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.stefanangelovski.Plunder</id>
+  <name>Plunder</name>
+  <summary>Find and download games for your emulators</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Plunder browses ROM sites, downloads games and files them in the right console folder,
+    with cover art, screenshots and a game library. Made for controllers, mouse and touch.</p>
+    <p>Games go to ~/Emulation/roms (EmuDeck's folders); change it in Settings → ROM folders.</p>
+  </description>
+  <launchable type="desktop-id">io.github.stefanangelovski.Plunder.desktop</launchable>
+  <url type="homepage">https://github.com/StefanAngelovski/Plunder</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="4.0.1" date="2026-12-14"/>
+  </releases>
+</component>

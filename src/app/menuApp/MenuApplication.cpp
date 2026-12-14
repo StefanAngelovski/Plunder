@@ -239,6 +239,14 @@ void MenuApplication::processEvent(const SDL_Event& e) {
         return;
     }
     if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) { handleControllerHotplug(e); updateLayoutSize(); return; }
+#if defined(PLUNDER_PLATFORM_LINUX)
+    // F11: fullscreen on / off (a desktop window).
+    if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F11 && !e.key.repeat && window) {
+        const bool full = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+        SDL_SetWindowFullscreen(window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        return;
+    }
+#endif
     // Touch mode (no selection highlight) while a finger / mouse is used.
     switch (e.type) {
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_FINGERDOWN:

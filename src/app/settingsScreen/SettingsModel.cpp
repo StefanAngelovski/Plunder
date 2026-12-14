@@ -109,7 +109,9 @@ std::string CacheLine(long long bytes, bool clearing) {
 std::string UpdateLine(const UpdateView& v) {
     switch (v.state) {
         case UpdateState::Checking: return "Checking for updates" + kEllipsis;
-        case UpdateState::UpdateAvailable: return "Plunder " + v.latest + " is out (you have " + v.installed + ")";
+        case UpdateState::UpdateAvailable:
+            if (!v.selfUpdates) return "Plunder " + v.latest + " is out: update it with your package manager or Flatpak";
+            return "Plunder " + v.latest + " is out (you have " + v.installed + ")";
         case UpdateState::Downloading:
             return "Downloading " + v.latest + kEllipsis + (v.percent >= 0 ? " " + std::to_string(v.percent) + "%" : "");
         case UpdateState::ReadyToInstall: return v.latest + " is ready: install it to update";
@@ -120,7 +122,7 @@ std::string UpdateLine(const UpdateView& v) {
 
 std::string UpdateButton(const UpdateView& v) {
     switch (v.state) {
-        case UpdateState::UpdateAvailable: return "Download";
+        case UpdateState::UpdateAvailable: return v.selfUpdates ? "Download" : "";
         case UpdateState::ReadyToInstall: return "Install";
         case UpdateState::Error: return "Retry";
         case UpdateState::Checking:

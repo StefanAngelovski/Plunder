@@ -6,6 +6,8 @@ APP_LABEL_SLUG = $(shell echo "$(APP_LABEL)" | tr ' ' '_')
 # Target OS (see src/platform/Platform.h):
 #   make                    Trimui stock OS / CrossMix  -> build/Plunder
 #   make PLATFORM=knulli    Knulli                      -> build/knulli/ (Plunder.sh + Plunder/)
+#   make PLATFORM=linux     Linux desktops (system libs) -> build/linux/Plunder/ (runs from there)
+#   make PLATFORM=linux install PREFIX=/usr DESTDIR=pkg  -> pkg/usr/bin/plunder, pkg/usr/share/...
 PLATFORM ?= trimui
 ifeq ($(PLATFORM),trimui)
 BUILD_ROOT = build
@@ -16,8 +18,11 @@ BUILD_ROOT = build/knulli
 PLATFORM_FLAGS = -DPLUNDER_PLATFORM_KNULLI
 # Knulli ships json-c 5, the SDK has 4: link it in.
 JSONC_LIB = $(SYSROOT_DIR)/lib/libjson-c.a
+else ifeq ($(PLATFORM),linux)
+BUILD_ROOT = build/linux
+PLATFORM_FLAGS = -DPLUNDER_PLATFORM_LINUX
 else
-$(error Unknown PLATFORM '$(PLATFORM)' (use trimui or knulli))
+$(error Unknown PLATFORM '$(PLATFORM)' (use trimui, knulli or linux))
 endif
 
 BUILD_DIR = $(BUILD_ROOT)/$(APP_LABEL_SLUG)
@@ -42,6 +47,23 @@ CXXFLAGS = -O2 -std=gnu++17 -I$(DEPS_DIR)/include -I$(SDL_DIR)/include -I$(SYSRO
 LDFLAGS = -L$(SYSROOT_DIR)/lib -L$(SYSROOT_DIR)/lib/mali -Wl,-rpath-link=$(SYSROOT_DIR)/lib -Wl,-rpath-link=$(SYSROOT_DIR)/lib/mali
 LIBS = $(WEBP_DIR)/lib/libwebpdecoder.a $(DEPS_LIBS) -lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer -lmad -lfreetype -lGLESv2 -lEGL -lIMGegl -lsrv_um -lusc -lglslcompiler -lm -lpthread $(JSONC_LIB)
 
+ifeq ($(PLATFORM),linux)
+# The system's compiler and libraries (pkg-config): a desktop build.
+LINUX_PKGS = sdl2 SDL2_ttf SDL2_image SDL2_mixer json-c libcurl libarchive libwebp zlib
+CXX = g++
+CC = gcc
+CFLAGS = -O2
+CXXFLAGS = -O2 -std=gnu++17 -I. $(shell pkg-config --cflags $(LINUX_PKGS))
+LDFLAGS =
+LIBS = $(shell pkg-config --libs $(LINUX_PKGS)) -lpthread -lm
+PREFIX ?= /usr
+DESTDIR ?=
+APP_ID = io.github.stefanangelovski.Plunder
+# CA bundle for curl (copied into the app's files, as on the handhelds).
+CA_BUNDLE ?= /etc/ssl/certs/ca-certificates.crt
+PLUNDER_VERSION := $(shell sed -n 's/^.define PLUNDER_VERSION "\(.*\)"/\1/p' src/Version.h)
+endif
+
 SRC = $(shell find src -name '*.cpp')
 # C sources: src/scraper/engine/htmlq.c, which compiles the vendored lexbor HTML parser.
 CSRC = $(shell find src -name '*.c')
@@ -58,7 +80,11 @@ ifeq ($(filter -j%,$(MAKEFLAGS)),)
 MAKEFLAGS += -j$(shell nproc 2>/dev/null || echo 2)
 endif
 
+ifeq ($(PLATFORM),linux)
+all: $(OUT) linux_resources
+else
 all: $(OUT) copy_resources
+endif
 
 $(OUT): $(OBJ)
 	mkdir -p $(BUILD_DIR)
@@ -121,6 +147,25 @@ ifeq ($(PLATFORM),knulli)
 	chmod +x $(BUILD_ROOT)/Plunder.sh
 endif
 
+# Linux: only what the desktop app reads (no launch.sh, ffplay, its libs or the intro video).
+# build-id changes with every build: the app copies these files into its data folder again.
+linux_resources: $(OUT)
+	mkdir -p $(BUILD_DIR)/res $(BUILD_DIR)/images $(BUILD_DIR)/sounds
+	cp res/blacklist.txt res/PlusJakartaSans-*.ttf res/PlusJakartaSans-LICENSE.txt res/MaterialIconsRound-Regular.otf res/MaterialIcons-LICENSE.txt $(BUILD_DIR)/res/
+	cp $(CA_BUNDLE) $(BUILD_DIR)/res/cacert.pem
+	cp res/icon.png $(BUILD_DIR)/icon.png
+	cp -r src/images/* $(BUILD_DIR)/images/
+	cp -r src/sounds/* $(BUILD_DIR)/sounds/
+	echo "$(PLUNDER_VERSION) $$(date -u +%Y%m%dT%H%M%SZ)" > $(BUILD_DIR)/build-id
+
+install: all
+	install -Dm755 $(OUT) $(DESTDIR)$(PREFIX)/bin/plunder
+	mkdir -p $(DESTDIR)$(PREFIX)/share/plunder
+	cd $(BUILD_DIR) && cp -r res images sounds icon.png build-id $(abspath $(DESTDIR)$(PREFIX))/share/plunder/
+	install -Dm644 packaging/linux/$(APP_ID).desktop $(DESTDIR)$(PREFIX)/share/applications/$(APP_ID).desktop
+	install -Dm644 packaging/linux/$(APP_ID).png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/$(APP_ID).png
+	install -Dm644 packaging/linux/$(APP_ID).metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/$(APP_ID).metainfo.xml
+
 clean:
 	rm -rf $(BUILD_DIR) $(OBJ_DIR) $(BUILD_ROOT)/Plunder.sh
-.PHONY: all copy_resources clean
+.PHONY: all copy_resources linux_resources install clean

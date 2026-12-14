@@ -973,6 +973,13 @@ int main() {
         CHECK(UpdateLine(v) == "Plunder 3.2.0 is out (you have 3.1.0)");
         CHECK(UpdateButton(v) == "Download");
         CHECK(UpdateEyebrow(v) == "Plunder 3.1.0 \xC2\xB7 3.2.0 available");
+        {
+            // Linux packages: the package manager or Flatpak updates the app, so no Download button.
+            UpdateView pkg = v;
+            pkg.selfUpdates = false;
+            CHECK(UpdateLine(pkg) == "Plunder 3.2.0 is out: update it with your package manager or Flatpak");
+            CHECK(UpdateButton(pkg).empty());
+        }
         v.state = UpdateState::Downloading;
         CHECK(UpdateLine(v) == "Downloading 3.2.0\xE2\x80\xA6");
         v.percent = 45;
