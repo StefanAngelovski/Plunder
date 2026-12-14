@@ -13,7 +13,7 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v4.0.0
 
 ### Improvements in this update
 - **A new look, everywhere.** Every screen is rebuilt on one set of cards, rows, buttons and sheets, in the Plus Jakarta Sans font, over a soft blurred backdrop of the game you're on. Button hints follow your controller: Xbox letters, Nintendo letters, or PlayStation shapes.
@@ -34,18 +34,6 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Filters as chips.** A site's filters (Region, Sort by, Order, Genre) are chips in the same row as the search field, so the games keep all the room. Press Right from the search field to reach them; A opens a chip's list right under it, and a chosen filter lights up. Clear resets them all. On a site's console, the search runs when you press Done.
 - **Faster game pages.** The top of a game page (Steam's wide art and logo) shows as soon as it's downloaded; the screenshots and trailer load after it, all at once.
 - **Smoother backgrounds.** The blurred picture behind the screens is smooth, without blocky steps, even when it comes from a small picture.
-
-### Fixes
-- Search no longer closes Plunder when a site answers with an error.
-- Hexrom consoles with no games in the catalog (Amiga 500, Amstrad GX4000, Acorn Electron, ...) now list the site's games instead of "Nothing here". Hexrom's new page layout is read too, and its Sort by and Order filters work again (Ascending was ignored).
-- Games a site has no cover for show the site's logo, not a blurry "no cover" picture stretched over the card.
-- Steam art for games named with an edition Steam doesn't list ("Warhammer 40,000: Rogue Trader – Voidfarer Edition" finds "Warhammer 40,000: Rogue Trader").
-- On Home, "Continue browsing" shows as soon as it fits, without scrolling down first.
-- The menu stays open while you move through it with the D-pad (any button used to close it).
-- Android: no more coloured frame around the screen after using a keyboard or some controllers.
-- Leaving Settings while it checks for updates no longer crashes.
-
-### Improvements in this update
 - **A new game page.** One page that scrolls over the game's own art: the picture fills the screen, with the game's logo (or name), a short summary, genre chips, a big **Download** button and round buttons for Sources, Trailer and Remove. Below: Console, Size, Released and Region at a glance, a details card, the trailer and screenshots as big tiles, and the full description. Scrolling blurs the art behind the page like frosted glass. PC, Switch and PlayStation games get Steam's artwork, logo, summary, genres and developer.
 - **Watch the trailer while it downloads (Android).** Press Download and the game's trailer plays full screen, with the progress in a slim frosted bar along the bottom: percentage, size and speed, then a check when it's ready. B (or "Keep browsing") goes back; Y mutes. The game's art shows until the trailer starts.
 - **Sharper pictures.** Steam screenshots are full size (1920x1080) and trailers start at the best quality (1080p). Retro screenshots are enlarged in whole pixels in the viewer, so pixel art stays crisp.
@@ -56,6 +44,16 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Why it's unavailable**: an "Unavailable" game says why under the button (an upload with no game file, a login needed, ...).
 - Stats a site leaves as "unknown" aren't shown.
 - **Sharper everything.** Text, icons and rounded corners are drawn at your screen's real resolution (crisp on 1080p screens like the Retroid Pocket 5), with real bold weights of the Inter font and smooth icons.
+
+### Fixes
+- Search no longer closes Plunder when a site answers with an error.
+- Hexrom consoles with no games in the catalog (Amiga 500, Amstrad GX4000, Acorn Electron, ...) now list the site's games instead of "Nothing here". Hexrom's new page layout is read too, and its Sort by and Order filters work again (Ascending was ignored).
+- Games a site has no cover for show the site's logo, not a blurry "no cover" picture stretched over the card.
+- Steam art for games named with an edition Steam doesn't list ("Warhammer 40,000: Rogue Trader – Voidfarer Edition" finds "Warhammer 40,000: Rogue Trader").
+- On Home, "Continue browsing" shows as soon as it fits, without scrolling down first.
+- The menu stays open while you move through it with the D-pad (any button used to close it).
+- Android: no more coloured frame around the screen after using a keyboard or some controllers.
+- Leaving Settings while it checks for updates no longer crashes.
 
 ## v3.0.0
 
