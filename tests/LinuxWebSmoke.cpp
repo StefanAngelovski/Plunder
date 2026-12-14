@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <unistd.h>
 #include "../src/platform/LinuxWeb.h"
 #include "../src/platform/Platform.h"
 
@@ -98,6 +99,33 @@ int main() {
     CHECK(session.find("PHPSESSID=smoke123") != std::string::npos);
     CHECK(!LinuxWeb::IsOpen());
     CHECK(!Platform::TakeVerifyResult(session));   // once
+
+    // A check opened while another is open: the first reports closed, the second's result still comes.
+    Platform::VerifyInBrowser("http://127.0.0.1:8701/index.html");   // never passes
+    frames(300);
+    Platform::VerifyInBrowser("http://127.0.0.1:8701/vimm.html");
+    session.clear();
+    for (int t = 0; t < 8000 && session.find("smoke123") == std::string::npos; t += 50) {
+        Platform::TakeVerifyResult(session);
+        frames(50);
+    }
+    CHECK(session.find("PHPSESSID=smoke123") != std::string::npos);
+
+    // A page can't save files (an ad's download link on a file host's page).
+    LinuxWeb::OpenUrl("http://127.0.0.1:8701/index.html", WebPointer::Mode::Page, "", nullptr, nullptr);
+    CHECK(waitFor("document.readyState === 'complete'"));
+    LinuxWeb::RunJsSync("var a=document.createElement('a');a.href='/file.bin';a.download='file.bin';a.textContent='Download';"
+                        "a.style.cssText='position:fixed;left:600px;top:400px;width:200px;height:80px;display:block;background:#fff';"
+                        "document.body.appendChild(a);true");
+    frames(200);
+    LinuxWeb::PointerTo(700, 440);
+    sendButton(SDL_CONTROLLER_BUTTON_A, true);
+    frames(80);
+    sendButton(SDL_CONTROLLER_BUTTON_A, false);
+    frames(2000);
+    LinuxWeb::Close();
+    const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    CHECK(!home.empty() && access((home + "/Downloads/file.bin").c_str(), F_OK) != 0 && access((home + "/file.bin").c_str(), F_OK) != 0);
 
     // Closing a check first: an empty result.
     Platform::PassHostCheck("http://127.0.0.1:8701/index.html");

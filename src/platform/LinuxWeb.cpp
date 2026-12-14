@@ -30,6 +30,7 @@ struct Page {
     GtkWidget* closeButton = nullptr;
     GtkWidget* pointer = nullptr;  // drawing area over the page
     WebPointer::Mode mode = WebPointer::Mode::Page;
+    int id = 0;
     std::function<void()> onLoaded, onClosed;
 };
 
@@ -277,7 +278,9 @@ void openPage(WebPointer::Mode mode, const std::string& barTitle, std::function<
     int w, h;
     windowSize(w, h);
     S().lastW = w; S().lastH = h;
+    static int nextId = 0;
     Page& p = S().page;
+    p.id = ++nextId;
     p.mode = mode;
     p.onLoaded = std::move(onLoaded);
     p.onClosed = std::move(onClosed);
@@ -509,6 +512,7 @@ void Close() {
 }
 
 bool IsOpen() { return S().page.window != nullptr; }
+int PageId() { return S().page.id; }
 
 namespace {
 struct JsDone { std::function<void(const std::string&)> f; };
@@ -656,6 +660,7 @@ void OpenUrl(const std::string&, WebPointer::Mode, const std::string&, std::func
 void OpenHtml(const std::string&, WebPointer::Mode, std::function<void()> onClosed) { if (onClosed) onClosed(); }
 void Close() {}
 bool IsOpen() { return false; }
+int PageId() { return 0; }
 void RunJs(const std::string&, std::function<void(const std::string&)>) {}
 void Cookies(std::function<void(const std::string&)> done) { if (done) done(""); }
 std::string UserAgent() { return ""; }

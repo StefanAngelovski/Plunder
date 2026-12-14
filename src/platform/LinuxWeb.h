@@ -40,6 +40,8 @@ void OpenUrl(const std::string& url, WebPointer::Mode mode, const std::string& b
 void OpenHtml(const std::string& html, WebPointer::Mode mode, std::function<void()> onClosed);
 void Close();
 bool IsOpen();
+// The open page's id (each page gets a new one; 0 = none): a late callback closes only its own page.
+int PageId();
 
 // Runs a script in the open page; with a callback, gets its result as a string ("true", ...).
 void RunJs(const std::string& js, std::function<void(const std::string&)> done = nullptr);

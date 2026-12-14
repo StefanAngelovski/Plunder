@@ -28,6 +28,7 @@
 #include <fstream>
 #include "../net/Http.h"
 #include "Desktop.h"
+#include <memory>
 #include "LinuxWeb.h"
 #include "WebPages.h"
 #endif
@@ -719,27 +720,31 @@ bool TakePickedFolder(std::string&, std::string&, bool&) { return false; }
 namespace {
 struct CheckResult { bool ready = false, passed = false; std::string cookies, userAgent; };
 CheckResult g_verify, g_hostCheck;
-bool g_checkDone = false;   // the open check already reported (passed), so its close adds nothing
 
+// Each check keeps its own "already reported" flag: a check that replaces an open one reports
+// the old one closed (as Android does) without that touching the new one. A late result closes
+// only its own page.
 void openCheck(const std::string& url, const std::string& title, const char* passedJs, CheckResult& result) {
     result = CheckResult{};
-    g_checkDone = false;
     CheckResult* out = &result;
+    auto done = std::make_shared<bool>(false);
     LinuxWeb::OpenUrl(url, WebPointer::Mode::Page, title,
-        [out, passedJs] {
-            LinuxWeb::RunJs(passedJs, [out](const std::string& r) {
-                if (r != "true" || g_checkDone) return;
-                g_checkDone = true;
+        [out, passedJs, done] {
+            const int page = LinuxWeb::PageId();
+            LinuxWeb::RunJs(passedJs, [out, done, page](const std::string& r) {
+                if (r != "true" || *done) return;
+                *done = true;
                 const std::string ua = LinuxWeb::UserAgent();
-                LinuxWeb::Cookies([out, ua](const std::string& cookies) {
+                LinuxWeb::Cookies([out, ua, page](const std::string& cookies) {
                     *out = CheckResult{true, true, cookies, ua};
-                    LinuxWeb::Close();
+                    if (LinuxWeb::PageId() == page) LinuxWeb::Close();
                 });
             });
         },
-        [out] {
-            if (!g_checkDone) *out = CheckResult{true, false, "", ""};
-            g_checkDone = true;
+        [out, done] {
+            if (*done) return;
+            *done = true;
+            *out = CheckResult{true, false, "", ""};
         });
 }
 }  // namespace

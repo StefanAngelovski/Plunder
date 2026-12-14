@@ -15,6 +15,10 @@ A=$!
 B=$!
 sleep 1
 status=0
+# A home of its own: a saved download would show up here.
+export HOME="$(mktemp -d)"
+mkdir -p "$HOME/Downloads" "$HOME/.config"
+echo 'XDG_DOWNLOAD_DIR="$HOME/Downloads"' > "$HOME/.config/user-dirs.dirs"   # as on a desktop
 xvfb-run -a -s "-screen 0 1280x720x24" "$out/linux_web_smoke" 2>&1 | grep -v "libEGL\|DRI3" || status=1
 kill $A $B 2>/dev/null || true
 exit $status
