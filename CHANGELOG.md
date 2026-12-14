@@ -17,7 +17,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ### Improvements in this update
 
-- **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. Update it with your package manager or by installing the new file.
+- **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. To update, install the new .deb or .flatpak from the release page.
 
 ## v4.0.1
 

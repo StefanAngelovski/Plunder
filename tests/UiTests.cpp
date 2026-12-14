@@ -977,7 +977,7 @@ int main() {
             // Linux packages: the package manager or Flatpak updates the app, so no Download button.
             UpdateView pkg = v;
             pkg.selfUpdates = false;
-            CHECK(UpdateLine(pkg) == "Plunder 3.2.0 is out: update it with your package manager or Flatpak");
+            CHECK(UpdateLine(pkg) == "Plunder 3.2.0 is out: get the new .deb or .flatpak from the Releases page");
             CHECK(UpdateButton(pkg).empty());
         }
         v.state = UpdateState::Downloading;

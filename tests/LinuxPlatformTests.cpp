@@ -4,6 +4,7 @@
 #include <string>
 #include <sys/stat.h>
 #include "../src/platform/Platform.h"
+#include "../src/app/ControllerButtons.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
@@ -31,6 +32,13 @@ int main() {
     CHECK(Platform::DefaultRomDir("GBA") == h + "/Emulation/roms/gba");
     CHECK(Platform::RomDir("GBA") == h + "/Emulation/roms/gba");   // created on first use
     CHECK(stat((h + "/Emulation/roms/gba").c_str(), &st) == 0 && S_ISDIR(st.st_mode));
+
+    // Desktop SDL reports pad buttons by position, named after Xbox's: the south button (A on an
+    // Xbox pad and a Steam Deck) is SDL's A, and confirms.
+    CHECK((int)BUTTON_A == (int)SDL_CONTROLLER_BUTTON_A);
+    CHECK((int)BUTTON_B == (int)SDL_CONTROLLER_BUTTON_B);
+    CHECK((int)BUTTON_X == (int)SDL_CONTROLLER_BUTTON_X);
+    CHECK((int)BUTTON_Y == (int)SDL_CONTROLLER_BUTTON_Y);
 
     if (failures == 0) std::printf("linux platform tests passed\n");
     return failures ? 1 : 0;

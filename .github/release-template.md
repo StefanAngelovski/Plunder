@@ -12,4 +12,4 @@ It works on the **stock OS**, **[CrossMix OS](https://github.com/cizia64/CrossMi
 **Linux (Debian, Ubuntu, Mint...):** download **plunder_{{VERSION}}_amd64.deb** and open it, or run `sudo apt install ./plunder_{{VERSION}}_amd64.deb`.  
 **Linux (any distro, Steam Deck):** download **Plunder.flatpak** and run `flatpak install --user Plunder.flatpak` (on a Steam Deck, in Desktop Mode). Games go to `~/Emulation/roms/<console>` (EmuDeck's folders); change them under **Settings → ROM Folders**.
 
-Already on Plunder v2.0.0 or newer? Use **Settings → Check for Updates** on the device instead (on Linux, update with your package manager or by installing the new .deb or .flatpak).
+Already on Plunder v2.0.0 or newer? Use **Settings → Check for Updates** on the device instead (on Linux, install the new .deb or .flatpak from this page).
