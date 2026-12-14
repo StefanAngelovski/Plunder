@@ -53,6 +53,16 @@ MenuApplication::~MenuApplication() { cleanup(); }
 
 // ===================== Initializing app window ===================== //
 bool MenuApplication::initialize() {
+#if defined(PLUNDER_PLATFORM_LINUX)
+    // The built-in browser (checks, trailers) lives inside the window through X11: under Wayland
+    // that's XWayland. Without an X display (or SDL_VIDEODRIVER set) SDL picks as usual and the
+    // browser stays off.
+    const bool triedX11 = !SDL_getenv("SDL_VIDEODRIVER") && SDL_getenv("DISPLAY");
+    if (triedX11) SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
+    // The pad still reaches Plunder while a page has the keyboard focus.
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    if (triedX11 && SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) SDL_SetHint(SDL_HINT_VIDEODRIVER, "");
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0 || TTF_Init() == -1 || IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG) == 0) {
         std::cerr << "Initialization Error" << std::endl;
         return false;
@@ -79,6 +89,7 @@ bool MenuApplication::initialize() {
     }
     window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH, Platform::WindowFlags());
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    if (window) Platform::AttachWindow(window);   // Linux: the built-in browser
     updateLayoutSize();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     font = ui::Font(ui::Style::Body);
@@ -153,7 +164,11 @@ void MenuApplication::run() {
     ui::EffectsFrameMonitor().skipNext(60);   // startup: texture uploads, font loads
     bool needsRedraw = true;
     while (running && menuSystem->isRunning()) {
-        while (SDL_PollEvent(&e)) processEvent(e);
+        while (SDL_PollEvent(&e)) {
+            if (Platform::WebTakesEvent(e)) continue;   // a page open over the app (Linux) took it
+            processEvent(e);
+        }
+        Platform::PumpWeb();
         if (Platform::TakeOpenDownloadsRequest()) { menuSystem->openDownloads(); needsRedraw = true; }   // notification tapped
         if (Platform::TakeGuideRequest()) { menuSystem->toggleMenu(); needsRedraw = true; }   // Android: the Guide / Home button
         updateCurrentScreenAnimations(needsRedraw);
@@ -872,6 +887,7 @@ void MenuApplication::cleanup() {
     home_.reset();
     UiUtils::ShutdownFonts();
     font = nullptr;
+    Platform::AttachWindow(nullptr);   // pages close before their parent window goes
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
     IMG_Quit();

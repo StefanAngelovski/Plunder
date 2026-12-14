@@ -3,6 +3,9 @@
 #include <vector>
 #include "../ui/Prefs.h"
 
+struct SDL_Window;
+union SDL_Event;
+
 // Everything that differs between the operating systems Plunder ships for.
 // The build picks one with `make PLATFORM=...` (see Makefile):
 //
@@ -56,6 +59,14 @@ bool TakeVerifyResult(std::string& session);
 // (empty and passed=false if it was closed first). Not Android: no-op / false.
 void PassHostCheck(const std::string& url);
 bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed);
+
+// The Linux build's built-in browser (LinuxWeb.h), which the checks and trailers above and below
+// use there. AttachWindow after creating the window (nullptr before destroying it); PumpWeb once
+// per frame; WebTakesEvent(e) true = a page open over the app took the event, the app skips it.
+// No-ops elsewhere (WebTakesEvent false).
+void AttachWindow(SDL_Window* window);
+void PumpWeb();
+bool WebTakesEvent(const SDL_Event& e);
 
 // Game trailers (PlatformTrailer.cpp). Android plays them over the app (YouTube's
 // embed player, or a video file); other systems can't play video.

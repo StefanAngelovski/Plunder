@@ -9,6 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config \
         libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsdl2-mixer-dev libjson-c-dev libwebp-dev zlib1g-dev libcurl4-openssl-dev libarchive-dev \
+        libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev xdotool python3 \
         xvfb x11vnc novnc websockify libgl1-mesa-dri \
         curl ca-certificates unzip rsync git procps \
     && rm -rf /var/lib/apt/lists/*

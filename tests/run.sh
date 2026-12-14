@@ -72,5 +72,6 @@ g++ -O1 -std=c++17 -Isrc tests/WebPagesTests.cpp src/platform/WebPages.cpp -o "$
 g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/WebPointerTests.cpp src/platform/WebPointer.cpp -o "$out/web_pointer_tests"
 "$out/web_pointer_tests"
 g++ -O1 -std=c++17 -Isrc -DPLUNDER_PLATFORM_LINUX $(sdl2-config --cflags) tests/LinuxPlatformTests.cpp src/platform/Platform.cpp src/platform/PlatformTrailer.cpp src/platform/Desktop.cpp \
-    src/scraper/engine/Blacklist.cpp src/net/Http.cpp -o "$out/linux_platform_tests" -ljson-c -lcurl $(sdl2-config --libs)
+    src/scraper/engine/Blacklist.cpp src/net/Http.cpp src/platform/LinuxWeb.cpp src/platform/WebPages.cpp src/platform/WebPointer.cpp \
+    $(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1) -o "$out/linux_platform_tests" -ljson-c -lcurl $(sdl2-config --libs) $(pkg-config --libs gtk+-3.0 webkit2gtk-4.1 x11)
 "$out/linux_platform_tests"

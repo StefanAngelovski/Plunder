@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- LinuxWebSmoke: a button in a frame from another origin (port 8702), like a check's checkbox. -->
+<html><body style="margin:0;background:#123">
+<h1 style="color:#fff;margin:0;height:100px">Parent page</h1>
+<iframe src="http://127.0.0.1:8702/frame.html" style="position:absolute;left:100px;top:100px;width:400px;height:200px;border:0"></iframe>
+<div style="height:4000px"></div>
+<script>
+window.clicked = false;
+window.addEventListener('message', function (e) { if (e.data === 'clicked') window.clicked = true; });
+</script>
+</body></html>

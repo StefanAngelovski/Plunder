@@ -1,0 +1,6 @@
+<!doctype html>
+<html><body style="margin:0;background:#fff">
+<!-- Only real input counts (isTrusted), as with a check's checkbox. -->
+<button style="position:absolute;left:0;top:0;width:200px;height:80px"
+        onclick="if (event.isTrusted) parent.postMessage('clicked', '*')">I'm human</button>
+</body></html>

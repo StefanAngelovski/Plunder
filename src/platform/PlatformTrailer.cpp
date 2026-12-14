@@ -4,7 +4,11 @@
 #if defined(PLUNDER_PLATFORM_LINUX)
 #include <cstdlib>
 #include <fstream>
+#include <SDL2/SDL.h>
+#include <map>
 #include "Desktop.h"
+#include "LinuxWeb.h"
+#include "WebPages.h"
 #endif
 
 #if defined(PLUNDER_PLATFORM_ANDROID)
@@ -12,6 +16,10 @@
 #include <jni.h>
 
 namespace Platform {
+
+void AttachWindow(SDL_Window*) {}
+void PumpWeb() {}
+bool WebTakesEvent(const SDL_Event&) { return false; }
 
 bool CanPlayTrailers() { return true; }
 
@@ -126,6 +134,51 @@ void SetEdgeGestureExclusion(float pxPerUnit) {
 #else
 
 namespace Platform {
+#if defined(PLUNDER_PLATFORM_LINUX)
+// The built-in browser (LinuxWeb) plays them, with the pages Android uses (WebPages).
+void AttachWindow(SDL_Window* window) { LinuxWeb::Attach(window); }
+void PumpWeb() { LinuxWeb::Pump(); }
+bool WebTakesEvent(const SDL_Event& e) { return LinuxWeb::HandleEvent(e); }
+
+bool CanPlayTrailers() { return LinuxWeb::Available(); }
+void PlayTrailer(const std::string& url, const std::string& youtubeId) {
+    LinuxWeb::OpenHtml(WebPages::TrailerPage(url, youtubeId, false), WebPointer::Mode::Trailer, nullptr);
+}
+bool CanPlayInlineTrailers() { return LinuxWeb::Available(); }
+void ShowInlineTrailer(int x, int y, int w, int h, int radiusPx, const std::string& url, const std::string& youtubeId) {
+    LinuxWeb::ShowInline(x, y, w, h, radiusPx, WebPages::TrailerPage(url, youtubeId, true));
+}
+void HideInlineTrailer() { LinuxWeb::HideInline(); }
+
+namespace {
+bool g_stageOpen = false;
+std::string readFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+}  // namespace
+// The download screen: res/download-stage.html with its fonts inlined (Init chdir'd to AppDir).
+bool ShowDownloadStage(const std::string& configJson) {
+    if (!LinuxWeb::Available()) return false;
+    const std::string page = readFile("res/download-stage.html");
+    if (page.empty()) return false;
+    std::map<std::string, std::string> fonts;
+    for (const char* name : {"PlusJakartaSans-Regular.ttf", "PlusJakartaSans-Medium.ttf", "PlusJakartaSans-SemiBold.ttf",
+                             "PlusJakartaSans-Bold.ttf", "PlusJakartaSans-ExtraBold.ttf", "MaterialIconsRound-Regular.otf"})
+        fonts[name] = readFile(std::string("res/") + name);
+    g_stageOpen = true;
+    LinuxWeb::OpenHtml(WebPages::StagePage(page, configJson, fonts), WebPointer::Mode::Stage, [] { g_stageOpen = false; });
+    return true;
+}
+void UpdateDownloadStage(const std::string& state, float progress, const std::string& line) {
+    if (!g_stageOpen) return;
+    LinuxWeb::RunJs("update(" + WebPages::JsQuote(state) + "," + std::to_string(progress) + "," + WebPages::JsQuote(line) + ")");
+}
+bool DownloadStageOpen() { return g_stageOpen; }
+#else
+void AttachWindow(SDL_Window*) {}
+void PumpWeb() {}
+bool WebTakesEvent(const SDL_Event&) { return false; }
 bool CanPlayTrailers() { return false; }
 void PlayTrailer(const std::string&, const std::string&) {}
 bool CanPlayInlineTrailers() { return false; }
@@ -134,6 +187,7 @@ void HideInlineTrailer() {}
 bool ShowDownloadStage(const std::string&) { return false; }
 void UpdateDownloadStage(const std::string&, float, const std::string&) {}
 bool DownloadStageOpen() { return false; }
+#endif
 bool IsTv() { return false; }
 #if defined(PLUNDER_PLATFORM_LINUX)
 // A Linux desktop has none, unless it is a Steam Deck.

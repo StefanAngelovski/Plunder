@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <string>
 #include <sys/stat.h>
+#include <SDL2/SDL.h>
 #include "../src/platform/Platform.h"
 #include "../src/app/ControllerButtons.h"
 
@@ -39,6 +40,19 @@ int main() {
     CHECK((int)BUTTON_B == (int)SDL_CONTROLLER_BUTTON_B);
     CHECK((int)BUTTON_X == (int)SDL_CONTROLLER_BUTTON_X);
     CHECK((int)BUTTON_Y == (int)SDL_CONTROLLER_BUTTON_Y);
+
+    // No X display (a pure Wayland session, a container): no built-in browser, so the checks and
+    // trailers stay hidden and the app gets every event.
+    unsetenv("DISPLAY");
+    Platform::AttachWindow(nullptr);
+    CHECK(!Platform::CanVerifyInBrowser());
+    CHECK(!Platform::CanPlayTrailers());
+    CHECK(!Platform::CanPlayInlineTrailers());
+    SDL_Event key{};
+    key.type = SDL_KEYDOWN;
+    key.key.keysym.sym = SDLK_ESCAPE;
+    CHECK(!Platform::WebTakesEvent(key));
+    Platform::PumpWeb();   // harmless without a browser
 
     if (failures == 0) std::printf("linux platform tests passed\n");
     return failures ? 1 : 0;

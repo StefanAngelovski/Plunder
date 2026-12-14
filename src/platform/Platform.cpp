@@ -28,6 +28,8 @@
 #include <fstream>
 #include "../net/Http.h"
 #include "Desktop.h"
+#include "LinuxWeb.h"
+#include "WebPages.h"
 #endif
 
 #if defined(PLUNDER_PLATFORM_ANDROID)
@@ -709,12 +711,69 @@ bool CanPickFolder() { return false; }
 void PickFolder(const std::string&) {}
 bool TakePickedFolder(std::string&, std::string&, bool&) { return false; }
 
+#if defined(PLUNDER_PLATFORM_LINUX)
+// The checks in the built-in browser (LinuxWeb), as Android's web view does them
+// (PlunderActivity.showVerify): the page opens over the app; once it shows it's past the check
+// (WebPages::kVimmPassedJs / kHostPassedJs), its cookies come back and it closes. Closed first:
+// an empty result. Main thread (the screens' update).
+namespace {
+struct CheckResult { bool ready = false, passed = false; std::string cookies, userAgent; };
+CheckResult g_verify, g_hostCheck;
+bool g_checkDone = false;   // the open check already reported (passed), so its close adds nothing
+
+void openCheck(const std::string& url, const std::string& title, const char* passedJs, CheckResult& result) {
+    result = CheckResult{};
+    g_checkDone = false;
+    CheckResult* out = &result;
+    LinuxWeb::OpenUrl(url, WebPointer::Mode::Page, title,
+        [out, passedJs] {
+            LinuxWeb::RunJs(passedJs, [out](const std::string& r) {
+                if (r != "true" || g_checkDone) return;
+                g_checkDone = true;
+                const std::string ua = LinuxWeb::UserAgent();
+                LinuxWeb::Cookies([out, ua](const std::string& cookies) {
+                    *out = CheckResult{true, true, cookies, ua};
+                    LinuxWeb::Close();
+                });
+            });
+        },
+        [out] {
+            if (!g_checkDone) *out = CheckResult{true, false, "", ""};
+            g_checkDone = true;
+        });
+}
+}  // namespace
+
+bool CanVerifyInBrowser() { return LinuxWeb::Available(); }
+void VerifyInBrowser(const std::string& url) {
+    openCheck(url, "Pass the check, then Plunder continues on its own", WebPages::kVimmPassedJs, g_verify);
+}
+bool TakeVerifyResult(std::string& session) {
+    if (!g_verify.ready) return false;
+    session = g_verify.cookies;
+    g_verify = CheckResult{};
+    return true;
+}
+
+void PassHostCheck(const std::string& url) {
+    openCheck(url, "Checking FuckingFast \u2014 this usually passes by itself", WebPages::kHostPassedJs, g_hostCheck);
+}
+bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    if (!g_hostCheck.ready) return false;
+    cookies = g_hostCheck.cookies;   // in memory only (FuckingFast::SetSession)
+    userAgent = g_hostCheck.userAgent;
+    passed = g_hostCheck.passed;
+    g_hostCheck = CheckResult{};
+    return true;
+}
+#else
 bool CanVerifyInBrowser() { return false; }
 void VerifyInBrowser(const std::string&) {}
 bool TakeVerifyResult(std::string&) { return false; }
 
 void PassHostCheck(const std::string&) {}
 bool TakeHostCheckResult(std::string&, std::string&, bool&) { return false; }
+#endif
 
 void DownloadsChanged(int, int, const std::string&) {}
 bool TakeOpenDownloadsRequest() { return false; }
