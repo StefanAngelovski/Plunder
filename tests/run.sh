@@ -67,6 +67,8 @@ g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/UiTests.cpp src/ui/Type.c
 
 g++ -O1 -std=c++17 -Isrc tests/DesktopTests.cpp src/platform/Desktop.cpp -o "$out/desktop_tests"
 "$out/desktop_tests"
+g++ -O1 -std=c++17 -Isrc tests/WebPagesTests.cpp src/platform/WebPages.cpp -o "$out/web_pages_tests"
+"$out/web_pages_tests"
 g++ -O1 -std=c++17 -Isrc -DPLUNDER_PLATFORM_LINUX $(sdl2-config --cflags) tests/LinuxPlatformTests.cpp src/platform/Platform.cpp src/platform/PlatformTrailer.cpp src/platform/Desktop.cpp \
     src/scraper/engine/Blacklist.cpp src/net/Http.cpp -o "$out/linux_platform_tests" -ljson-c -lcurl $(sdl2-config --libs)
 "$out/linux_platform_tests"
