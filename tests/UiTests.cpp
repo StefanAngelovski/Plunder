@@ -466,7 +466,9 @@ int main() {
         const LayoutInfo plain = MakeLayout(SizeClass::Portrait, 1080, 2400);
         const LayoutInfo tabs = MakeLayout(SizeClass::Portrait, 1080, 2400, true);
         CHECK(plain.tabBarH == 0 && tabs.tabBarH == kTabBarHeight);
-        CHECK(tabs.footerH == plain.footerH + kTabBarHeight);                     // screens lay out above the bar
+        // Screens lay out above the bar; with it (no controller) there are no hints, so no hint line.
+        CHECK(tabs.footerH == kTabBarHeight + tabs.gap / 2);
+        CHECK(tabs.footerH < plain.footerH + kTabBarHeight);
         CHECK(MakeLayout(SizeClass::Handheld, 1280, 720, true).tabBarH == 0);     // only portrait has one
         CHECK(MakeLayout(SizeClass::Handheld, 1280, 720, true).footerH == MakeLayout(SizeClass::Handheld, 1280, 720).footerH);
     }
@@ -1197,6 +1199,40 @@ int main() {
         CHECK(w.maxScroll == 0.0f && w.last < w.first);
         w = ListWindowFor(5, 40, 10, 30, 55.0f, 0, false);
         CHECK(w.firstFull >= 0 && w.firstFull == w.lastFull && KeepInWindow(4, w) == w.firstFull);
+    }
+
+    // A text field's caret: moves by whole UTF-8 characters, types and deletes where it is, the
+    // field scrolls sideways to keep it in view, and a tap puts it at the nearest character edge.
+    {
+        using namespace KeyboardMath;
+        std::string s = "Hello";
+        size_t c = 3;                                  // Hel|lo
+        c = InsertAt(s, c, "X");
+        CHECK(s == "HelXlo" && c == 4);
+        c = EraseBefore(s, c);
+        CHECK(s == "Hello" && c == 3);
+        CHECK(EraseBefore(s, 0) == 0 && s == "Hello");   // at the start: nothing to delete
+        CHECK(InsertAt(s, std::string::npos, "!") == 6 && s == "Hello!");   // npos: the end
+        std::string u = "a\xC3\xA9" "b";                  // a é b
+        CHECK(CaretRight(u, 1) == 3 && CaretLeft(u, 3) == 1);
+        CHECK(CaretLeft(u, 0) == 0 && CaretRight(u, 4) == 4);
+        CHECK(ClampCaret(u, 2) == 1);                     // inside é: back to its start
+        CHECK(ClampCaret(u, std::string::npos) == 4);
+        c = EraseBefore(u, 3);
+        CHECK(u == "ab" && c == 1);                       // deletes all of é
+        // Scrolling: 0 while it fits; the caret past the right edge scrolls it into view, and
+        // back past the left edge scrolls back; never past the text's end.
+        CHECK(ScrollToShow(0, 50, 80, 100) == 0);
+        CHECK(ScrollToShow(0, 250, 300, 100) == 150);
+        CHECK(ScrollToShow(150, 120, 300, 100) == 120);
+        CHECK(ScrollToShow(150, 250, 300, 100) == 150);
+        CHECK(ScrollToShow(250, 300, 300, 100) == 200);   // past the end: clamped
+        CHECK(ScrollToShow(200, 40, 120, 100) == 20);     // text got shorter
+        // Taps: edges are each caret position's x (0 = before the first character).
+        const std::vector<int> edges{0, 10, 22, 30};
+        CHECK(NearestEdge(edges, -5) == 0);
+        CHECK(NearestEdge(edges, 4) == 0 && NearestEdge(edges, 6) == 1);
+        CHECK(NearestEdge(edges, 17) == 2 && NearestEdge(edges, 99) == 3);
     }
 
     // The on-screen keyboard: tap ids <-> keys, and Left / Right over the space bar.

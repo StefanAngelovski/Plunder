@@ -42,8 +42,12 @@ void AddButton(const SDL_Rect& rect, int button) {
 
 void Block() { g_targets.clear(); g_hasBar = false; }
 
+namespace { SDL_Point g_lastTap{0, 0}; }
+SDL_Point LastTap() { return g_lastTap; }
+
 Hit HitTest(int x, int y) {
     SDL_Point p{x, y};
+    g_lastTap = p;
     for (auto it = g_targets.rbegin(); it != g_targets.rend(); ++it)
         if (SDL_PointInRect(&p, &it->rect)) return it->hit;
     return {};

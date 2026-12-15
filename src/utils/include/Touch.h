@@ -27,5 +27,7 @@ struct Hit {
     int value = 0;
 };
 Hit HitTest(int x, int y);
+// Where the last HitTest was (the tap a handleTap is for).
+SDL_Point LastTap();
 
 }  // namespace Touch

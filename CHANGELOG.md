@@ -17,6 +17,9 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ### Improvements in this update
 
+- **Edit search text anywhere.** Tap inside the search field to put the cursor there and fix a letter; long searches scroll sideways to follow the cursor (or swipe left and right to move it a letter at a time). On a PC, the arrow keys, Home and End move it too.
+- **More room for games on phones.** Held upright, the games list has a slimmer header, and card size and cover shape stay in Settings. Without a controller, the button hints at the bottom are gone, leaving just the tab bar.
+- **The tab bar shows where you are.** Sites, Search, Downloads and Settings now light up when open, not just Home.
 - **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. To update, install the new .deb or .flatpak from the release page.
 - **Typing on Linux PCs.** Search and other fields take your keyboard directly (Backspace deletes, Enter or Esc finishes, Ctrl+V pastes). The on-screen keyboard only shows while a controller is connected.
 - **Card trailers start halfway through**, past the opening logos.

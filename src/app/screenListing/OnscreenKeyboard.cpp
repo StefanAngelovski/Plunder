@@ -73,15 +73,6 @@ void OnscreenKeyboard::updateRows() {
 }
 
 namespace {
-// Removes the last UTF-8 character (typed text can be non-ASCII on Android).
-void popUtf8(std::string& text) {
-    while (!text.empty()) {
-        unsigned char c = (unsigned char)text.back();
-        text.pop_back();
-        if ((c & 0xC0) != 0x80) break;
-    }
-}
-
 bool g_panelDrawn = false;   // a system-keyboard panel was drawn this frame
 bool g_started = false;      // we started text input and haven't stopped it
 
@@ -139,6 +130,7 @@ void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, 
 namespace {
 OnscreenKeyboard* g_drawing = nullptr;   // the keyboard drawn this frame
 OnscreenKeyboard* g_shown = nullptr;     // the one drawn last frame: its keys are on screen
+OnscreenKeyboard* g_text = nullptr;      // the one whose field's text was drawn with a caret (drawText)
 
 // The space docked keyboards get: the content width, nearly the whole width on Portrait.
 int dockedWidth() {
@@ -150,6 +142,7 @@ int dockedWidth() {
 OnscreenKeyboard::~OnscreenKeyboard() {
     if (g_drawing == this) g_drawing = nullptr;
     if (g_shown == this) g_shown = nullptr;
+    if (g_text == this) g_text = nullptr;
 }
 
 void OnscreenKeyboard::EndFrame() {
@@ -173,6 +166,11 @@ SDL_Rect OnscreenKeyboard::Docked() {
 }
 
 bool OnscreenKeyboard::HandleTap(int id) {
+    if (id == KeyboardMath::kTapText) {   // the field being typed into: the caret goes where it was tapped
+        if (g_text) g_text->placeCaret(Touch::LastTap().x);
+        if (Platform::UseSystemKeyboard() && !SDL_IsTextInputActive()) { SDL_StartTextInput(); g_started = true; }
+        return true;
+    }
     int r = 0, c = 0;
     if (!KeyboardMath::FromTapId(id, r, c)) return false;
     OnscreenKeyboard* k = g_shown;
@@ -257,17 +255,76 @@ void OnscreenKeyboard::render(SDL_Renderer* renderer, int x, int y, int w) {
     }
 }
 
+void OnscreenKeyboard::type(std::string& text, const std::string& s) {
+    caret_ = KeyboardMath::InsertAt(text, caret_, s);
+}
+
+void OnscreenKeyboard::erase(std::string& text) { caret_ = KeyboardMath::EraseBefore(text, caret_); }
+
+void OnscreenKeyboard::moveCaret(const std::string& text, SDL_Keycode key) {
+    if (!caretMoves_) return;   // a field that doesn't draw the caret where it is: it stays at the end
+    caret_ = KeyboardMath::ClampCaret(text, caret_);
+    if (key == SDLK_LEFT) caret_ = KeyboardMath::CaretLeft(text, caret_);
+    else if (key == SDLK_RIGHT) caret_ = KeyboardMath::CaretRight(text, caret_);
+    else if (key == SDLK_HOME) caret_ = 0;
+    else caret_ = text.size();
+}
+
+int OnscreenKeyboard::drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color,
+                               bool editing) {
+    using namespace UiUtils;
+    caretMoves_ = true;
+    caret_ = KeyboardMath::ClampCaret(text, caret_);
+    // Each caret position's x in the text: for the scroll, and for taps.
+    edges_.assign(1, 0);
+    offsets_.assign(1, 0);
+    size_t ci = 0;
+    for (size_t i = 0; i < text.size();) {
+        i = KeyboardMath::CaretRight(text, i);
+        edges_.push_back(TextWidth(font, text.substr(0, i)));
+        offsets_.push_back(i);
+        if (i == caret_) ci = offsets_.size() - 1;
+    }
+    const int textW = edges_.back(), caretX = edges_[ci];
+    const int viewW = std::max(1, area.w - 4);   // room for the caret at the very end
+    scroll_ = editing ? KeyboardMath::ScrollToShow(scroll_, caretX, textW, viewW) : 0;
+    textArea_ = area;
+    const int ty = area.y + (area.h - TextHeight(font)) / 2;
+    if (editing || textW <= area.w) {
+        SDL_Rect clip{area.x, area.y, area.w, area.h};
+        SDL_RenderSetClipRect(r, &clip);
+        DrawText(r, font, text, area.x - scroll_, ty, color);
+        SDL_RenderSetClipRect(r, nullptr);
+    } else {
+        DrawText(r, font, Ellipsize(font, text, area.w), area.x, ty, color);   // not typing: "Long title…"
+    }
+    if (editing) {
+        if ((SDL_GetTicks() / 500) % 2 == 0)
+            FillRoundedRect(r, SDL_Rect{area.x + caretX - scroll_ + 1, area.y + area.h / 5, 2, area.h - 2 * (area.h / 5)}, 0,
+                            Theme::getInstance().colors().accentPrimary);
+        g_text = this;
+        Touch::AddItem(area, KeyboardMath::kTapText);   // a tap puts the caret there
+    }
+    return std::min(textW, area.w);
+}
+
+void OnscreenKeyboard::placeCaret(int x) {
+    if (edges_.empty()) return;
+    caret_ = offsets_[KeyboardMath::NearestEdge(edges_, x - textArea_.x + scroll_)];
+}
+
 void OnscreenKeyboard::moveAcross(int delta) { col = KeyboardMath::MoveAcross(currentRows[row], col, delta); }
 
 bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& showOnscreenKeyboard) {
     if (Platform::UseSystemKeyboard()) {
         switch (e.type) {
             case SDL_TEXTINPUT:
-                text += e.text.text;
+                type(text, e.text.text);
                 return true;
             case SDL_KEYDOWN:
                 switch (e.key.keysym.sym) {
-                    case SDLK_BACKSPACE: popUtf8(text); return true;
+                    case SDLK_BACKSPACE: erase(text); return true;
+                    case SDLK_LEFT: case SDLK_RIGHT: case SDLK_HOME: case SDLK_END: moveCaret(text, e.key.keysym.sym); return true;
                     case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_ESCAPE: case SDLK_AC_BACK:
                         closeSystemKeyboard(showOnscreenKeyboard);
                         return true;
@@ -276,7 +333,9 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
             case SDL_CONTROLLERBUTTONDOWN:
                 if (e.cbutton.button == BUTTON_B) closeSystemKeyboard(showOnscreenKeyboard);
                 else if (e.cbutton.button == BUTTON_A) { SDL_StopTextInput(); SDL_StartTextInput(); g_started = true; }   // show it again
-                else if (e.cbutton.button == BUTTON_X) popUtf8(text);
+                else if (e.cbutton.button == BUTTON_X) erase(text);
+                else if (e.cbutton.button == BUTTON_DPAD_LEFT) moveCaret(text, SDLK_LEFT);    // a swipe on the screen
+                else if (e.cbutton.button == BUTTON_DPAD_RIGHT) moveCaret(text, SDLK_RIGHT);
                 return true;
             default:
                 return false;
@@ -286,11 +345,12 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
         // A PC's keyboard: letters arrive as text, Backspace deletes, Enter / Esc finish, Ctrl+V pastes.
         switch (e.type) {
             case SDL_TEXTINPUT:
-                text += e.text.text;
+                type(text, e.text.text);
                 return true;
             case SDL_KEYDOWN:
                 switch (e.key.keysym.sym) {
-                    case SDLK_BACKSPACE: popUtf8(text); return true;
+                    case SDLK_BACKSPACE: erase(text); return true;
+                    case SDLK_LEFT: case SDLK_RIGHT: case SDLK_HOME: case SDLK_END: moveCaret(text, e.key.keysym.sym); return true;
                     case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_ESCAPE:
                         showOnscreenKeyboard = false;
                         resetPosition();
@@ -298,7 +358,9 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
                     case SDLK_v:
                         if ((e.key.keysym.mod & KMOD_CTRL) && SDL_HasClipboardText()) {
                             if (char* clip = SDL_GetClipboardText()) {
-                                for (const char* c = clip; *c; ++c) if (*c != '\n' && *c != '\r') text += *c;
+                                std::string pasted;
+                                for (const char* c = clip; *c; ++c) if (*c != '\n' && *c != '\r') pasted += *c;
+                                type(text, pasted);
                                 SDL_free(clip);
                             }
                         }
@@ -345,9 +407,7 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
             return true;
         }
         if (e.cbutton.button == BUTTON_X) {
-            if (!text.empty()) {
-                text.pop_back();
-            }
+            erase(text);
             return true;
         }
         // Open keyboard
@@ -356,9 +416,7 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
             if (key.size() == 1) {
                 unsigned char code = key[0];
                 if (code == 0x08) {
-                    if (!text.empty()) {
-                        text.pop_back();
-                    }
+                    erase(text);
                     return true;
                 } // Backspace
                 if (code == 0x1a) {
@@ -382,7 +440,7 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
                     return true;
                 }
             }
-            text += key;
+            type(text, key);
             return true;
         }
     }

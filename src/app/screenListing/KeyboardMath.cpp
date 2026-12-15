@@ -1,5 +1,6 @@
 #include "KeyboardMath.h"
 #include <algorithm>
+#include <cstdlib>
 
 namespace KeyboardMath {
 
@@ -50,5 +51,51 @@ bool ShowKeys(bool systemKeyboard, bool desktop, bool controllerConnected) {
 }
 
 bool TypesKeys(bool systemKeyboard, bool desktop) { return systemKeyboard || desktop; }
+
+size_t ClampCaret(const std::string& text, size_t caret) {
+    if (caret > text.size()) return text.size();
+    while (caret > 0 && caret < text.size() && ((unsigned char)text[caret] & 0xC0) == 0x80) --caret;
+    return caret;
+}
+
+size_t CaretLeft(const std::string& text, size_t caret) {
+    caret = ClampCaret(text, caret);
+    if (caret == 0) return 0;
+    return ClampCaret(text, caret - 1);
+}
+
+size_t CaretRight(const std::string& text, size_t caret) {
+    caret = ClampCaret(text, caret);
+    if (caret >= text.size()) return text.size();
+    ++caret;
+    while (caret < text.size() && ((unsigned char)text[caret] & 0xC0) == 0x80) ++caret;
+    return caret;
+}
+
+size_t InsertAt(std::string& text, size_t caret, const std::string& s) {
+    caret = ClampCaret(text, caret);
+    text.insert(caret, s);
+    return caret + s.size();
+}
+
+size_t EraseBefore(std::string& text, size_t caret) {
+    caret = ClampCaret(text, caret);
+    const size_t from = CaretLeft(text, caret);
+    text.erase(from, caret - from);
+    return from;
+}
+
+int ScrollToShow(int scroll, int caretX, int textW, int viewW) {
+    if (caretX < scroll) scroll = caretX;
+    else if (caretX > scroll + viewW) scroll = caretX - viewW;
+    return std::max(0, std::min(scroll, textW - viewW));
+}
+
+size_t NearestEdge(const std::vector<int>& edges, int x) {
+    size_t best = 0;
+    for (size_t i = 1; i < edges.size(); ++i)
+        if (std::abs(edges[i] - x) < std::abs(edges[best] - x)) best = i;
+    return best;
+}
 
 }  // namespace KeyboardMath

@@ -21,7 +21,7 @@ void MenuSystem::render() {
     Touch::BeginFrame();
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
     DownloadsOverlay::Draw(renderer);
-    tabs_.draw(renderer, guide_.items(), atHome() ? 0 : -1);   // draws nothing unless portrait without a controller
+    tabs_.draw(renderer, guide_.items(), activeTab());   // draws nothing unless portrait without a controller
     if (guide_.isOpen()) guide_.draw(renderer);
     OnscreenKeyboard::EndFrame();
     InlineTrailer::EndFrame(guide_.isOpen());   // the card's trailer: new request shows, none hides
@@ -37,6 +37,16 @@ void MenuSystem::openMenuItem(int index) {
     if (screenStack.size() > 1) screenStack.resize(1);   // back to Home
     auto open = guide_.items()[index].open;   // copied: the item may rebuild the menu
     if (open) open();
+    rootItem_ = index;
+    rootScreen_ = screenStack.size() > 1 ? screenStack[1].get() : nullptr;
+}
+int MenuSystem::activeTab() const {
+    if (atHome()) return 0;
+    if (!rootScreen_ || screenStack[1].get() != rootScreen_) return -1;   // reached some other way (a Home card)
+    const auto& tabs = tabs_.tabs();
+    for (int i = 0; i < (int)tabs.size(); ++i)
+        if (tabs[i].menuIndex == rootItem_) return i;
+    return -1;
 }
 void MenuSystem::handleTap(int id) {
     if (OnscreenKeyboard::HandleTap(id)) return;   // a key of the keyboard on screen

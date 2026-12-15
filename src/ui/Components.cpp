@@ -196,13 +196,14 @@ void Backdrop(SDL_Renderer* r, SDL_Texture* art, const std::string& key) {
 SDL_Rect Header(SDL_Renderer* r, const std::string& eyebrow, const std::string& title, int rightReserve, int backTouchId) {
     const LayoutInfo& L = Layout();
     const int M = L.marginX;
-    // Portrait is too narrow to share the top line with the global downloads pill:
-    // the header starts below it.
+    // Portrait is too narrow for the title to share the top line with the global downloads pill:
+    // the title starts below it, the eyebrow beside it (left of the pill).
     const bool portrait = L.cls == SizeClass::Portrait;
-    const int top = portrait ? kOverlayPillBottom : L.headerH * 26 / 104;
     TTF_Font* ef = Font(Style::Label);
-    TTF_Font* tf = Font(L.desktop && !portrait ? Style::Headline : Style::Title);   // a PC window: a slimmer header
+    // A PC window, and a phone held upright: a slimmer header (the content needs the room).
+    TTF_Font* tf = Font(L.desktop || portrait ? Style::Headline : Style::Title);
     const int eyebrowH = eyebrow.empty() ? 0 : TextHeight(ef) + 2;
+    const int top = portrait ? std::max(ui::space::s2, kOverlayPillBottom - eyebrowH) : L.headerH * 26 / 104;
     const int titleH = TextHeight(tf) * 85 / 100;   // the visible text: the line box has room for descenders
     // Back chevron: on Portrait, and in touch mode where the hint bar (and its B) is hidden.
     int x = M;
@@ -218,7 +219,7 @@ SDL_Rect Header(SDL_Renderer* r, const std::string& eyebrow, const std::string& 
     int y = top;
     if (!eyebrow.empty()) {
         // The eyebrow line also stays clear of the global downloads pill (top right).
-        const int ew = portrait ? w : std::min(w, SCREEN_W - M - x - kOverlayPillReserve);
+        const int ew = std::min(w, SCREEN_W - M - x - kOverlayPillReserve);
         DrawText(r, ef, Ellipsize(ef, eyebrow, std::max(0, ew)), x, y, soft());
         y += eyebrowH;
     }
@@ -681,7 +682,8 @@ SDL_Rect Dialog(SDL_Renderer* r, const std::string& title, const std::vector<std
 // ===================== Hint bar ===================== //
 void HintBar(SDL_Renderer* r, const std::vector<Hint>& hints) {
     const LayoutInfo& L = Layout();
-    if (TouchMode() && L.cls != SizeClass::Portrait) return;
+    // A finger, or the portrait tab bar (no controller): no buttons to name.
+    if (TouchMode() || L.tabBarH > 0) return;
     TTF_Font* f = Font(Style::Label);
     const int d = Kit().glyph, glyphGap = d / 3, between = d * 22 / 24;
     const int hintH = L.footerH - L.tabBarH;                 // the tab bar, when shown, sits below the hints

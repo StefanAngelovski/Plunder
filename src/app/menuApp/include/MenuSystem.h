@@ -21,6 +21,11 @@ private:
     ui::TabBar tabs_;
     ui::NavToken nav_;   // bumped whenever the stack is cleared: older loads are stale
     void openMenuItem(int index);
+    // The menu item whose screen is the stack's first above Home (opened from the menu or a tab):
+    // its tab stays lit while that screen, or one opened from it, is up.
+    int rootItem_ = -1;
+    const Screen* rootScreen_ = nullptr;
+    int activeTab() const;
 public:
     // What opens the Downloads screen (the header pill, the game page).
     void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }

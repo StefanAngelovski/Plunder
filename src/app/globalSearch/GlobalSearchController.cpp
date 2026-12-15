@@ -39,7 +39,7 @@ void GlobalSearchController::start() {
     sites_ = Catalog::Sites();
     mode_ = Mode::Typing;
     keyboardOpen_ = true;
-    keyboard_.resetPosition();
+    keyboard_.resetPosition(); keyboard_.resetCaret();
     refresh();
 }
 
@@ -303,7 +303,7 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
     }
 
     // Browsing. Y types, X opens the filters, L / R step through the console chips, from anywhere.
-    if (b == BUTTON_Y) { focus_ = Focus::Results; mode_ = Mode::Typing; keyboardOpen_ = true; keyboard_.resetPosition(); return true; }
+    if (b == BUTTON_Y) { focus_ = Focus::Results; mode_ = Mode::Typing; keyboardOpen_ = true; keyboard_.resetPosition(); keyboard_.resetCaret(); return true; }
     if (b == BUTTON_X) { openFilters(); return true; }
     if ((b == BUTTON_LEFTSHOULDER || b == BUTTON_RIGHTSHOULDER) && showChips()) {
         const int at = SearchGroups::ChipIndex(chips_, console_);
@@ -329,7 +329,7 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
             else if (b == BUTTON_DPAD_RIGHT) focus_ = Focus::FiltersButton;
             else if (b == BUTTON_DPAD_LEFT) focus_ = Focus::Field;
             else if (b == BUTTON_A) {
-                if (focus_ == Focus::Field) { focus_ = Focus::Results; mode_ = Mode::Typing; keyboardOpen_ = true; keyboard_.resetPosition(); }
+                if (focus_ == Focus::Field) { focus_ = Focus::Results; mode_ = Mode::Typing; keyboardOpen_ = true; keyboard_.resetPosition(); keyboard_.resetCaret(); }
                 else openFilters();
             } else if (b != BUTTON_DPAD_UP) return false;
             if (focus_ == Focus::Chips) revealChip_ = true;
@@ -546,10 +546,8 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
         right -= ui::space::s3;
     }
     const bool empty = text_.empty();
-    const int w = DrawText(r, tf, Ellipsize(tf, empty ? std::string("Search every site") : text_, right - tx), tx,
-                           f.y + (h - TextHeight(tf)) / 2, empty ? lo : t.textPrimary);
-    if (typing && (SDL_GetTicks() / 500) % 2 == 0)
-        FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + h / 5, 2, h - 2 * (h / 5)}, 0, t.accentPrimary);
+    if (empty) DrawText(r, tf, Ellipsize(tf, "Search every site", right - tx), tx, f.y + (h - TextHeight(tf)) / 2, lo);
+    if (!empty || typing) keyboard_.drawText(r, tf, text_, SDL_Rect{tx, f.y, right - tx, h}, t.textPrimary, typing);
 }
 
 // The console chips in one line, scrolled sideways to keep the cursor (or the chosen chip) in

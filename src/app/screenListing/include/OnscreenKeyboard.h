@@ -47,6 +47,13 @@ public:
     void setMode(Mode mode);
     Mode getMode() const;
     void resetPosition();
+    // Typing starts with the caret at the end of the text.
+    void resetCaret() { caret_ = std::string::npos; scroll_ = 0; }
+    // Draws a field's text in `area` (left-aligned, centred vertically): while editing, scrolled
+    // sideways to keep the caret in view with the caret drawn where it is, and a tap on it moves
+    // the caret there; otherwise ellipsized. A field drawn this way also lets Left / Right (and
+    // Home / End, and swipes on Android) move the caret; others type at the end. Its drawn width.
+    int drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color, bool editing);
     // End of a frame (MenuSystem::render): hides the system keyboard if no
     // keyboard was drawn this frame (its screen closed it some other way).
     static void EndFrame();
@@ -57,6 +64,16 @@ public:
 
 private:
     void renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, int y, int w);
+    void type(std::string& text, const std::string& s);   // at the caret
+    void erase(std::string& text);                        // the character before the caret
+    void moveCaret(const std::string& text, SDL_Keycode key);
+    void placeCaret(int x);                               // a tap at x (UI units) on the drawn text
+    size_t caret_ = std::string::npos;
+    int scroll_ = 0;
+    bool caretMoves_ = false;
+    SDL_Rect textArea_{0, 0, 0, 0};
+    std::vector<int> edges_;          // drawText: each caret position's x in the text...
+    std::vector<size_t> offsets_;     // ...and its byte offset
     void moveAcross(int delta);   // Left / Right, over a run of spaces (one wide key) in one step
     Mode mode;
     bool caps;

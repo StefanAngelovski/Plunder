@@ -44,7 +44,7 @@ constexpr int kTabBarHeight = 82;
 bool TabBarVisible(SizeClass cls, bool controllerConnected);
 
 // The LayoutInfo for a class on a screen of pxW x pxH real pixels. With tabBar (and only
-// in Portrait) footerH grows by the tab bar's height, so screens lay out above it.
+// in Portrait) footerH is the tab bar plus a small gap (no hint line without a controller), so screens lay out above it.
 LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar = false);
 
 // --- Desktop zoom (a PC window, like a browser's Ctrl + / Ctrl -) --------------------------

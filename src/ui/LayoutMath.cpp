@@ -46,7 +46,8 @@ LayoutInfo MakeLayout(SizeClass cls, int pxW, int pxH, bool tabBar) {
         case SizeClass::TV: l.marginX = 72; l.headerH = 120; l.footerH = 72; l.gap = 20; break;
         case SizeClass::Portrait: l.marginX = 24; l.headerH = 112; l.footerH = 60; l.gap = 16; break;
     }
-    if (tabBar && cls == SizeClass::Portrait) { l.tabBarH = kTabBarHeight; l.footerH += kTabBarHeight; }
+    // The tab bar shows without a controller, and then the buttons' hints don't: no line for them.
+    if (tabBar && cls == SizeClass::Portrait) { l.tabBarH = kTabBarHeight; l.footerH = kTabBarHeight + l.gap / 2; }
     return l;
 }
 

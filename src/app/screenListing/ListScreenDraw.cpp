@@ -34,7 +34,8 @@ bool ListScreen::imageMode() const {
 // The controls row at y: the search field on the left, the site's filter chips after it, the
 // card size and cover shape on the right: one line, so the grid keeps its room. On Portrait the
 // search field takes a line of its own, with the page pill (pill) at its right end, and the
-// chips one under the size and shape (drawTop). bottom: where the row ends.
+// chips one under the size and shape (drawTop); with the tab bar (a phone, no controller) the size
+// and shape aren't here: they're in Settings, and the grid gets the line. bottom: where the row ends.
 void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, int& bottom) {
     using namespace GridModel;
     const ui::LayoutInfo& L = ui::Layout();
@@ -59,7 +60,8 @@ void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, i
         else searchW = std::min(sizeX - ui::space::s4 - M, std::max(ui::Kit().buttonH * 6, (W - 2 * M) * 35 / 100));
     }
     const bool ownLine = search && portrait;
-    const int segY = ownLine ? y + segH + L.gap / 2 : y;
+    const bool viewControls = !(portrait && L.tabBarH > 0);
+    const int segY = ownLine && viewControls ? y + segH + L.gap / 2 : y;
     if (ownLine && pillW) ui::Pill(r, W - M - pillW + ui::space::s3, y + (segH - ui::Kit().pillH) / 2, pill);
     if (searchBar_) searchBar_->renderField(r, SDL_Rect{M, y, searchW, segH}, on && slot.part == Part::Search);
     if (chipsHere) {   // between the field and the size, scrolling sideways when they don't fit
@@ -67,8 +69,10 @@ void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, i
         filterBar_->render(r, SDL_Rect{x0, y + (segH - FilterBar::Height()) / 2, sizeX - ui::space::s3 + inset - x0, FilterBar::Height()},
                            onChips_ && !(searchBar_ && searchBar_->typing()));
     }
-    ui::Segmented(r, sizeX, segY, sizes, SizeOption(Art::CurrentCardSize()), on && slot.part == Part::Size, slot.option, kTapSize);
-    ui::Segmented(r, shapeX, segY, shapes, ShapeOption(Art::CurrentCoverShape()), on && slot.part == Part::Shape, slot.option, kTapShape);
+    if (viewControls) {
+        ui::Segmented(r, sizeX, segY, sizes, SizeOption(Art::CurrentCardSize()), on && slot.part == Part::Size, slot.option, kTapSize);
+        ui::Segmented(r, shapeX, segY, shapes, ShapeOption(Art::CurrentCoverShape()), on && slot.part == Part::Shape, slot.option, kTapShape);
+    }
     bottom = segY + segH;
 }
 

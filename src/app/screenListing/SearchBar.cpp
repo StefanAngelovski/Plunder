@@ -39,6 +39,7 @@ void SearchBar::startTyping() {
     typing_ = true;
     focused_ = false;
     keyboard_.resetPosition();
+    keyboard_.resetCaret();
 }
 
 void SearchBar::finishTyping() {
@@ -63,9 +64,8 @@ void SearchBar::renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing) {
     const int tx = f.x + pad + f.h * 18 / 46 + 10, maxW = f.x + f.w - pad - tx;
     const bool empty = text_.empty();
     const int ty = f.y + (f.h - TextHeight(tf)) / 2;
-    const int w = DrawText(r, tf, Ellipsize(tf, empty ? placeholder_ : text_, maxW), tx, ty, empty ? lo : t.textPrimary);
-    if (typing_ && (SDL_GetTicks() / 500) % 2 == 0)
-        FillRoundedRect(r, SDL_Rect{tx + (empty ? 0 : w) + 2, f.y + f.h / 5, 2, f.h - 2 * (f.h / 5)}, 0, t.accentPrimary);
+    if (empty) DrawText(r, tf, Ellipsize(tf, placeholder_, maxW), tx, ty, lo);
+    if (!empty || typing_) keyboard_.drawText(r, tf, text_, SDL_Rect{tx, f.y, maxW, f.h}, t.textPrimary, typing_);
 }
 
 int SearchBar::keyboardTop() const { return OnscreenKeyboard::Docked().y; }
