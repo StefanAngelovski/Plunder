@@ -105,4 +105,21 @@ ui::GridMetrics ConsolesGridFor(int contentW, ui::SizeClass cls) {
     return {columns, tileW, tileH, 0, gap};
 }
 
+std::vector<std::string> UseSite(std::vector<std::string> recent, const std::string& id) {
+    if (id.empty()) return recent;
+    recent.erase(std::remove(recent.begin(), recent.end(), id), recent.end());
+    recent.insert(recent.begin(), id);
+    return recent;
+}
+
+std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent) {
+    std::vector<size_t> order;
+    std::vector<bool> placed(ids.size(), false);
+    for (const auto& r : recent)
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (!placed[i] && ids[i] == r) { order.push_back(i); placed[i] = true; break; }
+    for (size_t i = 0; i < ids.size(); ++i) if (!placed[i]) order.push_back(i);
+    return order;
+}
+
 }  // namespace SitesModel

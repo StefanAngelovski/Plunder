@@ -37,6 +37,35 @@
 #include <regex>
 #include <json-c/json.h>
 
+// The sites used lately, newest first: {"sites": ["Vimm", "Hexrom", ...]}. Missing or broken: none.
+static std::vector<std::string> LoadRecentSites(const std::string& path) {
+    std::vector<std::string> ids;
+    json_object* root = json_object_from_file(path.c_str());
+    if (!root) return ids;
+    json_object* list = nullptr;
+    if (json_object_is_type(root, json_type_object) && json_object_object_get_ex(root, "sites", &list) &&
+        json_object_is_type(list, json_type_array))
+        for (size_t i = 0; i < json_object_array_length(list); ++i) {
+            json_object* v = json_object_array_get_idx(list, i);
+            if (json_object_is_type(v, json_type_string)) ids.push_back(json_object_get_string(v));
+        }
+    json_object_put(root);
+    return ids;
+}
+
+// Written beside the file and renamed, so a failed write never leaves it half-written.
+static void SaveRecentSites(const std::string& path, const std::vector<std::string>& ids) {
+    json_object* root = json_object_new_object();
+    json_object* list = json_object_new_array();
+    for (const auto& id : ids) json_object_array_add(list, json_object_new_string(id.c_str()));
+    json_object_object_add(root, "sites", list);
+    const std::string tmp = path + ".tmp";
+    bool ok = json_object_to_file_ext(tmp.c_str(), root, JSON_C_TO_STRING_PRETTY) == 0;
+    json_object_put(root);
+    if (ok) ok = std::rename(tmp.c_str(), path.c_str()) == 0;
+    if (!ok) std::remove(tmp.c_str());
+}
+
 // ===================== Internal helper structs & constants ===================== //
 struct DetailsWithTexture { GameDetails details; SDL_Texture* texture; std::string gameUrl, listCoverUrl, listTitle; };
 enum EventCode { 
@@ -126,6 +155,7 @@ bool MenuApplication::initialize() {
     // Recently opened games. Fixtures: the sample list, kept in memory only (never saved over the real one).
     if (!fixtures_) recent_.load(Platform::AppPath("recent.json"));
     else if (start != "home-new") recent_.load(Platform::AppPath("fixtures/ui/recent.json"), Platform::AppPath("fixtures/ui"));
+    if (!fixtures_) recentSites_ = LoadRecentSites(Platform::AppPath("recent_sites.json"));
     if (fixtures_) loadFixtureGames();
     Downloads::SetApp(downloads_.get());
     downloadsNotifier_ = std::thread(&MenuApplication::notifyDownloads, this);
@@ -666,6 +696,13 @@ void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex
 void MenuApplication::recordRecent(const ui::RecentGame& game) {
     recent_.add(game);
     if (!fixtures_) recent_.save(Platform::AppPath("recent.json"));
+    recordSite(game.site);
+}
+
+void MenuApplication::recordSite(const std::string& siteId) {
+    if (siteId.empty() || (!recentSites_.empty() && recentSites_.front() == siteId)) return;
+    recentSites_ = SitesModel::UseSite(std::move(recentSites_), siteId);
+    if (!fixtures_) SaveRecentSites(Platform::AppPath("recent_sites.json"), recentSites_);
 }
 
 void MenuApplication::openGameFromHome(const ListItem& game, SDL_Texture* cover) {
@@ -991,6 +1028,7 @@ void MenuApplication::setupScreens() {
         if (siteIdx >= siteRegistry.size()) return;
         currentSiteIndex = (int)siteIdx;
         currentSite = siteRegistry[siteIdx].id;
+        recordSite(currentSite);
         showNoInternetAndExit();
         if (!running) return; // user chose to exit
     menuSystem->pushScreen(std::make_shared<LoadingScreen>("Loading consoles from " + siteRegistry[siteIdx].id));
@@ -998,7 +1036,12 @@ void MenuApplication::setupScreens() {
     };
     auto openSites = [this, loadRomSite]() {
         SitesScreen::Info info;
-        for (const auto& sd : siteRegistry) {
+        // The sites used last come first (newest first); the rest keep the registry's order.
+        std::vector<std::string> ids;
+        for (const auto& sd : siteRegistry) ids.push_back(sd.id);
+        const std::vector<size_t> order = SitesModel::OrderByRecent(ids, recentSites_);
+        for (size_t idx : order) {
+            const auto& sd = siteRegistry[idx];
             // The catalog knows each site's consoles and their game counts (nothing is fetched here).
             std::vector<std::string> labels;
             for (const auto& c : Catalog::Consoles(sd.id)) labels.push_back(c.label);
@@ -1009,7 +1052,8 @@ void MenuApplication::setupScreens() {
         info.allConsoles = all.size();
         for (const auto& c : all) info.allGames += c.games;
         menuSystem->pushScreen(std::make_shared<SitesScreen>(
-            std::move(info), [this]() { openAllSites(); }, [loadRomSite](size_t i) { loadRomSite(i); }));
+            std::move(info), [this]() { openAllSites(); },
+            [loadRomSite, order](size_t i) { if (i < order.size()) loadRomSite(order[i]); }));
     };
     auto openSearch = [this]() {
         // Global search across every site (catalog first, live sites on request).

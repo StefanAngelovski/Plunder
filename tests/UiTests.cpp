@@ -567,6 +567,20 @@ int main() {
     // --- Rom Sites and Consoles text and layout ---
     {
         using namespace SitesModel;
+        // The sites last used come first, newest first; the rest keep the registry's order.
+        {
+            using V = std::vector<std::string>;
+            V recent;
+            recent = UseSite(recent, "Vimm");
+            recent = UseSite(recent, "Hexrom");
+            recent = UseSite(recent, "Vimm");            // used again: back to the front, once
+            CHECK((recent == V{"Vimm", "Hexrom"}));
+            CHECK((UseSite(recent, "") == recent));     // no id: unchanged
+            const V ids{"Hexrom", "Myrient", "Vimm", "Archive"};
+            CHECK((OrderByRecent(ids, recent) == std::vector<size_t>{2, 0, 1, 3}));
+            CHECK((OrderByRecent(ids, {}) == std::vector<size_t>{0, 1, 2, 3}));
+            CHECK((OrderByRecent(ids, V{"Gone", "Archive"}) == std::vector<size_t>{3, 0, 1, 2}));   // unknown ids skipped
+        }
         CHECK(FormatCount(0) == "0" && FormatCount(999) == "999" && FormatCount(1000) == "1,000");
         CHECK(FormatCount(97684) == "97,684" && FormatCount(1234567) == "1,234,567");
         CHECK(ToCount("2431") == 2431 && ToCount("") == 0 && ToCount("12a") == 0);

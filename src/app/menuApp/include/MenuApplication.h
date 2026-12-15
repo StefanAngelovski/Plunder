@@ -128,6 +128,8 @@ private:
     std::shared_ptr<HomeScreen> home_;
     ui::RecentGames recent_;
     void recordRecent(const ui::RecentGame& game);   // saved to recent.json (never in fixtures mode)
+    std::vector<std::string> recentSites_;          // site ids, last used first (recent_sites.json)
+    void recordSite(const std::string& siteId);     // a site was used: Rom Sites lists it first
     // A game from Home: its game page, through its own site (like a search result).
     void openGameFromHome(const ListItem& game, SDL_Texture* cover);
     // Home's "Recently added": the first page of `site`'s list for the console of the user's last game there.
