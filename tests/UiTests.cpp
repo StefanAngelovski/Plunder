@@ -580,6 +580,12 @@ int main() {
             CHECK((OrderByRecent(ids, recent) == std::vector<size_t>{2, 0, 1, 3}));
             CHECK((OrderByRecent(ids, {}) == std::vector<size_t>{0, 1, 2, 3}));
             CHECK((OrderByRecent(ids, V{"Gone", "Archive"}) == std::vector<size_t>{3, 0, 1, 2}));   // unknown ids skipped
+            // Consoles: one key per site and console, the game count left out (it changes).
+            CHECK(ConsoleRecentKey("Hexrom", "GBA ROMs (1200)") == "Hexrom|GBA ROMs");
+            CHECK(ConsoleRecentKey("Hexrom", "GBA ROMs (1300)") == ConsoleRecentKey("Hexrom", "GBA ROMs"));
+            CHECK(ConsoleRecentKey("Vimm", "GBA ROMs") != ConsoleRecentKey("Hexrom", "GBA ROMs"));
+            // A cap: the oldest fall off.
+            CHECK((UseSite(V{"a", "b", "c"}, "d", 3) == V{"d", "a", "b"}));
         }
         CHECK(FormatCount(0) == "0" && FormatCount(999) == "999" && FormatCount(1000) == "1,000");
         CHECK(FormatCount(97684) == "97,684" && FormatCount(1234567) == "1,234,567");

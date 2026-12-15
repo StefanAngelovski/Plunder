@@ -105,11 +105,18 @@ ui::GridMetrics ConsolesGridFor(int contentW, ui::SizeClass cls) {
     return {columns, tileW, tileH, 0, gap};
 }
 
-std::vector<std::string> UseSite(std::vector<std::string> recent, const std::string& id) {
+std::vector<std::string> UseSite(std::vector<std::string> recent, const std::string& id, size_t max) {
     if (id.empty()) return recent;
     recent.erase(std::remove(recent.begin(), recent.end(), id), recent.end());
     recent.insert(recent.begin(), id);
+    if (max > 0 && recent.size() > max) recent.resize(max);
     return recent;
+}
+
+std::string ConsoleRecentKey(const std::string& siteId, const std::string& label) {
+    std::string name, count;
+    SplitCount(label, name, count);
+    return siteId + "|" + name;
 }
 
 std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent) {

@@ -17,8 +17,11 @@ ConsoleTotals TotalsOf(const std::vector<std::string>& labels);
 // folder key ("gba") or the full name behind a short label ("GBA ROMs" is Game Boy Advance).
 bool ConsoleMatches(const std::string& query, const std::string& name, const std::string& key);
 
-// The sites the user opened, newest first: id moves to the front (once); "" changes nothing.
-std::vector<std::string> UseSite(std::vector<std::string> recent, const std::string& id);
+// The sites (or consoles) the user opened, newest first: id moves to the front (once); ""
+// changes nothing. max > 0: the oldest past max fall off.
+std::vector<std::string> UseSite(std::vector<std::string> recent, const std::string& id, size_t max = 0);
+// A console's key in the recent list: "Hexrom|GBA ROMs" (the label without its "(123)").
+std::string ConsoleRecentKey(const std::string& siteId, const std::string& label);
 // The Rom Sites page's order, as indices into ids: the recent ones first (newest first; ids
 // not in the list are skipped), then the rest in their own order.
 std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent);
