@@ -9,6 +9,7 @@ PageLayout LayoutFor(const ui::LayoutInfo& L, int overlayPillBottom) {
     if (L.cls == ui::SizeClass::Portrait) {
         // The GamePhone mockup: 400 of 844 px of art, 20 px margins, 112 px media tiles.
         p.portrait = true;
+        p.showsHero = false;
         p.margin = L.marginX;
         p.artH = std::max(300, std::min(H * 47 / 100, 480));
         p.topControlsY = overlayPillBottom + 12;
@@ -23,6 +24,7 @@ PageLayout LayoutFor(const ui::LayoutInfo& L, int overlayPillBottom) {
     // Landscape: the Handheld page (720 units tall) scaled to the canvas height (Compact: 540).
     auto s = [H](int v) { return v * H / 720; };
     p.portrait = false;
+    p.showsHero = true;
     p.margin = std::max(L.marginX, W * 6 / 100);
     p.coverTop = s(80);
     p.coverBandH = s(470);

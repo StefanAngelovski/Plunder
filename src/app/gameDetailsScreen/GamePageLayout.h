@@ -7,6 +7,8 @@ namespace GamePage {
 
 struct PageLayout {
     bool portrait;
+    bool showsHero;             // Steam's wide art replaces the cover (landscape); Portrait keeps
+                                // the card's picture, so the top doesn't swap seconds in
     int margin;                 // left and right
     // Landscape: the cover on the right, centred in the band coverTop..coverTop+coverBandH and
     // at most coverMaxW x coverMaxH; the hero text stacks up from buttonsY - textGap; the

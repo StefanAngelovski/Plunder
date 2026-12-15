@@ -21,6 +21,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **More room for games on phones.** Held upright, the games list has a slimmer header: card size sits on the search line and cover shape is in Settings. Without a controller, the button hints at the bottom are gone, leaving just the tab bar.
 - **Home's rows keep sliding** when you flick them, instead of stopping where your finger let go.
 - **Tap a game's picture to see it full screen.** On the game page, the art behind the title opens big, like the screenshots.
+- **On phones, a game's page keeps its cover.** The top no longer swaps to Steam's wide art a few seconds after it opens.
 - **The tab bar shows where you are.** Sites, Search, Downloads and Settings now light up when open, not just Home.
 - **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. To update, install the new .deb or .flatpak from the release page.
 - **Typing on Linux PCs.** Search and other fields take your keyboard directly (Backspace deletes, Enter or Esc finishes, Ctrl+V pastes). The on-screen keyboard only shows while a controller is connected.

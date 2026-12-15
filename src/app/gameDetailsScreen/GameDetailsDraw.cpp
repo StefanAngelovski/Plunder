@@ -82,8 +82,12 @@ void touchIn(const SDL_Rect& rect, const SDL_Rect& band, int id) {
 
 // ---- Pictures --------------------------------------------------------------------------------
 
+SDL_Texture* GameDetailsScreen::shownHero() const { return pageLayout().showsHero ? heroTex_ : nullptr; }
+
 SDL_Texture* GameDetailsScreen::backdropSource() const {
-    if (heroTex_) return heroTex_;
+    if (shownHero()) return shownHero();
+    // Portrait: the cover, the same picture as the band on top.
+    if (!pageLayout().showsHero && iconTexture) return iconTexture;
     // Retro games: the gameplay picture, else any screenshot, else the cover.
     for (int i = 0; i < kMaxShots; ++i) if (shots_[i] && shotCaptions_[i] == "Gameplay") return shots_[i];
     for (int i = 0; i < kMaxShots; ++i) if (shots_[i]) return shots_[i];
@@ -109,7 +113,7 @@ float GameDetailsScreen::galleryScrollTarget() const {
 
 // The page's backdrop: the art blurred and darkened behind everything (ui::Backdrop).
 // Landscape: Steam's wide art sharp across the top, drifting up slower than the page and
-// fading as it scrolls. Portrait: the art (Steam's, else the cover) fills a band at the top
+// fading as it scrolls. Portrait: the card's cover (never Steam's art) fills a band at the top
 // of the page, fading into the backdrop under the title.
 void GameDetailsScreen::renderBackdrop(SDL_Renderer* renderer, float scroll, bool portrait, int artH) {
     const ThemeColors& t = Theme::getInstance().colors();
@@ -118,7 +122,7 @@ void GameDetailsScreen::renderBackdrop(SDL_Renderer* renderer, float scroll, boo
     SDL_Texture* src = backdropSource();
     ui::Backdrop(renderer, src, keyOf(src));
     if (portrait) {
-        SDL_Texture* art = heroTex_ ? heroTex_ : iconTexture ? iconTexture : src;
+        SDL_Texture* art = iconTexture ? iconTexture : src;
         const int y = -(int)std::lround(scroll);
         if (art && y + artH > 0) {
             ui::DrawFill(renderer, art, SDL_Rect{0, y, W, artH}, 255);

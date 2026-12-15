@@ -166,6 +166,7 @@ class GameDetailsScreen : public Screen {
         SDL_Texture* trailerThumb_ = nullptr; // owned: the YouTube trailer's thumbnail
         void renderBackdrop(SDL_Renderer* renderer, float scroll, bool portrait, int artH);
         SDL_Texture* backdropSource() const;
+        SDL_Texture* shownHero() const;         // heroTex_ where the layout shows it, else nullptr
         std::string keyOf(SDL_Texture* tex) const;   // the kit's cache key for one of the page's pictures
         // Scrolling (smooth, eased to the target).
         float pageScroll_ = 0.0f, pageScrollTarget_ = 0.0f, pageMaxScroll_ = 0.0f;

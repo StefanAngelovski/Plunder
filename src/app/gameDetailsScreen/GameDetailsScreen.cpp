@@ -774,7 +774,7 @@ void GameDetailsScreen::openViewer(int shot) {
     viewerSlidePx_ = 0.0f;
 }
 
-SDL_Texture* GameDetailsScreen::artTexture() const { return heroTex_ ? heroTex_ : iconTexture; }
+SDL_Texture* GameDetailsScreen::artTexture() const { return shownHero() ? shownHero() : iconTexture; }
 
 SDL_Texture* GameDetailsScreen::viewerTexture(int shot) const {
     if (shot == kViewerArt) return artTexture();

@@ -776,6 +776,7 @@ int main() {
             const PageLayout p = LayoutFor(L, 40);
             CHECK(p.margin >= L.marginX);
             CHECK(p.buttonsY == 458 && p.statsY == 574);
+            CHECK(p.showsHero);
         }
         // Portrait (a phone, the tab bar shown): the art band on top, controls under the
         // downloads pill, buttons right under the band, 3 stats (the GamePhone mockup).
@@ -788,6 +789,7 @@ int main() {
             CHECK(p.artH >= 380 && p.artH <= 480);        // ~47% of the 933-unit canvas
             CHECK(p.buttonsY > p.artH && p.buttonsY <= p.artH + 16);
             CHECK(p.maxStats == 3 && p.primaryMinW == 0);
+            CHECK(!p.showsHero);                          // the card's picture stays (no swap to Steam's art)
             CHECK(p.tileH >= 100 && p.tileH * 16 / 9 < L.canvas.unitsW - 2 * p.margin);
             // A short portrait canvas keeps room under the band for the buttons.
             const LayoutInfo SL = MakeLayout(SizeClass::Portrait, 600, 700);
