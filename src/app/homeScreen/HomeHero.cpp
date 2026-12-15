@@ -94,24 +94,17 @@ void HomeScreen::openRecent(const ui::RecentGame& g) {
 
 // ===================== Header ===================== //
 // Landscape: the greeting on the left; the clock and (touch only) a Menu button on the
-// right, left of the global downloads pill. Portrait: only the app badge over
-// the hero (the tab bar is the way around; the phone shows its own clock).
+// right, left of the global downloads pill. Portrait: nothing (the hero
+// starts at the top; the tab bar is the way around; the phone shows its own clock).
 void HomeScreen::drawHeader(SDL_Renderer* r, int off) {
     const ui::LayoutInfo& L = ui::Layout();
+    if (L.cls == ui::SizeClass::Portrait) return;   // phones: nothing over the hero
     const int W = SCREEN_W, M = L.marginX;
     const int cy = metrics().headerCy - off;
     if (cy < -ui::Kit().pillH) return;   // scrolled away with the content
     int hour = 0;
     const std::string clock = clockText(hour);
     TTF_Font* gf = ui::Font(ui::Style::Subheading);
-    if (L.cls == ui::SizeClass::Portrait) {
-        const int d = ui::Kit().pillH;   // the badge lines up with the downloads pill
-        const SDL_Rect badge{M, cy - d / 2, d, d};
-        FillRoundedRect(r, badge, ui::radius::sm, T().accentPrimary);
-        TTF_Font* pf = ui::Font(ui::Style::Subheading, Weight::ExtraBold);
-        DrawText(r, pf, "P", badge.x + (d - TextWidth(pf, "P")) / 2, cy - TextHeight(pf) / 2, SDL_Color{4, 32, 28, 255});
-        return;   // no greeting on phones: just the badge
-    }
     int right = W - M;
     if (Downloads::Queue* q = Downloads::App())
         if (q->summary().active > 0) right -= ui::kOverlayPillReserve;   // the global downloads pill is there
