@@ -564,10 +564,13 @@ GameDetails ArchiveScraper::ItemDetails(const Item& item, bool loggedIn) {
     if (!d.releaseDate.empty()) d.fields.push_back({"Release", d.releaseDate, grey});
     if (item.restricted) d.fields.push_back({"Access", "Login required", grey});
 
+    // No console: still downloadable, the game page asks which console it's for.
     if (!rom) d.downloadNote = "This item has no game file to download.";
     else if (item.restricted && !loggedIn) d.downloadNote = "Log in under Settings > Internet Archive to download this.";
-    else if (folder.empty()) d.downloadNote = "Plunder can't tell which console this is for.";
-    else d.downloadUrl = downloadUrl(item.id, rom->name);
+    else {
+        d.downloadUrl = downloadUrl(item.id, rom->name);
+        if (folder.empty()) d.downloadNote = "Plunder can't tell which console this is for. Pick one to download it.";
+    }
     return d;
 }
 
@@ -588,8 +591,10 @@ GameDetails ArchiveScraper::FileDetails(const Item& item, const std::string& pat
     if (item.restricted) d.fields.push_back({"Access", "Login required", grey});
 
     if (item.restricted && !loggedIn) d.downloadNote = "Log in under Settings > Internet Archive to download this.";
-    else if (folder.empty()) d.downloadNote = "Plunder can't tell which console this file is for, so it has no ROM folder to put it in.";
-    else d.downloadUrl = url;
+    else {
+        d.downloadUrl = url;
+        if (folder.empty()) d.downloadNote = "Plunder can't tell which console this file is for. Pick one to download it.";
+    }
     return d;
 }
 

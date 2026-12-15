@@ -756,6 +756,23 @@ int main() {
     // --- The game page's layout ---
     {
         using namespace GamePage;
+        // Picking the console a game is saved to: the current one first, then every console
+        // this device has a folder for, by name; ids it can't save to are left out.
+        {
+            const std::vector<ConsoleInfo> all{{"GB", "Game Boy"}, {"GBA", "Game Boy Advance"}, {"PS2", "PlayStation 2"}, {"FC", "NES / Famicom"}};
+            auto usable = [](const std::string& id) { return id != "PS2"; };
+            auto ids = [](const std::vector<ConsoleInfo>& v) { std::vector<std::string> o; for (auto& c : v) o.push_back(c.id); return o; };
+            CHECK((ids(ConsoleChoices(all, "GBA", usable)) == std::vector<std::string>{"GBA", "GB", "FC"}));
+            CHECK((ids(ConsoleChoices(all, "", usable)) == std::vector<std::string>{"GB", "GBA", "FC"}));
+            CHECK((ids(ConsoleChoices(all, "NOPE", usable)) == std::vector<std::string>{"GB", "GBA", "FC"}));
+            // The current one stays even where the device has no folder (it shows what's chosen).
+            CHECK((ids(ConsoleChoices(all, "PS2", usable)) == std::vector<std::string>{"PS2", "GB", "GBA", "FC"}));
+            // The page asks for a console only when there's something to download and no folder.
+            CHECK(NeedsConsole("https://x/rom.zip", "", ""));
+            CHECK(NeedsConsole("", "https://vimm/check", ""));
+            CHECK(!NeedsConsole("https://x/rom.zip", "", "GBA"));
+            CHECK(!NeedsConsole("", "", ""));                  // nothing to download: stays Unavailable
+        }
         // Handheld (1280x720 and 1920x1080): today's page, unit for unit.
         for (auto px : {std::pair<int, int>{1280, 720}, {1920, 1080}}) {
             const LayoutInfo L = MakeLayout(SizeClass::Handheld, px.first, px.second);

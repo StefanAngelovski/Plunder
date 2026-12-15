@@ -282,6 +282,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
         const bool available = !idle || !details.downloadUrl.empty() || needsCheck;
+        const bool askConsole = idle && needsConsole();   // no ROM folder yet: pick the console first
         bool checking;
         {
             std::lock_guard<std::mutex> lock(refetch_->mutex);
@@ -300,6 +301,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         } else if (!available) { primaryLabel = "Unavailable"; icon = Icon::Close; }
         else if (checking) { primaryLabel = "Loading\xE2\x80\xA6"; icon = Icon::Schedule; }
         else if (browserOpen_ || hostCheckOpen_) { primaryLabel = "Checking\xE2\x80\xA6"; icon = Icon::Schedule; }
+        else if (askConsole) { primaryLabel = "Choose console"; icon = Icon::Gamepad; }
         else if (needsCheck) { primaryLabel = "Pass check & download"; icon = Icon::Public; }
         else if (qs == State::Queued) { primaryLabel = "Queued"; icon = Icon::Schedule; }
         else if (qs == State::Paused) { primaryLabel = "Resume"; icon = Icon::Play; }
@@ -317,6 +319,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         else if (qs == State::Paused) icons.push_back({9, Icon::Play, ui::ButtonKind::Icon});
         if (downloading || qs == State::Queued || qs == State::Paused) icons.push_back({10, Icon::Close, ui::ButtonKind::Danger});
         if (sourcesRow && !portrait) icons.push_back({6, Icon::Layers, ui::ButtonKind::Icon});   // Portrait: the top pill
+        if (idle && available && !askConsole) icons.push_back({35, Icon::Gamepad, ui::ButtonKind::Icon});   // save it for another console
         if (canPlayTrailer()) icons.push_back({29, Icon::Movie, ui::ButtonKind::Icon});
         if (installed) icons.push_back({3, Icon::Delete, ui::ButtonKind::Danger});
 
@@ -351,6 +354,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         } else if ((qs == State::Failed || qs == State::Done || qs == State::NeedsCheck) && !queued->status.empty()) {
             line = queued->status;
             if (qs == State::Failed) color = kRed;
+        } else if ((!queued || qs == State::Canceled) && needsConsole()) {
+            line = details.downloadNote.empty() ? "Plunder can't tell which console this is for. Pick one to download it." : details.downloadNote;
         } else if ((!queued || qs == State::Canceled) && details.downloadUrl.empty() && details.verifyUrl.empty() &&
                    !details.downloadNote.empty()) {
             // Unavailable: say why ("This item has no game file to download.").

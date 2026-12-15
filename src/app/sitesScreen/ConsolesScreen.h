@@ -24,10 +24,11 @@ public:
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
     void handleTap(int id, MenuSystem& menuSystem) override;
     bool scrollBy(int dyPixels) override;
+    void setTitle(std::string title) { title_ = std::move(title); }   // "Consoles" unless set
 
 private:
     struct Entry { ListItem item; std::string name, line, iconKey; };
-    std::string siteId_, note_;
+    std::string siteId_, note_, title_ = "Consoles";
     std::function<void(const ListItem&)> onOpen_;
     std::vector<Entry> all_, shown_;
     SearchBar bar_;

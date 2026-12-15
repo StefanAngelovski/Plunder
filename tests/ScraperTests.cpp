@@ -338,7 +338,7 @@ int main() {
 
         Blacklist::SetAndroidOnlyShown(false);
         d = ArchiveScraper::ItemDetails(item, false);
-        check(d.downloadUrl.empty(), "elsewhere: not a console Plunder lists");
+        check(d.mappedFolder.empty() && !d.downloadUrl.empty(), "elsewhere: no folder, the page asks which console");
         Blacklist::SetEnabled(true);
     });
     test("archive: rom pack (free, one file per game)", [&] {
@@ -378,7 +378,8 @@ int main() {
         checkEq(member.mappedFolder, "GBA", "file inside the GBA zip");
         checkEq(member.title, "Metroid Fusion (USA)", "title from the file name");
         GameDetails zeebo = ArchiveScraper::FileDetails(item, "hearto_1g1r_collection/Zeebo - Zeebo.zip", 1, ia + "/download/z", true);
-        check(zeebo.downloadUrl.empty() && !zeebo.downloadNote.empty(), "unknown console: not downloaded", zeebo.downloadNote);
+        check(zeebo.mappedFolder.empty() && !zeebo.downloadNote.empty(), "unknown console: no folder, says so", zeebo.downloadNote);
+        checkEq(zeebo.downloadUrl, ia + "/download/z", "unknown console: still downloadable once a console is picked");
     });
     test("archive: files inside a zip", [&] {
         auto members = ArchiveScraper::ParseZipListing(fixture("archive/zip_listing.html"));

@@ -1,6 +1,10 @@
 #pragma once
 // The game page's layout maths (pure: no SDL, no I/O; tested in tests/UiTests.cpp): where the
 // hero, the action buttons and the stats sit on each size class, and how the action row fits.
+#include <functional>
+#include <string>
+#include <vector>
+#include "../../model/Consoles.h"
 #include "../../ui/LayoutMath.h"
 
 namespace GamePage {
@@ -40,5 +44,14 @@ ActionRow FitActions(int rowW, int natural, int minW, int nIcons, int iconW, int
 // Landscape: where the stats strip goes, p.statsY moved down by a row of buttons
 // (buttonH + gap) when the action row's icons wrapped, so they never meet.
 int StatsTop(const PageLayout& p, bool actionsWrapped, int buttonH, int gap);
+
+// The consoles to pick from for where a game is saved: current first (if it's a console at
+// all, even one usable() refuses: it shows what's chosen), then every console usable()
+// accepts (this device has a folder for it), in all's order.
+std::vector<ConsoleInfo> ConsoleChoices(const std::vector<ConsoleInfo>& all, const std::string& current,
+                                        const std::function<bool(const std::string&)>& usable);
+// The page has to ask which console a game is for: there's something to download (a link,
+// or a check to pass first) and no ROM folder for it.
+bool NeedsConsole(const std::string& downloadUrl, const std::string& verifyUrl, const std::string& folder);
 
 }  // namespace GamePage

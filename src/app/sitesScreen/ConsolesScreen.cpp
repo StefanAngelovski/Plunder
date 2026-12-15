@@ -99,7 +99,7 @@ void ConsolesScreen::render(SDL_Renderer* r, TTF_Font*) {
 
     const int fieldH = ui::Kit().buttonH * 7 / 8;
     const int fieldW = portrait ? W - 2 * M : std::max(ui::Kit().buttonH * 5, (W - 2 * M) * 3 / 10);
-    const SDL_Rect hr = ui::Header(r, SitesModel::ConsolesEyebrow(siteId_, all_.size()), "Consoles", portrait ? 0 : fieldW + 24, kTapBack);
+    const SDL_Rect hr = ui::Header(r, SitesModel::ConsolesEyebrow(siteId_, all_.size()), title_, portrait ? 0 : fieldW + 24, kTapBack);
     SDL_Rect field;
     if (portrait) field = SDL_Rect{M, hr.y + hr.h + L.gap / 2, fieldW, fieldH};
     else field = SDL_Rect{W - M - fieldW, std::max(hr.y + hr.h - fieldH, ui::kOverlayPillBottom + ui::space::s1), fieldW, fieldH};

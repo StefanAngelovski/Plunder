@@ -1267,8 +1267,19 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
         const std::string what = start.substr(5);
         if (what == "touch") UiUtils::SetTouchMode(true);   // as after a tap: no focus, the back button
         const bool installedGame = what == "installed" || what == "remove" || what == "removing";
-        openFixtureGames(!installedGame);
+        const bool otherGame = installedGame || what == "noconsole" || what == "console" || what == "idle";
+        openFixtureGames(!otherGame);
         if (installedGame) openFixtureGame("fixture://moonlit-manor", nullptr);   // queue.json: installed, with files
+        // "game-idle": Mecha Garden (not queued); "game-noconsole" the same with no console known,
+        // "game-console" that with the console picker open.
+        if (what == "noconsole" || what == "console" || what == "idle") {
+            for (size_t i = 0; i < fixtureItems_.size(); ++i)
+                if (fixtureItems_[i].downloadUrl == "fixture://mecha-garden" && what != "idle") {
+                    fixtureDetails_[i].mappedFolder.clear();
+                    fixtureDetails_[i].consoleName.clear();
+                }
+            openFixtureGame("fixture://mecha-garden", nullptr);
+        }
         auto page = std::dynamic_pointer_cast<GameDetailsScreen>(menuSystem->getCurrentScreen());
         if (!page) return;
         std::vector<SDL_Texture*> shots;
@@ -1276,6 +1287,7 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
             for (size_t i = 2; i < fixtureItems_.size() && shots.size() < 2; ++i)   // other games' covers stand in
                 if (SDL_Texture* tex = IMG_LoadTexture(renderer, fixtureItems_[i].imagePath.c_str())) shots.push_back(tex);
         page->showForScreenshot(what, shots);
+        if (what == "console") page->handleTap(0, *menuSystem);   // Choose console: the picker
         return;
     }
     if (start == "kit-grid" || start == "kit-grid-scrolled") {   // ui::Grid and ui::Row

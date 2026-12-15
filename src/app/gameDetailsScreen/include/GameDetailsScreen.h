@@ -157,6 +157,11 @@ class GameDetailsScreen : public Screen {
         bool viewerDragging_ = false;
         void renderViewer(SDL_Renderer* renderer);
         void pressAction(MenuSystem& menuSystem);              // the Download / status button
+        // The console the game is saved for (its ROM folder): a grid of this device's consoles,
+        // the current one first. Picking one sets details.mappedFolder / consoleName.
+        void openConsolePicker(MenuSystem& menuSystem);
+        bool needsConsole() const;                             // something to download, no folder
+        std::string chosenFolder_, chosenName_;                // the console picked here ("" = none): kept across sources
 
         // ---- The page: one scrolling page over the game's art (drawn in GameDetailsDraw.cpp) ----
         // Backdrop: Steam's hero art (sharp at the top), else a screenshot or the cover,

@@ -58,4 +58,16 @@ int StatsTop(const PageLayout& p, bool actionsWrapped, int buttonH, int gap) {
     return p.statsY + (actionsWrapped ? buttonH + gap : 0);
 }
 
+std::vector<ConsoleInfo> ConsoleChoices(const std::vector<ConsoleInfo>& all, const std::string& current,
+                                        const std::function<bool(const std::string&)>& usable) {
+    std::vector<ConsoleInfo> out;
+    for (const auto& c : all) if (c.id == current) out.push_back(c);
+    for (const auto& c : all) if (c.id != current && usable(c.id)) out.push_back(c);
+    return out;
+}
+
+bool NeedsConsole(const std::string& downloadUrl, const std::string& verifyUrl, const std::string& folder) {
+    return folder.empty() && (!downloadUrl.empty() || !verifyUrl.empty());
+}
+
 }  // namespace GamePage

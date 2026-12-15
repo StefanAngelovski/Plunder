@@ -23,6 +23,9 @@
 #include "../../ui/Effects.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
+#include "../sitesScreen/ConsolesScreen.h"
+#include "../menuApp/include/MenuSystem.h"
+#include "GamePageLayout.h"
 #include <set>
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
@@ -119,11 +122,11 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 32) { viewerOpen_ = false; return; }
     if (id == kTapArt) { openViewer(kViewerArt); return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
-    activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 9 Pause, 10 Cancel, 29 Trailer
+    activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 9 Pause, 10 Cancel, 29 Trailer, 35 Console
 }
 
 // An action button: 0 the Download / status button, 3 Remove game, 6 Sources, 9 Pause,
-// 10 Cancel the download, 29 Trailer.
+// 10 Cancel the download, 29 Trailer, 35 the console it's saved for.
 void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
     if (removing()) return;   // the buttons wait for the removal to finish
     switch (id) {
@@ -139,6 +142,7 @@ void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
             break;
         }
         case 6: pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; break;
+        case 35: openConsolePicker(menuSystem); break;
         case 29: {
             // While it downloads, the trailer comes with the download's progress.
             const auto st = queuedState();
@@ -288,6 +292,7 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
             case State::Canceled: break;   // download again
         }
     }
+    if (needsConsole()) { openConsolePicker(menuSystem); return; }   // no folder to save it in yet
     if (details.downloadUrl.empty() && !details.verifyUrl.empty()) { downloadNeedsCheck(); return; }
     if (details.downloadUrl.empty()) {
         showDownloadPopup = true;
@@ -296,6 +301,30 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
     }
     if (!details.hostCheckUrl.empty() && !FuckingFast::HasSession()) { passHostCheck(); return; }
     startDownloadNow();
+}
+
+bool GameDetailsScreen::needsConsole() const {
+    return GamePage::NeedsConsole(details.downloadUrl, details.verifyUrl, details.mappedFolder);
+}
+
+void GameDetailsScreen::openConsolePicker(MenuSystem& menuSystem) {
+    auto usable = [](const std::string& id) { return !Platform::RomFolder(id).empty() || !Platform::CustomRomDir(id).empty(); };
+    std::vector<ListItem> items;
+    for (const ConsoleInfo& c : GamePage::ConsoleChoices(AllConsoles(), details.mappedFolder, usable)) {
+        ListItem it;
+        it.label = c.name;
+        it.consoleKey = c.id;
+        items.push_back(std::move(it));
+    }
+    MenuSystem* ms = &menuSystem;
+    auto picker = std::make_shared<ConsolesScreen>("Save to", std::move(items), "", [this, ms](const ListItem& item) {
+        details.mappedFolder = chosenFolder_ = item.consoleKey;
+        details.consoleName = chosenName_ = item.label;
+        SDL_Log("[game] console chosen: %s (%s)", item.label.c_str(), item.consoleKey.c_str());
+        ms->popScreen();   // last: it closes the picker, and this function with it
+    });
+    picker->setTitle("Pick the console");
+    menuSystem.pushScreen(picker);
 }
 
 // Queues details.downloadUrl (and any further discs); the queue moves it into the ROM folder.
@@ -578,6 +607,7 @@ void GameDetailsScreen::pollBest() {
 void GameDetailsScreen::useSource(int index, const GameDetails& page, const std::string& reason) {
     const Catalog::Source& s = ranked_[index].source;
     details = s.url == tappedUrl_ ? tapped_ : Sources::MergeDetails(tapped_, page);
+    if (!chosenFolder_.empty()) { details.mappedFolder = chosenFolder_; details.consoleName = chosenName_; }   // the user's pick wins
     site_ = s.site;
     gameUrl_ = s.url;
     activeSource_ = index;

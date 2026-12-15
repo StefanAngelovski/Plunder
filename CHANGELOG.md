@@ -24,6 +24,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **On phones, a game's page keeps its cover.** The top no longer swaps to Steam's wide art a few seconds after it opens.
 - **Sites and consoles you used last come first.** Opening a site (or a game from it) moves it to the top of Rom Sites, and opening a console moves it to the top of that site's consoles; the rest keep their usual order.
 - **Nothing over the top of Home on phones.** The "Good morning" line and the P badge are gone in portrait.
+- **Pick the console a game is saved for.** When Plunder can't tell a game's console, the button says Choose console instead of Unavailable; on any other game the console button next to Download saves it for another console (a different ROM folder).
 - **The tab bar shows where you are.** Sites, Search, Downloads and Settings now light up when open, not just Home.
 - **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. To update, install the new .deb or .flatpak from the release page.
 - **Typing on Linux PCs.** Search and other fields take your keyboard directly (Backspace deletes, Enter or Esc finishes, Ctrl+V pastes). The on-screen keyboard only shows while a controller is connected.
