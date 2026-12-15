@@ -94,7 +94,7 @@ void HomeScreen::openRecent(const ui::RecentGame& g) {
 
 // ===================== Header ===================== //
 // Landscape: the greeting on the left; the clock and (touch only) a Menu button on the
-// right, left of the global downloads pill. Portrait: the app badge and the greeting over
+// right, left of the global downloads pill. Portrait: only the app badge over
 // the hero (the tab bar is the way around; the phone shows its own clock).
 void HomeScreen::drawHeader(SDL_Renderer* r, int off) {
     const ui::LayoutInfo& L = ui::Layout();
@@ -110,10 +110,7 @@ void HomeScreen::drawHeader(SDL_Renderer* r, int off) {
         FillRoundedRect(r, badge, ui::radius::sm, T().accentPrimary);
         TTF_Font* pf = ui::Font(ui::Style::Subheading, Weight::ExtraBold);
         DrawText(r, pf, "P", badge.x + (d - TextWidth(pf, "P")) / 2, cy - TextHeight(pf) / 2, SDL_Color{4, 32, 28, 255});
-        TTF_Font* sf = ui::Font(ui::Style::Body, Weight::Bold);
-        const int gx = badge.x + d + 10;
-        DrawText(r, sf, Ellipsize(sf, greetingFor(hour), W - M - ui::kOverlayPillReserve - gx), gx, cy - TextHeight(sf) / 2, T().textPrimary);
-        return;
+        return;   // no greeting on phones: just the badge
     }
     int right = W - M;
     if (Downloads::Queue* q = Downloads::App())
