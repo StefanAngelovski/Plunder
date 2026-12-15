@@ -61,10 +61,11 @@ const std::vector<std::string>& ShapeLabels(bool narrow) {
 
 // ---- Pages ---------------------------------------------------------------------------------
 
-std::string PagePill(int focused, int perPage, int firstPage, int totalPages, size_t count, bool searchResults) {
+std::string PagePill(int focused, int perPage, int firstPage, int totalPages, size_t count, bool searchResults, bool shortText) {
     if (totalPages > 1) {
         const int page = perPage > 0 ? ui::PageOf(focused, perPage, firstPage) : firstPage;
-        return "Page " + std::to_string(std::min(page, totalPages)) + " of " + std::to_string(totalPages);
+        const std::string at = std::to_string(std::min(page, totalPages)), of = std::to_string(totalPages);
+        return shortText ? at + " / " + of : "Page " + at + " of " + of;
     }
     if (searchResults) return SitesModel::FormatCount(count) + (count == 1 ? " result" : " results");
     return count ? SitesModel::GamesText(count) : "";

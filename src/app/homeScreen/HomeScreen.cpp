@@ -169,7 +169,10 @@ bool HomeScreen::dragX(int dx) {
     return rows_[dragRow_].scrollBy(dx);
 }
 
-void HomeScreen::dragXEnd(float) { dragRow_ = -1; }
+void HomeScreen::dragXEnd(float vx) {
+    if (dragRow_ >= 0) rows_[dragRow_].fling(vx);   // let go while moving: the row keeps sliding
+    dragRow_ = -1;
+}
 
 // ===================== Input ===================== //
 void HomeScreen::handleInput(const SDL_Event& e, MenuSystem& ms) {

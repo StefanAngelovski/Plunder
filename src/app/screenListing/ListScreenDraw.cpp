@@ -35,7 +35,8 @@ bool ListScreen::imageMode() const {
 // card size and cover shape on the right: one line, so the grid keeps its room. On Portrait the
 // search field takes a line of its own, with the page pill (pill) at its right end, and the
 // chips one under the size and shape (drawTop); with the tab bar (a phone, no controller) the size
-// and shape aren't here: they're in Settings, and the grid gets the line. bottom: where the row ends.
+// joins the search line (the pill short) and the shape stays in Settings, so the grid gets the
+// line. bottom: where the row ends.
 void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, int& bottom) {
     using namespace GridModel;
     const ui::LayoutInfo& L = ui::Layout();
@@ -48,20 +49,22 @@ void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, i
     const std::vector<std::string>& sizes = SizeLabels();
     const std::vector<std::string>& shapes = ShapeLabels(narrow);
     const int shapeW = ui::SegmentedWidth(shapes), sizeW = ui::SegmentedWidth(sizes);
-    const int shapeX = W - M - shapeW, sizeX = shapeX - ui::space::s3 - sizeW;
+    const bool ownLine = search && portrait;
+    const bool oneLine = ownLine && L.tabBarH > 0;   // field, size and pill share the line; no shape
+    const int pillW = pill.empty() ? 0 : ui::PillWidth(pill) + ui::space::s3;
+    const int shapeX = W - M - shapeW;
+    const int sizeX = oneLine ? W - M - pillW - sizeW : shapeX - ui::space::s3 - sizeW;
 
     // The search slot: its width, and whether it needs a line of its own (Portrait).
-    const int pillW = pill.empty() ? 0 : ui::PillWidth(pill) + ui::space::s3;
     int searchW = 0;
     const bool chipsHere = filterBar_ && !portrait;
     if (searchBar_) {
-        if (portrait) searchW = W - 2 * M - pillW;
+        if (oneLine) searchW = sizeX - ui::space::s3 - M;
+        else if (portrait) searchW = W - 2 * M - pillW;
         else if (chipsHere) searchW = std::min(ui::Kit().buttonH * 6, std::max(ui::Kit().buttonH * 4, (W - 2 * M) * 22 / 100));
         else searchW = std::min(sizeX - ui::space::s4 - M, std::max(ui::Kit().buttonH * 6, (W - 2 * M) * 35 / 100));
     }
-    const bool ownLine = search && portrait;
-    const bool viewControls = !(portrait && L.tabBarH > 0);
-    const int segY = ownLine && viewControls ? y + segH + L.gap / 2 : y;
+    const int segY = ownLine && !oneLine ? y + segH + L.gap / 2 : y;
     if (ownLine && pillW) ui::Pill(r, W - M - pillW + ui::space::s3, y + (segH - ui::Kit().pillH) / 2, pill);
     if (searchBar_) searchBar_->renderField(r, SDL_Rect{M, y, searchW, segH}, on && slot.part == Part::Search);
     if (chipsHere) {   // between the field and the size, scrolling sideways when they don't fit
@@ -69,10 +72,9 @@ void ListScreen::drawControls(SDL_Renderer* r, int y, const std::string& pill, i
         filterBar_->render(r, SDL_Rect{x0, y + (segH - FilterBar::Height()) / 2, sizeX - ui::space::s3 + inset - x0, FilterBar::Height()},
                            onChips_ && !(searchBar_ && searchBar_->typing()));
     }
-    if (viewControls) {
-        ui::Segmented(r, sizeX, segY, sizes, SizeOption(Art::CurrentCardSize()), on && slot.part == Part::Size, slot.option, kTapSize);
+    ui::Segmented(r, sizeX, segY, sizes, SizeOption(Art::CurrentCardSize()), on && slot.part == Part::Size, slot.option, kTapSize);
+    if (!oneLine)
         ui::Segmented(r, shapeX, segY, shapes, ShapeOption(Art::CurrentCoverShape()), on && slot.part == Part::Shape, slot.option, kTapShape);
-    }
     bottom = segY + segH;
 }
 
@@ -86,8 +88,9 @@ SDL_Rect ListScreen::drawTop(SDL_Renderer* r) {
     } else {
         eyebrow = romSite;
         head = title;
+        const bool phoneLine = L.cls == ui::SizeClass::Portrait && L.tabBarH > 0 && hasSearchSlot();   // beside the card size
         pill = GridModel::PagePill(grid_.focused(), perPage_, firstPage_, pagination.totalPages, items.size(),
-                                   showingSearch_);   // catalog search results; a site's own are paged
+                                   showingSearch_, phoneLine);   // catalog search results; a site's own are paged
     }
     // The pill sits at the right of the title line, below the global downloads pill; on Portrait,
     // where the title needs the width, at the right of the search line.

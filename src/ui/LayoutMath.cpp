@@ -251,3 +251,9 @@ int KeepInWindow(int cursor, const ListWindow& w) {
 }
 
 }  // namespace ui
+
+namespace ui {
+float FlingTarget(float scroll, float vx, float maxScroll) {
+    return std::max(0.0f, std::min(scroll - vx * 0.35f, std::max(0.0f, maxScroll)));
+}
+}  // namespace ui

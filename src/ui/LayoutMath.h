@@ -147,6 +147,9 @@ int KeepInWindow(int cursor, const ListWindow& w);
 // that is at least ~80% in view. Items are `step` apart (card + gap) from `lift` on;
 // the view is viewSize long.
 int FollowFocus(int focused, int count, int columns, float scroll, int step, int viewSize, int gap, int lift);
+// Where a sideways row glides to after a flick at vx (pixels a second, + = finger moving right):
+// against the finger, about a third of a second's worth, within 0..maxScroll.
+float FlingTarget(float scroll, float vx, float maxScroll);
 
 // --- The Guide menu --------------------------------------------------------------------
 

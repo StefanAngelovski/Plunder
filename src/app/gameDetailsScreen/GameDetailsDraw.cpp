@@ -168,6 +168,14 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
     const int off = -(int)std::lround(pageScroll_);   // page y + off = screen y
     renderBackdrop(renderer, pageScroll_, portrait, P.artH);
+    // Tapping the picture shows it full screen (registered first: the page's buttons win over it).
+    if (artTexture()) {
+        if (portrait) {
+            if (P.artH + off > 0) Touch::AddItem(SDL_Rect{0, off, W, P.artH}, kTapArt);
+        } else if (heroTex_) {
+            Touch::AddItem(SDL_Rect{0, 0, W, contentBottom}, kTapArt);
+        }
+    }
     // Everything that scrolls is clipped to the band above the footer (R17); reset before the
     // fixed top controls, the footer and the overlays.
     const SDL_Rect band{0, 0, W, contentBottom};
@@ -732,8 +740,9 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
     SDL_RenderFillRect(renderer, &all);
     Touch::Block();
     const auto shots = shotIndexes();
-    if (!shots_[viewerIndex_] || shots.empty()) { viewerOpen_ = false; return; }
-    const bool several = shots.size() > 1;
+    const bool art = viewerIndex_ == kViewerArt;
+    if (!viewerTexture(viewerIndex_) || (!art && shots.empty())) { viewerOpen_ = false; return; }
+    const bool several = !art && shots.size() > 1;
     // Settle after a drag / an arrow: the picture eases back to the middle.
     if (!viewerDragging_) {
         viewerSlidePx_ *= 0.78f;
@@ -741,7 +750,7 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
     }
     // The whole screen, keeping the picture's shape; its neighbor slides in beside it.
     auto draw = [&](int shot, int offset) {
-        SDL_Texture* tex = shots_[shot];
+        SDL_Texture* tex = viewerTexture(shot);
         int tw = 0, th = 0;
         SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th);
         tw = std::max(1, tw);
@@ -766,7 +775,7 @@ void GameDetailsScreen::renderViewer(SDL_Renderer* renderer) {
 
     // Caption: a pill at the top, under the downloads pill's line.
     const int pos = (int)(std::find(shots.begin(), shots.end(), viewerIndex_) - shots.begin()) + 1;
-    const std::string caption = shotCaptions_[viewerIndex_] +
+    const std::string caption = art ? std::string("Artwork") : shotCaptions_[viewerIndex_] +
                                 (several ? " \xC2\xB7 " + std::to_string(pos) + " / " + std::to_string(shots.size()) : "");
     const int pw = ui::PillWidth(caption);
     Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, 32);   // tap the picture: close

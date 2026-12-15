@@ -111,6 +111,7 @@ class GameDetailsScreen : public Screen {
         void pickSource(int index);
         void renderPicker(SDL_Renderer* renderer);
         static constexpr int kTapBack = 33;   // the back button (Portrait, touch mode)
+        static constexpr int kTapArt = 34;    // the picture behind the page: shown full screen
         bool showSourcesRow() const { return ranked_.size() > 1 && activeSource_ >= 0; }
 
         // Screenshots (libretro title screen, gameplay snap) and the trailer link,
@@ -146,7 +147,10 @@ class GameDetailsScreen : public Screen {
         std::vector<int> shotIndexes() const;   // which of shots_ exist
         bool canPlayTrailer() const;
         void playTrailer();
-        void openViewer(int shot);
+        void openViewer(int shot);              // a screenshot; kViewerArt: the page's picture
+        static constexpr int kViewerArt = -1;
+        SDL_Texture* viewerTexture(int shot) const;
+        SDL_Texture* artTexture() const;        // the picture at the top of the page (none: nullptr)
         int neighborShot(int dir) const;        // the screenshot before (-1) / after (+1) viewerIndex_, wrapping
         void stepViewer(int dir);               // show the neighbor, sliding in from that side
         float viewerSlidePx_ = 0.0f;            // where the shown picture sits (drag / slide-in), eases to 0

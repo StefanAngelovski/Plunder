@@ -427,6 +427,12 @@ int main() {
         CHECK(FollowFocus(0, 40, 4, 600, 200, 500, 16, 0) == 12);           // scrolled to row 3: row 0 -> first fully seen row
         CHECK(FollowFocus(39, 40, 4, 0, 200, 500, 16, 0) == 7);             // last row off the bottom -> last visible row (1), same column
         CHECK(FollowFocus(2, 0, 4, 0, 200, 500, 16, 0) == 0);               // empty
+        // A flick let go: the row glides on (against the finger: + vx = toward the start), clamped.
+        CHECK(FlingTarget(500, -1000, 2000) > 500);                         // finger moving left: further right
+        CHECK(FlingTarget(500, 1000, 2000) < 500);
+        CHECK(FlingTarget(500, -1000, 2000) - 500 == 500 - FlingTarget(500, 1000, 2000));
+        CHECK(FlingTarget(500, 0, 2000) == 500);                            // lifted after stopping: stays
+        CHECK(FlingTarget(1900, -9000, 2000) == 2000 && FlingTarget(100, 9000, 2000) == 0);
         CHECK(FollowFocus(9, 10, 4, 400, 200, 500, 16, 0) == 9);            // last (short) row stays put
         CHECK(FollowFocus(0, 10, 4, 400, 200, 500, 16, 0) == 8);            // short-row clamp: lands on the existing item
         CHECK(FollowFocus(19, 20, 1, 0, 150, 400, 10, 0) <= 2);             // a row view: moved to the last visible item
@@ -652,6 +658,9 @@ int main() {
         CHECK(PagePill(0, 20, 1, 1, 1, false) == "1 game");
         CHECK(PagePill(0, 0, 1, 1, 12, true) == "12 results" && PagePill(0, 0, 1, 1, 1, true) == "1 result");
         CHECK(PagePill(0, 0, 1, 1, 0, false) == "");
+        // Short (a phone's search line, shared with the card size): pages as "3 / 38", the rest as is.
+        CHECK(PagePill(85, 40, 1, 38, 120, false, true) == "3 / 38");
+        CHECK(PagePill(0, 20, 1, 1, 2431, false, true) == "2,431 games");
         // L / R jumps.
         CHECK(PageJump(5, 40, 120, 1) == 40 && PageJump(45, 40, 120, 1) == 80);
         CHECK(PageJump(85, 40, 120, 1) == 120);   // the next page is not loaded

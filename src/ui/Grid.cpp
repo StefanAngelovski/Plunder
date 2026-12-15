@@ -165,11 +165,16 @@ void Row::reveal(int index) {
 
 void Row::setFocused(int index) {
     focused_ = ClampFocus(index, count_);
+    gliding_ = false;
     if (count_ > 0) reveal(focused_);
 }
 
 void Row::render(SDL_Renderer* r, const std::function<void(int, SDL_Rect, bool)>& drawItem) {
     Ease(scroll_, target_, maxScroll(), tick_);
+    if (gliding_) {
+        focused_ = FollowFocus(focused_, count_, 1, scroll_, itemW_ + gap_, area_.w, gap_, kGridLift);
+        if (std::fabs(scroll_ - target_) < 0.5f) gliding_ = false;
+    }
     if (count_ <= 0 || !drawItem) return;
     SDL_Rect clip = area_;
     SDL_RenderSetClipRect(r, &clip);
@@ -201,7 +206,14 @@ bool Row::scrollBy(int dx) {
     target_ = scroll_;
     // The focus follows into view.
     focused_ = FollowFocus(focused_, count_, 1, scroll_, itemW_ + gap_, area_.w, gap_, kGridLift);
+    gliding_ = false;
     return true;
+}
+
+void Row::fling(float vx) {
+    if (maxScroll() <= 0) return;
+    target_ = FlingTarget(scroll_, vx, maxScroll());
+    gliding_ = target_ != scroll_;
 }
 
 }  // namespace ui

@@ -68,6 +68,8 @@ public:
     void setFocused(int index);
     // A finger dragged the row by dx pixels (+ = right). False if everything fits.
     bool scrollBy(int dx);
+    // The finger let go at vx (pixels a second): the row glides on (FlingTarget), the focus following.
+    void fling(float vx);
 
     int count() const { return count_; }
     float scroll() const { return scroll_; }
@@ -84,6 +86,7 @@ private:
     int itemW_ = 100, itemH_ = 100, gap_ = 16, count_ = 0, focused_ = 0;
     float scroll_ = 0, target_ = 0;
     Uint32 tick_ = 0;
+    bool gliding_ = false;   // after a fling: the focus follows the scroll until it stops
 };
 
 }  // namespace ui

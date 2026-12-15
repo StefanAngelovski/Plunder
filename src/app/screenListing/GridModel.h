@@ -38,7 +38,9 @@ const std::vector<std::string>& ShapeLabels(bool narrow);      // "Portrait"... 
 // The header's pill. A list paged by its site: "Page 3 of 38" for the focused item, its page
 // counted from the list's first page (firstPage) in pages of perPage items, never past
 // totalPages. Otherwise "12 results" (search results) or "2,431 games"; "" when empty.
-std::string PagePill(int focused, int perPage, int firstPage, int totalPages, size_t count, bool searchResults);
+// shortText: pages as "3 / 38" (a phone's search line, beside the card size).
+std::string PagePill(int focused, int perPage, int firstPage, int totalPages, size_t count, bool searchResults,
+                     bool shortText = false);
 
 // L / R: the first item of the previous / next page (delta -1 / +1) among the count items
 // loaded. -1: the previous page is not loaded; count: the next page is not loaded yet.

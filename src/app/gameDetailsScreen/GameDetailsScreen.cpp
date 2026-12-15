@@ -117,6 +117,7 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id >= 20 && id < 20 + kMaxShots) { openViewer(id - 20); return; }
     if (id == 30 || id == 31) { stepViewer(id == 31 ? 1 : -1); return; }   // viewer arrows
     if (id == 32) { viewerOpen_ = false; return; }
+    if (id == kTapArt) { openViewer(kViewerArt); return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
     activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 9 Pause, 10 Cancel, 29 Trailer
 }
@@ -766,9 +767,18 @@ void GameDetailsScreen::playTrailer() {
 }
 
 void GameDetailsScreen::openViewer(int shot) {
-    if (shot < 0 || shot >= kMaxShots || !shots_[shot]) return;
+    if (shot != kViewerArt && (shot < 0 || shot >= kMaxShots)) return;
+    if (!viewerTexture(shot)) return;
     viewerIndex_ = shot;
     viewerOpen_ = true;
+    viewerSlidePx_ = 0.0f;
+}
+
+SDL_Texture* GameDetailsScreen::artTexture() const { return heroTex_ ? heroTex_ : iconTexture; }
+
+SDL_Texture* GameDetailsScreen::viewerTexture(int shot) const {
+    if (shot == kViewerArt) return artTexture();
+    return shot >= 0 && shot < kMaxShots ? shots_[shot] : nullptr;
 }
 
 int GameDetailsScreen::neighborShot(int dir) const {
@@ -781,7 +791,7 @@ int GameDetailsScreen::neighborShot(int dir) const {
 }
 
 void GameDetailsScreen::stepViewer(int dir) {
-    if (shotIndexes().size() < 2) return;
+    if (viewerIndex_ == kViewerArt || shotIndexes().size() < 2) return;
     viewerIndex_ = neighborShot(dir);
     viewerSlidePx_ += dir > 0 ? UiUtils::SCREEN_W : -UiUtils::SCREEN_W;   // was beside the old one: slides in from there
     viewerSlidePx_ = std::max(-(float)UiUtils::SCREEN_W, std::min(viewerSlidePx_, (float)UiUtils::SCREEN_W));
@@ -804,7 +814,7 @@ bool GameDetailsScreen::dragX(int dxPixels) {
     }
     viewerDragging_ = true;
     // One picture: it moves a little and springs back.
-    viewerSlidePx_ += shotIndexes().size() > 1 ? dxPixels : dxPixels / 3.0f;
+    viewerSlidePx_ += viewerIndex_ != kViewerArt && shotIndexes().size() > 1 ? dxPixels : dxPixels / 3.0f;
     return true;
 }
 
@@ -817,7 +827,7 @@ void GameDetailsScreen::dragXEnd(float vx) {
     }
     if (!viewerDragging_) return;
     viewerDragging_ = false;
-    if (shotIndexes().size() < 2) return;
+    if (viewerIndex_ == kViewerArt || shotIndexes().size() < 2) return;
     // Far enough, or a flick: the next / previous picture.
     if (viewerSlidePx_ < -UiUtils::SCREEN_W / 6.0f || vx < -700.0f) stepViewer(1);
     else if (viewerSlidePx_ > UiUtils::SCREEN_W / 6.0f || vx > 700.0f) stepViewer(-1);
