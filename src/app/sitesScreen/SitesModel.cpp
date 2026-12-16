@@ -119,9 +119,10 @@ std::string ConsoleRecentKey(const std::string& siteId, const std::string& label
     return siteId + "|" + name;
 }
 
-std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent) {
+std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent, size_t pinned) {
     std::vector<size_t> order;
     std::vector<bool> placed(ids.size(), false);
+    for (size_t i = 0; i < pinned && i < ids.size(); ++i) { order.push_back(i); placed[i] = true; }
     for (const auto& r : recent)
         for (size_t i = 0; i < ids.size(); ++i)
             if (!placed[i] && ids[i] == r) { order.push_back(i); placed[i] = true; break; }

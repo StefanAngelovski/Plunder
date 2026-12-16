@@ -23,8 +23,9 @@ std::vector<std::string> UseSite(std::vector<std::string> recent, const std::str
 // A console's key in the recent list: "Hexrom|GBA ROMs" (the label without its "(123)").
 std::string ConsoleRecentKey(const std::string& siteId, const std::string& label);
 // The Rom Sites page's order, as indices into ids: the recent ones first (newest first; ids
-// not in the list are skipped), then the rest in their own order.
-std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent);
+// not in the list are skipped), then the rest in their own order. The first `pinned` ids
+// stay where they are, on top ("All games").
+std::vector<size_t> OrderByRecent(const std::vector<std::string>& ids, const std::vector<std::string>& recent, size_t pinned = 0);
 
 // 97684 -> "97,684".
 std::string FormatCount(size_t n);

@@ -580,6 +580,9 @@ int main() {
             CHECK((OrderByRecent(ids, recent) == std::vector<size_t>{2, 0, 1, 3}));
             CHECK((OrderByRecent(ids, {}) == std::vector<size_t>{0, 1, 2, 3}));
             CHECK((OrderByRecent(ids, V{"Gone", "Archive"}) == std::vector<size_t>{3, 0, 1, 2}));   // unknown ids skipped
+            // Pinned entries ("All games") stay on top, the rest reorder under them.
+            CHECK((OrderByRecent(ids, V{"Archive"}, 1) == std::vector<size_t>{0, 3, 1, 2}));
+            CHECK((OrderByRecent(ids, V{"Hexrom", "Vimm"}, 1) == std::vector<size_t>{0, 2, 1, 3}));
             // Consoles: one key per site and console, the game count left out (it changes).
             CHECK(ConsoleRecentKey("Hexrom", "GBA ROMs (1200)") == "Hexrom|GBA ROMs");
             CHECK(ConsoleRecentKey("Hexrom", "GBA ROMs (1300)") == ConsoleRecentKey("Hexrom", "GBA ROMs"));

@@ -593,7 +593,8 @@ void MenuApplication::handleConsolesLoaded(std::vector<ListItem>* consolesPtr) {
     std::vector<std::string> keys;
     for (const auto& c : *consolesPtr) keys.push_back(SitesModel::ConsoleRecentKey(currentSite, c.label));
     std::vector<ListItem> ordered;
-    for (size_t i : SitesModel::OrderByRecent(keys, recentConsoles_)) ordered.push_back((*consolesPtr)[i]);
+    const size_t pinned = !consolesPtr->empty() && consolesPtr->front().downloadUrl == "all:" ? 1 : 0;   // All games stays on top
+    for (size_t i : SitesModel::OrderByRecent(keys, recentConsoles_, pinned)) ordered.push_back((*consolesPtr)[i]);
     auto screen = std::make_shared<ConsolesScreen>(currentSite, std::move(ordered), fromCatalog ? Catalog::AgeText() : "",
                                                    [this](const ListItem& item) { openConsole(item); });
     menuSystem->popScreen();
