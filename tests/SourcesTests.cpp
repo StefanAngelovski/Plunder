@@ -1,3 +1,4 @@
+#include <set>
 // Sources: one game across sites, and which one to download from.
 #include <cstdio>
 #include <string>
@@ -319,6 +320,33 @@ void testBrowse() {
     check(Catalog::Browse("NOPE") && Catalog::BrowseCount(*Catalog::Browse("NOPE")) == 0, "unknown console: empty");
 }
 
+// All games' default order: games with a cover, recognised as a retail game (they merge:
+// no betas or hacks) and with screenshots or a trailer come first; then the rest. A-Z in each.
+void testBrowseFeatured() {
+    std::printf("sources: All games puts covered, recognised games with media first\n");
+    check(Catalog::LoadForTest("tests/fixtures/sources/catalog-featured.tsv.gz"), "featured fixture loads");
+    const std::set<std::string> withMedia{"Golden Sun (USA)", "Golden Sun 2", "Golden Sun (Beta)", "Mega Man 10"};
+    std::string keys;
+    auto hasMedia = [&](const std::string& consoleKey, const std::string& title) {
+        if (keys.find(consoleKey) == std::string::npos) keys += consoleKey + " ";
+        return withMedia.count(title) > 0;
+    };
+    auto gba = Catalog::Browse("GBA", hasMedia);
+    check(gba != nullptr, "GBA list");
+    if (!gba) return;
+    std::string titles;
+    for (const auto& r : Catalog::BrowsePage(*gba, 0, 100)) titles += r.title + " | ";
+    // Golden Sun 2 and Golden Sun: cover + retail + media. Beta: not retail. Mega Man X: no media.
+    // Mega Man 10: only Hexrom's "nocover" placeholder. The Lost Age: no cover at all.
+    checkEq(titles, "Golden Sun (USA) | Golden Sun 2 | Golden Sun (Beta) | Golden Sun - The Lost Age | Mega Man 10 | Mega Man X | ",
+            "featured first, then the rest, A-Z in each");
+    checkEq(keys, "GBA ", "asks by the console's key");
+    std::string plain;
+    for (const auto& r : Catalog::BrowsePage(*Catalog::Browse("GBA"), 0, 100)) plain += r.title + " | ";
+    checkEq(plain, "Golden Sun (USA) | Golden Sun (Beta) | Golden Sun 2 | Golden Sun - The Lost Age | Mega Man 10 | Mega Man X | ",
+            "no media check: plain A-Z");
+}
+
 void testNameMatch() {
     std::printf("sources: searching console names\n");
     using NameMatch::Matches;
@@ -340,6 +368,7 @@ void testNameMatch() {
 int main() {
     testNameMatch();
     testBrowse();
+    testBrowseFeatured();
     testSwitchAllowed();
     testSearchMerge();
     testPickUsable();

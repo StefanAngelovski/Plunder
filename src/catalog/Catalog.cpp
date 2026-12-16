@@ -609,6 +609,19 @@ bool representative(const Data& d, uint32_t i) {
     return best == i;
 }
 
+// One of the game's listings (its group's, or its own) has a real cover.
+bool hasCover(const Data& d, uint32_t i) {
+    const Entry& e = d.entries[i];
+    auto any = [&](const Entry& x) {
+        for (const auto& s : x.sources) if (RealCover(s.image)) return true;
+        return false;
+    };
+    if (e.group == kNoGroup) return any(e);
+    for (uint32_t k = d.groupStart[e.group]; k < d.groupStart[e.group + 1]; ++k)
+        if (any(d.entries[d.groupMembers[k]])) return true;
+    return false;
+}
+
 std::string untagged(const std::string& title) {   // "Golden Sun (USA) [!]" -> "golden sun"
     std::string s;
     int depth = 0;
@@ -621,10 +634,20 @@ std::string untagged(const std::string& title) {   // "Golden Sun (USA) [!]" -> 
 }
 }  // namespace
 
-std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey) {
+bool RealCover(const std::string& url) {
+    if (url.empty()) return false;
+    std::string name = url.substr(url.find_last_of('/') + 1);
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
+    // Hexrom's "nocover.jpg", Romspedia's "no-image-cover-..." and "image-unavailable-cover-...".
+    for (const char* p : {"nocover", "no-cover", "no-image", "noimage", "image-unavailable", "placeholder"})
+        if (name.find(p) != std::string::npos) return false;
+    return true;
+}
+
+std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey, const HasMedia& hasMedia) {
     auto data = current();
     if (!data) return nullptr;
-    struct Item { std::string key; uint32_t sources; uint32_t index; };
+    struct Item { std::string key; uint32_t sources; uint32_t index; bool featured = false; };
     std::vector<Item> items;
     for (uint32_t i = 0; i < (uint32_t)data->entries.size(); ++i) {
         const Entry& e = data->entries[i];
@@ -637,9 +660,12 @@ std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey) {
         std::string key = untagged(e.title);
         if (key.empty()) key = NormalizeForSearch(e.title);
         if (key.empty()) key = "\x7f";
-        items.push_back({key, n, i});
+        // Cheapest checks first: the media lookup only for covered, recognised games.
+        const bool featured = hasMedia && e.group != kNoGroup && hasCover(*data, i) && hasMedia(e.consoleKey, e.title);
+        items.push_back({key, n, i, featured});
     }
     std::sort(items.begin(), items.end(), [&](const Item& a, const Item& b) {
+        if (a.featured != b.featured) return a.featured;
         if (a.key != b.key) return a.key < b.key;
         if (a.sources != b.sources) return a.sources > b.sources;   // the merged game before its betas
         return data->entries[a.index].norm < data->entries[b.index].norm;

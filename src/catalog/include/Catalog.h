@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -89,8 +90,15 @@ namespace Catalog {
     // One entry per game (same game on several sites: once, its best-region listing
     // shown), A-Z by title ignoring (...) tags. Small: an index into the catalog.
     struct BrowseList;
-    // A console's games ("" = every console); null without a catalog.
-    std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey);
+    // A console's games ("" = every console); null without a catalog. With hasMedia
+    // (consoleKey, title -> it has screenshots or a trailer), the featured games come
+    // first: a real cover on one of its listings (not a site's "no cover" picture),
+    // recognised as a retail game (it merges: no betas, hacks, demos) and hasMedia;
+    // then the rest. A-Z in each part.
+    using HasMedia = std::function<bool(const std::string& consoleKey, const std::string& title)>;
+    std::shared_ptr<const BrowseList> Browse(const std::string& consoleKey, const HasMedia& hasMedia = nullptr);
+    // A cover URL that is a real picture: not empty, not a site's placeholder ("nocover.jpg").
+    bool RealCover(const std::string& imageUrl);
     size_t BrowseCount(const BrowseList& list);
     // Games [offset, offset + count) as merged results (like GlobalSearch's).
     std::vector<GlobalResult> BrowsePage(const BrowseList& list, size_t offset, size_t count);

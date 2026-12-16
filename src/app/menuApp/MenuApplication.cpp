@@ -36,6 +36,39 @@
 #include "../downloadsScreen/DownloadsOverlay.h"
 #include <regex>
 #include <json-c/json.h>
+#include <algorithm>
+#include <set>
+#include "../../art/ArtPacks.h"
+#include "../../art/MediaStore.h"
+#include "../../art/SteamMedia.h"
+
+// All Sites' "has screenshots or a trailer": the art's media indexes (one per console, cached a
+// week). Missing ones are fetched first, for a few seconds at most (one still loading counts as
+// none this time). Steam's consoles have no index: never featured. Runs on a worker thread.
+static Catalog::HasMedia AllSitesHasMedia(const std::string& consoleKey) {
+    std::set<std::string> keys;
+    if (!consoleKey.empty()) keys.insert(Art::PackKeyFor(consoleKey));
+    else for (const auto& c : Catalog::BrowseConsoles()) keys.insert(Art::PackKeyFor(c.key));
+    auto loading = [](const std::string& k) {
+        bool pending = false;
+        Art::AppMedia().Find(k, "", &pending);   // starts the download when there's no index yet
+        return pending;
+    };
+    std::vector<std::string> waiting;
+    for (const auto& k : keys)
+        if (!k.empty() && !Art::UsesSteam(k) && loading(k)) waiting.push_back(k);
+    const Uint32 until = SDL_GetTicks() + 8000;
+    while (!waiting.empty() && SDL_GetTicks() < until) {
+        SDL_Delay(100);
+        waiting.erase(std::remove_if(waiting.begin(), waiting.end(), [&](const std::string& k) { return !loading(k); }), waiting.end());
+    }
+    return [](const std::string& key, const std::string& title) {
+        const std::string k = Art::PackKeyFor(key);
+        if (k.empty() || Art::UsesSteam(k)) return false;
+        const auto m = Art::AppMedia().Find(k, title, nullptr);
+        return m && (!m->titleUrl.empty() || !m->snapUrl.empty() || !m->trailer.empty());
+    };
+}
 
 // The sites and consoles used lately, newest first:
 // {"sites": ["Vimm", "Hexrom", ...], "consoles": ["Vimm|GBA", ...]}. Missing or broken: none.
@@ -874,12 +907,13 @@ void MenuApplication::fetchGamesAsync(const std::string& baseUrl, int page, bool
         GameListData* gameData = new GameListData();
         std::vector<ListItem> catalogGames;
         if (baseUrl.rfind("all:", 0) == 0) {
-            // All Sites: every game once, A-Z, a page at a time (the whole list would be too big).
+            // All Sites: every game once, a page at a time (the whole list would be too big). The
+            // games with a cover, recognised and with screenshots or a trailer first, then the rest; A-Z in each.
             std::shared_ptr<const Catalog::BrowseList> list;
             {
                 std::lock_guard<std::mutex> lock(allBrowse->m);
                 auto& slot = allBrowse->lists[baseUrl];
-                if (page == 1 || !slot) slot = Catalog::Browse(baseUrl.substr(4));
+                if (page == 1 || !slot) slot = Catalog::Browse(baseUrl.substr(4), AllSitesHasMedia(baseUrl.substr(4)));
                 list = slot;
             }
             const size_t n = list ? Catalog::BrowseCount(*list) : 0;
