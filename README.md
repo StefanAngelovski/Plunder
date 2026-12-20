@@ -56,7 +56,9 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 ## 🔮 Roadmap / Known Issues  
 - [ ] Windows Support
 - [ ] Better Readme, new advertising material
-- [ ] Torrent sources 
+- [ ] Torrent sources
+- [ ] Retroachievements support
+- [ ] Steam, Epic, GOG, Uplay support and other
 - [ ] More sources
 
 ---
