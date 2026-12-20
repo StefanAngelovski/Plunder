@@ -1,6 +1,6 @@
 #pragma once
 
-#define PLUNDER_VERSION "4.1.0"
+#define PLUNDER_VERSION "4.1.1"
 
 // GitHub repository info for update checking
 #define PLUNDER_GITHUB_OWNER "StefanAngelovski"
