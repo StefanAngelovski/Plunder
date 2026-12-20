@@ -8,6 +8,7 @@ namespace ui {
 
 struct RecentGame {
     std::string gameUrl, title, site, coverUrl, consoleName;
+    std::string heroUrl;   // the game page's wide art (Home's banner behind the cover), "" = not found yet
     long long openedAt = 0;   // seconds since the epoch
 };
 
@@ -21,11 +22,18 @@ public:
     bool save(const std::string& path) const;
     // The game goes to the front; an older entry with the same URL is dropped; the
     // oldest falls off past kMax. Entries without a URL are ignored.
+    // An entry for a game already listed keeps the hero art found for it before.
     void add(RecentGame game);
+    // The game page found its wide art: remembered on that game's entry. False when the game isn't
+    // listed, the URL is empty, or it was already that.
+    bool setHero(const std::string& gameUrl, const std::string& heroUrl);
     const std::vector<RecentGame>& all() const { return games_; }
+    // Goes up on every change (Home rebuilds when it moves).
+    unsigned revision() const { return revision_; }
 
 private:
     std::vector<RecentGame> games_;
+    unsigned revision_ = 0;
 };
 
 }  // namespace ui

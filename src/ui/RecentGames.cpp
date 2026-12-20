@@ -29,9 +29,11 @@ void RecentGames::load(const std::string& path, const std::string& fixtureDir) {
             g.site = str(o, "site");
             g.coverUrl = str(o, "coverUrl");
             g.consoleName = str(o, "consoleName");
+            g.heroUrl = str(o, "heroUrl");
             json_object* at = nullptr;
             if (json_object_object_get_ex(o, "openedAt", &at)) g.openedAt = json_object_get_int64(at);
-            if (!fixtureDir.empty() && g.coverUrl.rfind("@DIR@", 0) == 0) g.coverUrl = fixtureDir + g.coverUrl.substr(5);
+            for (std::string* u : {&g.coverUrl, &g.heroUrl})
+                if (!fixtureDir.empty() && u->rfind("@DIR@", 0) == 0) *u = fixtureDir + u->substr(5);
             if (!g.gameUrl.empty()) read.push_back(std::move(g));
         }
     }
@@ -56,6 +58,7 @@ bool RecentGames::save(const std::string& path) const {
         json_object_object_add(o, "site", json_object_new_string(g.site.c_str()));
         json_object_object_add(o, "coverUrl", json_object_new_string(g.coverUrl.c_str()));
         json_object_object_add(o, "consoleName", json_object_new_string(g.consoleName.c_str()));
+        if (!g.heroUrl.empty()) json_object_object_add(o, "heroUrl", json_object_new_string(g.heroUrl.c_str()));
         json_object_object_add(o, "openedAt", json_object_new_int64(g.openedAt));
         json_object_array_add(list, o);
     }
@@ -70,10 +73,25 @@ bool RecentGames::save(const std::string& path) const {
 
 void RecentGames::add(RecentGame game) {
     if (game.gameUrl.empty()) return;
+    for (const auto& g : games_)
+        if (g.gameUrl == game.gameUrl && game.heroUrl.empty()) game.heroUrl = g.heroUrl;
+    ++revision_;
     games_.erase(std::remove_if(games_.begin(), games_.end(), [&](const RecentGame& g) { return g.gameUrl == game.gameUrl; }),
                  games_.end());
     games_.insert(games_.begin(), std::move(game));
     if (games_.size() > kMax) games_.resize(kMax);
+}
+
+bool RecentGames::setHero(const std::string& gameUrl, const std::string& heroUrl) {
+    if (heroUrl.empty()) return false;
+    for (auto& g : games_) {
+        if (g.gameUrl != gameUrl) continue;
+        if (g.heroUrl == heroUrl) return false;
+        g.heroUrl = heroUrl;
+        ++revision_;
+        return true;
+    }
+    return false;
 }
 
 }  // namespace ui

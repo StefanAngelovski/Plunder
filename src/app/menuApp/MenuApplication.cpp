@@ -728,6 +728,10 @@ void MenuApplication::handleGameDetailsLoaded(DetailsWithTexture* detailsWithTex
     screen->setPlaceholderLogo(Sites::LogoPath(currentSite));
     screen->setSource(currentSite, detailsWithTex->gameUrl, detailsWithTex->listCoverUrl);
     screen->setListTitle(detailsWithTex->listTitle);
+    // The art the page finds becomes Home's banner for this game (behind its cover).
+    screen->setOnBannerArt([this, gameUrl = detailsWithTex->gameUrl](const std::string& art) {
+        if (recent_.setHero(gameUrl, art) && !fixtures_) recent_.save(Platform::AppPath("recent.json"));
+    });
     menuSystem->pushScreen(screen);
     // Home's "Continue browsing" (and its hero): the games opened lately.
     const GameDetails& d = detailsWithTex->details;

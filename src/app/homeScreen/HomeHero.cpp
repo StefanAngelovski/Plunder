@@ -215,7 +215,15 @@ void HomeScreen::drawHero(SDL_Renderer* r, SDL_Rect box) {
     const ThemeColors& t = T();
     const std::string url = heroCoverUrl();
     SDL_Texture* cover = covers_.get(r, url);
-    SDL_Texture* wash = cover && ui::EffectsOn() ? covers_.wash(r, url, !portrait) : nullptr;
+    // Behind it: the game's wide art the game page found (sharp), else the cover, blurred.
+    const std::string art = model_.heroKind == HomeModel::HeroKind::Recent ? model_.heroRecent.heroUrl : "";
+    SDL_Texture* wash = nullptr;
+    std::string washKey = "wash:" + url;
+    if (!art.empty() && covers_.get(r, art)) {
+        wash = covers_.shaded(r, art, !portrait);
+        if (wash) washKey = "shade:" + art;
+    }
+    if (!wash) wash = cover && ui::EffectsOn() ? covers_.wash(r, url, !portrait) : nullptr;
     const auto buttons = heroButtons();
     const int bh = ui::Kit().buttonH;
     const bool focusHero = focus_ == Section::Hero;
@@ -267,7 +275,7 @@ void HomeScreen::drawHero(SDL_Renderer* r, SDL_Rect box) {
 
     // Landscape: a rounded panel, the words on the left, the cover on the right.
     if (wash) {
-        ui::Card(r, box, wash, "", "", false, -1, "wash:" + url);
+        ui::Card(r, box, wash, "", "", false, -1, washKey);
     } else {
         const int rad = std::min(18, box.h / 6);
         DrawShadow(r, box, rad, 18, 110, 8);

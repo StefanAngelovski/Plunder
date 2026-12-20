@@ -549,6 +549,16 @@ int main() {
         full.coverUrl = "https://hexrom.com/x.webp";
         full.consoleName = "GBA ROMs (1963)";
         rg.add(full);
+        // The game page's wide art, saved for Home's banner: set on that game only, kept when it is opened again.
+        const unsigned rev = rg.revision();
+        CHECK(rg.setHero("https://hexrom.com/x", "https://cdn/hero.jpg"));
+        CHECK(rg.revision() != rev);
+        CHECK(!rg.setHero("https://hexrom.com/x", "https://cdn/hero.jpg"));   // unchanged
+        CHECK(!rg.setHero("https://nowhere", "https://cdn/other.jpg"));       // not in the list
+        CHECK(!rg.setHero("https://hexrom.com/x", ""));                        // nothing found: keeps what it had
+        CHECK(rg.all().front().heroUrl == "https://cdn/hero.jpg" && rg.all()[1].heroUrl.empty());
+        rg.add(full);   // opened again (the new entry has no hero yet)
+        CHECK(rg.all().front().heroUrl == "https://cdn/hero.jpg");
         char dir[] = "/tmp/plunder-ui-tests-XXXXXX";
         CHECK(mkdtemp(dir) != nullptr);
         const std::string path = std::string(dir) + "/recent.json";
@@ -560,9 +570,15 @@ int main() {
         for (size_t i = 0; same && i < back.all().size(); ++i) {
             const RecentGame &x = back.all()[i], &y = rg.all()[i];
             same = x.gameUrl == y.gameUrl && x.title == y.title && x.site == y.site && x.coverUrl == y.coverUrl &&
-                   x.consoleName == y.consoleName && x.openedAt == y.openedAt;
+                   x.consoleName == y.consoleName && x.openedAt == y.openedAt && x.heroUrl == y.heroUrl;
         }
-        CHECK(same);
+        CHECK(same && back.all().front().heroUrl == "https://cdn/hero.jpg");
+        // Home's banner art from what the game page found: Steam's wide art (the one that loaded), else the
+        // gameplay screenshot, else the title screen.
+        CHECK(GamePage::BannerArt("https://h", "https://s", "https://t") == "https://h");
+        CHECK(GamePage::BannerArt("", "https://s", "https://t") == "https://s");
+        CHECK(GamePage::BannerArt("", "", "https://t") == "https://t");
+        CHECK(GamePage::BannerArt("", "", "").empty());
         // A file listed oldest first, with a duplicate: loaded newest first, once.
         {
             std::ofstream f(path);

@@ -6,6 +6,7 @@
       "title": "Mecha Garden",
       "site": "Hexrom",
       "coverUrl": "@DIR@/covers/cover3.png",
+      "heroUrl": "@DIR@/covers/hero1.png",
       "consoleName": "Game Boy Advance",
       "openedAt": 1765540000
     },

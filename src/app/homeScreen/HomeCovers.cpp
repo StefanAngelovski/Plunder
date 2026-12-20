@@ -110,6 +110,8 @@ void HomeCovers::drop(Pic& p) {
     if (p.tex) { ui::ForgetTexture(p.tex); SDL_DestroyTexture(p.tex); }
     for (SDL_Texture*& w : p.wash)
         if (w) { ui::ForgetTexture(w); SDL_DestroyTexture(w); w = nullptr; }
+    for (SDL_Texture*& w : p.shade)
+        if (w) { ui::ForgetTexture(w); SDL_DestroyTexture(w); w = nullptr; }
     if (p.small) SDL_FreeSurface(p.small);
     p = Pic{};
 }
@@ -157,6 +159,34 @@ SDL_Texture* HomeCovers::wash(SDL_Renderer* renderer, const std::string& url, bo
     out = SDL_CreateTextureFromSurface(renderer, s);
     SDL_FreeSurface(s);
     if (out) SDL_SetTextureScaleMode(out, SDL_ScaleModeLinear);
+    return out;
+}
+
+SDL_Texture* HomeCovers::shaded(SDL_Renderer* renderer, const std::string& url, bool fromLeft) {
+    auto it = pics_.find(url);
+    if (it == pics_.end() || !it->second.tex) return nullptr;
+    Pic& p = it->second;
+    p.used = true;
+    SDL_Texture*& out = p.shade[fromLeft ? 0 : 1];
+    if (out) return out;
+    int w = 0, h = 0;
+    SDL_QueryTexture(p.tex, nullptr, nullptr, &w, &h);
+    if (w <= 0 || h <= 0) return nullptr;
+    if (w > 1600) { h = h * 1600 / w; w = 1600; }
+    out = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
+    if (!out) return nullptr;
+    SDL_Texture* prev = SDL_GetRenderTarget(renderer);
+    if (SDL_SetRenderTarget(renderer, out) != 0) { SDL_DestroyTexture(out); out = nullptr; return nullptr; }
+    // A texture target draws in its own pixels (SDL resets the scale and viewport, and puts them back after).
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    SDL_RenderCopy(renderer, p.tex, nullptr, nullptr);
+    // The wash's shade: dark behind the text, the picture showing where there is none.
+    const SDL_Rect all{0, 0, w, h};
+    if (fromLeft) UiUtils::FillHorizontalGradient(renderer, all, SDL_Color{0, 0, 0, 225}, SDL_Color{0, 0, 0, 60});
+    else UiUtils::FillVerticalGradient(renderer, all, SDL_Color{0, 0, 0, 50}, SDL_Color{0, 0, 0, 215});
+    SDL_SetRenderTarget(renderer, prev);
+    SDL_SetTextureScaleMode(out, SDL_ScaleModeLinear);
     return out;
 }
 

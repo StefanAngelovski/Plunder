@@ -9,6 +9,10 @@
 
 namespace GamePage {
 
+// Home's banner art from what the game page found: Steam's wide art (the URL that loaded), else the
+// gameplay screenshot, else the title screen; "" when none.
+std::string BannerArt(const std::string& loadedHero, const std::string& snapUrl, const std::string& titleUrl);
+
 struct PageLayout {
     bool portrait;
     bool showsHero;             // Steam's wide art replaces the cover (landscape); Portrait keeps

@@ -70,6 +70,8 @@ class GameDetailsScreen : public Screen {
         }
         // The list's title for the game (matches it to the same game on other sites).
         void setListTitle(const std::string& title) { listTitle_ = title; }
+        // Called once the page's art is in with the picture Home's banner should use (GamePage::BannerArt).
+        void setOnBannerArt(std::function<void(const std::string&)> f) { onBannerArt_ = std::move(f); }
         // Screenshots (PLUNDER_START=game-*, fixtures only): "sources" opens the Sources list with
         // sample sources, "remove" the remove confirmation, "popup" a message, "media" puts
         // `shots` (owned from here on) in the Media row and focuses it, "viewer" opens them.
@@ -124,6 +126,7 @@ class GameDetailsScreen : public Screen {
             SDL_Surface* shots[kMaxShots] = {};
             std::string captions[kMaxShots];   // "Title screen", "Gameplay", "Screenshot"
             SDL_Surface* hero = nullptr;       // Steam: wide art for the top of the page
+            std::string heroUrl;               // the URL it came from
             SDL_Surface* logo = nullptr;       // Steam: the game's logo
             SDL_Surface* trailerThumb = nullptr;   // YouTube: the video's thumbnail
             ~MediaJob() {
@@ -247,4 +250,5 @@ class GameDetailsScreen : public Screen {
         Mix_Chunk* cancelSound = nullptr;
         Mix_Music* cancelMusic = nullptr;
         bool mixerInitialized = false;
+        std::function<void(const std::string&)> onBannerArt_;
 };

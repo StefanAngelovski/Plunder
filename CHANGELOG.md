@@ -18,6 +18,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 ### Improvements in this update
 
 - **A top bar on the PC.** On Linux in a landscape window, the menu's places are always on screen across the top: Home, Rom Sites, Search, Downloads (with its count), Library and Artwork, with the clock, the download status, Settings and Exit on the right. Click one to go there; the current place is lit. In a narrow window or at a big zoom the tabs show just their icons. The menu still opens with Esc or the Guide button.
+- **Home shows the game's real art.** The banner for the last game you opened now uses the wide picture its game page found (Steam's art for PC games, a gameplay screenshot for retro ones), sharp, instead of a blurred copy of the cover. It shows once you've opened that game's page with this version; games without art keep the blurred cover.
 - **The Plunder logo.** The ship from the app icon replaces the plain "P" badge in the top bar and the menu.
 
 ## v4.1.0

@@ -698,11 +698,12 @@ bool GameDetailsScreen::startMedia() {
         //    both at once: the page shows them without waiting for the screenshots.
         SDL_Surface* hero = nullptr;
         SDL_Surface* logo = nullptr;
+        std::string heroUrl;
         if (m) {
             std::thread logoWorker([&] { if (!m->logoUrl.empty()) logo = fetchImage(m->logoUrl); });
             for (const auto& url : m->heroUrls) {
                 hero = fetchImage(url);
-                if (hero && hero->w >= 800) break;
+                if (hero && hero->w >= 800) { heroUrl = url; break; }
                 if (hero) { SDL_FreeSurface(hero); hero = nullptr; }
             }
             logoWorker.join();
@@ -710,6 +711,7 @@ bool GameDetailsScreen::startMedia() {
         {
             std::lock_guard<std::mutex> lock(job->mutex);
             job->hero = hero;
+            job->heroUrl = heroUrl;
             job->logo = logo;
             job->media = m;
             job->done = true;
@@ -755,6 +757,10 @@ void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
     if (!media_->done) return;
     media_->done = false;
     mediaInfo_ = media_->media;
+    if (onBannerArt_ && mediaInfo_) {   // Home's banner for this game, next time it shows it
+        const std::string art = GamePage::BannerArt(media_->heroUrl, mediaInfo_->snapUrl, mediaInfo_->titleUrl);
+        if (!art.empty()) onBannerArt_(art);
+    }
     // Test hook (the screenshot harness): PLUNDER_TEST_TRAILER=<url> gives every game that trailer.
     if (const char* t = std::getenv("PLUNDER_TEST_TRAILER")) {
         if (!mediaInfo_) mediaInfo_ = Art::Media{};

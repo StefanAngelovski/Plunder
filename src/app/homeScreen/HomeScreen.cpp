@@ -49,8 +49,10 @@ void HomeScreen::rebuild(bool force) {
     static const std::vector<ui::RecentGame> kNone;
     const auto& rec = recent_ ? recent_->all() : kNone;
     const long long top = rec.empty() ? -1 : rec.front().openedAt;
-    if (!force && now - builtAt_ < kRebuildMs && rec.size() == recentSeen_ && top == recentTop_) return;
+    const unsigned rev = recent_ ? recent_->revision() : 0;
+    if (!force && now - builtAt_ < kRebuildMs && rec.size() == recentSeen_ && top == recentTop_ && rev == recentRev_) return;
     builtAt_ = now;
+    recentRev_ = rev;
     recentSeen_ = rec.size();
     recentTop_ = top;
     Downloads::Queue* q = Downloads::App();

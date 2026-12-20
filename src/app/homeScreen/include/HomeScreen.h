@@ -50,6 +50,7 @@ private:
     Uint32 builtAt_ = 0;
     size_t recentSeen_ = (size_t)-1;
     long long recentTop_ = -1;
+    unsigned recentRev_ = 0;   // RecentGames::revision() at the last rebuild (a game's art came in)
     void rebuild(bool force);
 
     // Recently added: the site it was loaded for; a load runs / ran for loadSite_.

@@ -3,6 +3,11 @@
 
 namespace GamePage {
 
+std::string BannerArt(const std::string& loadedHero, const std::string& snapUrl, const std::string& titleUrl) {
+    if (!loadedHero.empty()) return loadedHero;
+    return !snapUrl.empty() ? snapUrl : titleUrl;
+}
+
 PageLayout LayoutFor(const ui::LayoutInfo& L, int overlayPillBottom) {
     const int W = L.canvas.unitsW, H = L.canvas.unitsH - L.topBarH;   // below the desktop top bar
     PageLayout p{};
