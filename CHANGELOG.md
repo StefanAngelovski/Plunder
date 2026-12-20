@@ -13,10 +13,11 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
-## Unreleased
+## v4.1.0
 
 ### Improvements in this update
 
+- **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. To update, install the new .deb or .flatpak from the release page.
 - **Edit search text anywhere.** Tap inside the search field to put the cursor there and fix a letter; long searches scroll sideways to follow the cursor (or swipe left and right to move it a letter at a time). On a PC, the arrow keys, Home and End move it too.
 - **More room for games on phones.** Held upright, the games list has a slimmer header: card size sits on the search line and cover shape is in Settings. Without a controller, the button hints at the bottom are gone, leaving just the tab bar.
 - **Home's rows keep sliding** when you flick them, instead of stopping where your finger let go.
@@ -27,7 +28,6 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Pick the console a game is saved for.** When Plunder can't tell a game's console, the button says Choose console instead of Unavailable; on any other game the console button next to Download saves it for another console (a different ROM folder).
 - **All games shows the best-known games first.** Games with a real cover, recognised as a retail game (no betas or hacks) and with screenshots or a trailer come first, then the rest; A-Z in each. The All Sites console lists do the same.
 - **The tab bar shows where you are.** Sites, Search, Downloads and Settings now light up when open, not just Home.
-- **Plunder on Linux.** A .deb for Debian, Ubuntu and Mint, and a Flatpak for any distro and the Steam Deck. Games go to `~/Emulation/roms` (EmuDeck's folders), the window resizes and F11 toggles fullscreen; on a Steam Deck it starts fullscreen in the Compact size. To update, install the new .deb or .flatpak from the release page.
 - **Typing on Linux PCs.** Search and other fields take your keyboard directly (Backspace deletes, Enter or Esc finishes, Ctrl+V pastes). The on-screen keyboard only shows while a controller is connected.
 - **Card trailers start halfway through**, past the opening logos.
 - **Zoom on Linux PCs.** Plunder's window now uses the screen like a desktop app: smaller text, more cards per row and a slimmer header. Settings has a Zoom slider (50% to 200%), and Ctrl + / Ctrl − / Ctrl 0 or Ctrl and the mouse wheel zoom like in a browser.
