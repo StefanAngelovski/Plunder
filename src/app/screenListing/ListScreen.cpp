@@ -14,6 +14,7 @@
 #include <sys/stat.h>  
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/ImageLoader.h"
+#include "../../platform/Platform.h"
 #include "../../catalog/include/Catalog.h"
 #include "../../scraper/Sites.h"
 #include "GridModel.h"
@@ -197,7 +198,7 @@ void ListScreen::runSitePaginate(int page) {
 // Queue up images for visible and just-offscreen items (preload extra rows).
 namespace {
 // Covers the loader thread can fetch: site URLs and pack files (absolute paths).
-bool isCoverSource(const std::string& path) { return path.find("http") == 0 || (!path.empty() && path[0] == '/'); }
+bool isCoverSource(const std::string& path) { return path.find("http") == 0 || Platform::IsLocalPath(path); }
 }  // namespace
 
 void ListScreen::queueInitialDownloads() {
@@ -236,7 +237,7 @@ void ListScreen::startImageLoaderThreads(SDL_Renderer* renderer) {
                 }
                 if (idx >= 0 && !url.empty()) {
                     // A pack cover is already a local file; site covers are cached downloads.
-                    const bool local = url[0] == '/';
+                    const bool local = Platform::IsLocalPath(url);
                     std::string filename = local ? url : ImageLoader::CachePath(url);
                     struct stat st;
                     bool cached = stat(filename.c_str(), &st) == 0 && st.st_size > 0;

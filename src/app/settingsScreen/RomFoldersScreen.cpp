@@ -68,12 +68,19 @@ void RomFoldersScreen::startEditing() {
 void RomFoldersScreen::finishEditing() {
     editing_ = false;
     std::string path = text_;
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    std::replace(path.begin(), path.end(), '\\', '/');   // D:\ROMs\gba -> D:/ROMs/gba
+#endif
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     const std::string current = custom_[editIdx_];
     const std::string usual = usual_[editIdx_];
     if (path == (current.empty() ? usual : current)) return;   // unchanged
-    if (!path.empty() && path[0] != '/') {
+    if (!path.empty() && !Platform::IsLocalPath(path)) {
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+        message_ = "Use a full path, e.g. D:/ROMs/gba";
+#else
         message_ = "Use a full path starting with /, e.g. /storage/emulated/0/ROMs/gba";
+#endif
         messageError_ = true;
         return;
     }

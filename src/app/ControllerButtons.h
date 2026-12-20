@@ -8,11 +8,11 @@
 // Linux handhelds (Trimui, Knulli) report face buttons by position, so the right-hand
 // button, labelled A on a Nintendo-style pad, is SDL's B. Android reports them by
 // label (KEYCODE_BUTTON_A is the button marked A), so there A is A: a Retroid in its
-// own mode confirms with its A, and an Xbox pad with its A. Linux desktops (SDL's
+// own mode confirms with its A, and an Xbox pad with its A. Linux and Windows desktops (SDL's
 // controller database) name buttons after Xbox's by position, so there too the button
 // labelled A on an Xbox pad or a Steam Deck is SDL's A.
 enum ControllerButton {
-#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
     BUTTON_A = SDL_CONTROLLER_BUTTON_A,
     BUTTON_B = SDL_CONTROLLER_BUTTON_B,
     BUTTON_X = SDL_CONTROLLER_BUTTON_X,

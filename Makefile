@@ -8,6 +8,9 @@ APP_LABEL_SLUG = $(shell echo "$(APP_LABEL)" | tr ' ' '_')
 #   make PLATFORM=knulli    Knulli                      -> build/knulli/ (Plunder.sh + Plunder/)
 #   make PLATFORM=linux     Linux desktops (system libs) -> build/linux/Plunder/ (runs from there)
 #   make PLATFORM=linux install PREFIX=/usr DESTDIR=pkg  -> pkg/usr/bin/plunder, pkg/usr/share/...
+#   make PLATFORM=windows   Windows x64, cross-built with MinGW-w64 (libraries from
+#                           packaging/windows/build-deps.sh) -> build/windows/Plunder/ (Plunder.exe + DLLs)
+#   make PLATFORM=windows windows_zip                     -> build/windows/Plunder_Windows.zip
 PLATFORM ?= trimui
 ifeq ($(PLATFORM),trimui)
 BUILD_ROOT = build
@@ -21,8 +24,11 @@ JSONC_LIB = $(SYSROOT_DIR)/lib/libjson-c.a
 else ifeq ($(PLATFORM),linux)
 BUILD_ROOT = build/linux
 PLATFORM_FLAGS = -DPLUNDER_PLATFORM_LINUX
+else ifeq ($(PLATFORM),windows)
+BUILD_ROOT = build/windows
+PLATFORM_FLAGS = -DPLUNDER_PLATFORM_WINDOWS
 else
-$(error Unknown PLATFORM '$(PLATFORM)' (use trimui, knulli or linux))
+$(error Unknown PLATFORM '$(PLATFORM)' (use trimui, knulli, linux or windows))
 endif
 
 BUILD_DIR = $(BUILD_ROOT)/$(APP_LABEL_SLUG)
@@ -64,6 +70,33 @@ CA_BUNDLE ?= /etc/ssl/certs/ca-certificates.crt
 PLUNDER_VERSION := $(shell sed -n 's/^.define PLUNDER_VERSION "\(.*\)"/\1/p' src/Version.h)
 endif
 
+ifeq ($(PLATFORM),windows)
+# MinGW-w64 (posix threads, for std::thread) and the libraries packaging/windows/build-deps.sh puts in WIN_DEPS.
+WIN_DEPS ?= /opt/plunder-win64
+WIN_HOST = x86_64-w64-mingw32
+CXX = $(WIN_HOST)-g++-posix
+CC = $(WIN_HOST)-gcc-posix
+WINDRES = $(WIN_HOST)-windres
+CFLAGS = -O2
+# WinCompat.h and src/platform/win/: the few POSIX calls and headers the shared code uses, on Windows.
+CXXFLAGS = -O2 -std=gnu++17 -I. -Isrc/platform/win -I$(WIN_DEPS)/include -I$(WIN_DEPS)/include/SDL2 -DCURL_STATICLIB -DLIBARCHIVE_STATIC -D_WIN32_WINNT=0x0A00 \
+           -include src/platform/WinCompat.h
+# A GUI program (no console window), stripped; libstdc++, libgcc and winpthread linked in. SDL's DLLs ship beside the exe.
+# --wrap=rename: rename() replaces an existing file, as on POSIX (src/platform/WinFiles.cpp).
+LDFLAGS = -mwindows -s -static-libgcc -static-libstdc++ -Wl,--wrap=rename
+LIBS = $(WIN_DEPS)/lib/libwebpdecoder.a $(WIN_DEPS)/lib/libarchive.a $(WIN_DEPS)/lib/libcurl.a \
+       $(WIN_DEPS)/lib/libssl.a $(WIN_DEPS)/lib/libcrypto.a $(WIN_DEPS)/lib/liblzma.a $(WIN_DEPS)/lib/libbz2.a \
+       $(WIN_DEPS)/lib/libz.a $(WIN_DEPS)/lib/libjson-c.a \
+       -L$(WIN_DEPS)/lib -lmingw32 -lSDL2main -lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer \
+       -lws2_32 -liphlpapi -lcrypt32 -lgdi32 -lbcrypt -ladvapi32 -lshell32 -lole32 -luuid \
+       -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic
+CA_BUNDLE ?= /etc/ssl/certs/ca-certificates.crt
+PLUNDER_VERSION := $(shell sed -n 's/^.define PLUNDER_VERSION "\(.*\)"/\1/p' src/Version.h)
+OUT = $(BUILD_DIR)/$(APP_LABEL_SLUG).exe
+# Icon, version info and the manifest (UTF-8 paths, DPI awareness): packaging/windows/plunder.rc.
+WIN_RES = $(BUILD_ROOT)/obj/plunder.res.o
+endif
+
 SRC = $(shell find src -name '*.cpp')
 # C sources: src/scraper/engine/htmlq.c, which compiles the vendored lexbor HTML parser.
 CSRC = $(shell find src -name '*.c')
@@ -82,13 +115,19 @@ endif
 
 ifeq ($(PLATFORM),linux)
 all: $(OUT) linux_resources
+else ifeq ($(PLATFORM),windows)
+all: $(OUT) windows_resources
 else
 all: $(OUT) copy_resources
 endif
 
-$(OUT): $(OBJ)
+$(OUT): $(OBJ) $(WIN_RES)
 	mkdir -p $(BUILD_DIR)
-	$(CXX) $(OBJ) -o $(OUT) $(LDFLAGS) $(LIBS)
+	$(CXX) $(OBJ) $(WIN_RES) -o $(OUT) $(LDFLAGS) $(LIBS)
+
+$(WIN_RES): packaging/windows/plunder.rc packaging/windows/plunder.manifest packaging/windows/plunder.ico src/Version.h
+	@mkdir -p $(dir $@)
+	$(WINDRES) -I. $< -O coff -o $@
 
 $(OBJ_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -158,6 +197,24 @@ linux_resources: $(OUT)
 	cp -r src/sounds/* $(BUILD_DIR)/sounds/
 	echo "$(PLUNDER_VERSION) $$(date -u +%Y%m%dT%H%M%SZ)" > $(BUILD_DIR)/build-id
 
+# Windows: what the app reads and SDL's DLLs. As on Linux, the app copies these files into its
+# data folder (%LOCALAPPDATA%\Plunder) when build-id changes.
+windows_resources: $(OUT)
+	mkdir -p $(BUILD_DIR)/res $(BUILD_DIR)/images $(BUILD_DIR)/sounds
+	cp res/blacklist.txt res/download-stage.html res/PlusJakartaSans-*.ttf res/PlusJakartaSans-LICENSE.txt res/MaterialIconsRound-Regular.otf res/MaterialIcons-LICENSE.txt res/logo.png $(BUILD_DIR)/res/
+	cp $(CA_BUNDLE) $(BUILD_DIR)/res/cacert.pem
+	cp res/icon.png $(BUILD_DIR)/icon.png
+	cp -r src/images/* $(BUILD_DIR)/images/
+	cp -r src/sounds/* $(BUILD_DIR)/sounds/
+	cp $(WIN_DEPS)/bin/*.dll $(BUILD_DIR)/
+	$(WIN_HOST)-strip $(BUILD_DIR)/*.dll
+	cp LICENSE $(BUILD_DIR)/LICENSE.txt
+	echo "$(PLUNDER_VERSION) $$(date -u +%Y%m%dT%H%M%SZ)" > $(BUILD_DIR)/build-id
+
+# -FS keeps the zip in step with the folder (drops files no longer built).
+windows_zip: all
+	cd $(BUILD_ROOT) && zip -qrFS $(APP_LABEL_SLUG)_Windows.zip $(APP_LABEL_SLUG)
+
 install: all
 	install -Dm755 $(OUT) $(DESTDIR)$(PREFIX)/bin/plunder
 	mkdir -p $(DESTDIR)$(PREFIX)/share/plunder
@@ -169,4 +226,4 @@ install: all
 
 clean:
 	rm -rf $(BUILD_DIR) $(OBJ_DIR) $(BUILD_ROOT)/Plunder.sh
-.PHONY: all copy_resources linux_resources install clean
+.PHONY: all copy_resources linux_resources windows_resources windows_zip install clean

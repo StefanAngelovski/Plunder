@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-// Pure helpers for the Linux desktop build (PLATFORM=linux): where its files go and what
+// Pure helpers for the desktop builds (PLATFORM=linux, PLATFORM=windows): where their files go and what
 // device it runs on. No SDL, no file access: Platform.cpp passes in the environment.
 namespace Platform::Desktop {
 
@@ -20,5 +20,12 @@ std::string RomRoot(const std::string& configured, const char* home);
 // A Steam Deck: DMI product name "Jupiter" (LCD) or "Galileo" (OLED), surrounding whitespace
 // ignored, or SteamDeck=1 in the environment (set by Steam's gaming mode).
 bool IsSteamDeck(const std::string& dmiProductName, const char* steamDeckEnv);
+
+// Windows build: localAppData (%LOCALAPPDATA%)/Plunder with '/' separators; "" if it is unset or
+// not absolute (a drive letter or a \\server share).
+std::string WindowsDataDir(const char* localAppData);
+
+// path with every '\' turned into '/', as the rest of the code writes paths.
+std::string ForwardSlashes(std::string path);
 
 }  // namespace Platform::Desktop

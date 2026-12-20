@@ -19,6 +19,8 @@ union SDL_Event;
 //   linux              Linux desktops (.deb, Flatpak): data in ~/.local/share/Plunder, read-only
 //                      files in <prefix>/share/plunder, ROMs in ~/Emulation/roms/<gba|snes...>
 //                      (ES-DE / EmuDeck folder names)
+//   windows            Windows x64 (a zip): data in %LOCALAPPDATA%\Plunder, read-only files next
+//                      to Plunder.exe, ROMs in %USERPROFILE%\Emulation\roms\<gba|snes...>
 //
 // Internally a console is identified by its Trimui stock folder name ("GBA",
 // "SFC", "MD"; see consolePolicies/ConsoleFolderMap.h). RomFolder() turns that
@@ -134,15 +136,19 @@ inline bool PrefersCompact() {
     return phone;
 #elif defined(PLUNDER_PLATFORM_LINUX)
     return HasBuiltInGamepad();   // a Steam Deck
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+    return false;
 #else
     return kLinuxHandheld;
 #endif
 }
 
-// A PC window (Linux, not a Steam Deck): Settings has Zoom, Ctrl + / Ctrl - zoom, and the
+// A PC window (Windows; Linux, not a Steam Deck): Settings has Zoom, Ctrl + / Ctrl - zoom, and the
 // canvas follows the window's pixels (MakeDesktopLayout) instead of a 720-unit screen.
 inline bool IsDesktopWindow() {
-#if defined(PLUNDER_PLATFORM_LINUX)
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    return true;
+#elif defined(PLUNDER_PLATFORM_LINUX)
     static const bool desk = !HasBuiltInGamepad();
     return desk;
 #else
@@ -158,7 +164,7 @@ void SetRotation(ui::Rotation rotation);
 // menu's swipe starts (pxPerUnit = real pixels per layout unit). Elsewhere nothing happens.
 void SetEdgeGestureExclusion(float pxPerUnit);
 
-// "Trimui", "Knulli", "Android" or "Linux".
+// "Trimui", "Knulli", "Android", "Linux" or "Windows".
 const char* Name();
 
 // Folder the app runs from (holds the binary, config.json, images/, cache/...).
@@ -166,6 +172,18 @@ const char* Name();
 const std::string& AppDir();
 // AppDir() + "/" + relative.
 std::string AppPath(const std::string& relative);
+
+// A full path to a local file ("/..."; on Windows also "C:/..." or "C:\..."), not a URL: a pack
+// cover or a cached download rather than a site's cover address.
+inline bool IsLocalPath(const std::string& path) {
+    if (!path.empty() && path[0] == '/') return true;
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    const char d = path.size() >= 3 ? path[0] : 0;
+    if (((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z')) && path[1] == ':' && (path[2] == '/' || path[2] == '\\'))
+        return true;
+#endif
+    return false;
+}
 
 // Folder name for a console on this OS ("GBA" -> "gba" on Knulli); "" if this
 // OS has no folder for it.

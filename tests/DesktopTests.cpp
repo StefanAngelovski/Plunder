@@ -1,5 +1,5 @@
-// Linux desktop helpers (src/platform/Desktop.h): data folder, installed resources, ROM root,
-// Steam Deck check.
+// Desktop helpers (src/platform/Desktop.h): data folder, installed resources, ROM root,
+// Steam Deck check; the Windows build's data folder.
 #include <cstdio>
 #include <string>
 #include "../src/platform/Desktop.h"
@@ -34,6 +34,17 @@ int main() {
     CHECK(!IsSteamDeck("B550 AORUS ELITE\n", nullptr));
     CHECK(IsSteamDeck("", "1"));
     CHECK(!IsSteamDeck("", "0"));
+
+    // Windows build: %LOCALAPPDATA%/Plunder with '/' separators (absolute only), and the exe's folder.
+    CHECK(WindowsDataDir("C:\\Users\\u\\AppData\\Local") == "C:/Users/u/AppData/Local/Plunder");
+    CHECK(WindowsDataDir("D:/Data/") == "D:/Data/Plunder");
+    CHECK(WindowsDataDir("\\\\server\\share\\u") == "//server/share/u/Plunder");
+    CHECK(WindowsDataDir("relative\\dir") == "");
+    CHECK(WindowsDataDir("C:") == "");
+    CHECK(WindowsDataDir(nullptr) == "");
+    CHECK(ForwardSlashes("C:\\Users\\u") == "C:/Users/u");
+    CHECK(ResourceDir("C:/Games/Plunder/plunder") == "C:/Games/Plunder");
+    CHECK(RomRoot("", "C:/Users/u") == "C:/Users/u/Emulation/roms");
 
     if (failures == 0) std::printf("desktop tests passed\n");
     return failures ? 1 : 0;

@@ -116,7 +116,11 @@ std::string UpdateLine(const UpdateView& v) {
     switch (v.state) {
         case UpdateState::Checking: return "Checking for updates" + kEllipsis;
         case UpdateState::UpdateAvailable:
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+            if (!v.selfUpdates) return "Plunder " + v.latest + " is out: get the new Windows zip from the Releases page";
+#else
             if (!v.selfUpdates) return "Plunder " + v.latest + " is out: get the new .deb or .flatpak from the Releases page";
+#endif
             return "Plunder " + v.latest + " is out (you have " + v.installed + ")";
         case UpdateState::Downloading:
             return "Downloading " + v.latest + kEllipsis + (v.percent >= 0 ? " " + std::to_string(v.percent) + "%" : "");

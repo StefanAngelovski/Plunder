@@ -35,7 +35,9 @@ cd "$work"
 # fetch <url> <sha256>: download into the work dir, verify, unpack.
 fetch() {
     local file=${1##*/}
-    curl -fsSL --retry 3 -o "$file" "$1"
+    # DEPS_CACHE: a folder of already downloaded tarballs (still checked below).
+    if [ -n "${DEPS_CACHE:-}" ] && [ -f "$DEPS_CACHE/$file" ]; then cp "$DEPS_CACHE/$file" "$file"
+    else curl -fsSL --retry 3 -o "$file" "$1"; fi
     echo "$2  $file" | sha256sum -c - > /dev/null || { echo "checksum mismatch: $file" >&2; exit 1; }
     tar -xf "$file"
 }
@@ -71,7 +73,8 @@ fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL/ope
 echo "== curl $CURL"
 fetch "https://curl.se/download/curl-$CURL.tar.xz" "$CURL_SHA"
 # Static OpenSSL needs libdl (and on glibc libpthread; Android has threads in libc).
-case "$HOST" in *android*) SSL_LIBS="-ldl" ;; *) SSL_LIBS="-ldl -lpthread" ;; esac
+# Windows (MinGW-w64) has no libdl: static OpenSSL needs Winsock, GDI and the crypto API there.
+case "$HOST" in *android*) SSL_LIBS="-ldl" ;; *mingw*) SSL_LIBS="-lws2_32 -lgdi32 -lcrypt32" ;; *) SSL_LIBS="-ldl -lpthread" ;; esac
 (cd "curl-$CURL" && LIBS="$SSL_LIBS" ./configure --host="$HOST" --prefix="$PREFIX" --enable-static --disable-shared \
         --with-openssl="$PREFIX" --with-zlib="$PREFIX" \
         --without-libpsl --without-brotli --without-zstd --without-nghttp2 --without-libidn2 --without-libssh2 \

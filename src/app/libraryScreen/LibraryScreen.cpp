@@ -15,6 +15,7 @@
 #include "../../downloads/GameParts.h"
 #include "../../scraper/Sites.h"
 #include "../../utils/include/ImageLoader.h"
+#include "../../platform/Platform.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/Touch.h"
 #include "../../utils/include/UiUtils.h"
@@ -225,7 +226,7 @@ SDL_Texture* LibraryScreen::coverFor(SDL_Renderer* renderer, const Downloads::In
         resolved.at = now;
         struct stat st{};
         if (!g.coverUrl.empty()) {
-            const std::string cached = g.coverUrl[0] == '/' ? g.coverUrl : ImageLoader::CachePath(g.coverUrl);
+            const std::string cached = Platform::IsLocalPath(g.coverUrl) ? g.coverUrl : ImageLoader::CachePath(g.coverUrl);
             if (stat(cached.c_str(), &st) == 0 && st.st_size > 0) { resolved.path = cached; resolved.cover = true; }
         }
         if (resolved.path.empty()) resolved.path = Sites::LogoPath(g.site);

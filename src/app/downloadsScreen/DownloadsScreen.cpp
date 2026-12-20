@@ -81,7 +81,7 @@ SDL_Texture* DownloadsScreen::coverFor(SDL_Renderer* renderer, const Downloads::
     struct stat st{};
     if (!e.coverUrl.empty()) {
         // A pack cover is a local file; a site cover is in the image cache.
-        std::string cached = e.coverUrl[0] == '/' ? e.coverUrl : ImageLoader::CachePath(e.coverUrl);
+        std::string cached = Platform::IsLocalPath(e.coverUrl) ? e.coverUrl : ImageLoader::CachePath(e.coverUrl);
         if (stat(cached.c_str(), &st) == 0 && st.st_size > 0) path = cached;
     }
     if (path.empty() && Downloads::IsArtEntry(e.consoleId)) { path = "images/settingsmenu/artwork.png"; isLogo = true; }

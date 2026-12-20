@@ -14,13 +14,22 @@
 
 #include "../scraper/engine/Blacklist.h"
 
-// Every console is listed (Knulli, Android, Linux desktops), and with ES-DE's folder names
-// (Android, Linux: what ES-DE and EmuDeck use).
-#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
+// Every console is listed (Knulli, Android, Linux and Windows desktops), and with ES-DE's folder
+// names (Android, Linux, Windows: what ES-DE and EmuDeck use).
+#if defined(PLUNDER_PLATFORM_KNULLI) || defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || \
+    defined(PLUNDER_PLATFORM_WINDOWS)
 #define PLUNDER_ALL_CONSOLES 1
 #endif
-#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
 #define PLUNDER_ESDE_FOLDERS 1
+#endif
+
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+#include <windows.h>
+#include <dirent.h>
+#include <fstream>
+#include "../net/Http.h"
+#include "Desktop.h"
 #endif
 
 #if defined(PLUNDER_PLATFORM_LINUX)
@@ -113,6 +122,11 @@ const char* kDefaultRomRoot = "/storage/emulated/0/ROMs";
 const char* kName = "Linux";
 const char* kReleaseAsset = "";   // updated by the package manager / Flatpak, not the app
 
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+
+const char* kName = "Windows";
+const char* kReleaseAsset = "Plunder_Windows.zip";
+
 #else  // Trimui stock OS / CrossMix
 
 const char* kName = "Trimui";
@@ -149,6 +163,8 @@ bool UseSystemKeyboard() {
 unsigned WindowFlags() {
 #if defined(PLUNDER_PLATFORM_ANDROID)
     return SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN;
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+    return SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;   // a window (F11: fullscreen)
 #elif defined(PLUNDER_PLATFORM_LINUX)
     // A window on a desktop (F11: fullscreen); fullscreen on a Steam Deck.
     return SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (HasBuiltInGamepad() ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
@@ -159,7 +175,9 @@ unsigned WindowFlags() {
 const char* ReleaseAsset() { return kReleaseAsset; }
 
 bool SelfUpdates() {
-#if defined(PLUNDER_PLATFORM_LINUX)
+#if defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
+    // Windows: not yet (the running .exe and its DLLs can't be replaced in place); the
+    // update check still tells about a new release.
     return false;
 #else
     return true;
@@ -174,12 +192,21 @@ void makeDirs(const std::string& path) {
 
 // The folder holding the running binary ("" if unknown).
 std::string exeDir() {
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    char buf[MAX_PATH * 4];   // UTF-8 (the manifest's code page)
+    const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof(buf));
+    if (n == 0 || n >= sizeof(buf)) return "";
+    const std::string exe = Desktop::ForwardSlashes(std::string(buf, n));
+    const size_t slash = exe.find_last_of('/');
+    return slash != std::string::npos && slash > 0 ? exe.substr(0, slash) : "";
+#else
     char buf[PATH_MAX];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
     if (n <= 0) return "";
     std::string exe(buf, (size_t)n);
     size_t slash = exe.find_last_of('/');
     return slash != std::string::npos && slash > 0 ? exe.substr(0, slash) : "";
+#endif
 }
 }  // namespace
 
@@ -191,6 +218,15 @@ const std::string& AppDir() {
 #elif defined(PLUNDER_PLATFORM_LINUX)
         // ~/.local/share/Plunder (XDG); the binary's folder if there's no usable home.
         std::string data = Desktop::DataDir(std::getenv("XDG_DATA_HOME"), std::getenv("HOME"));
+        if (!data.empty()) {
+            makeDirs(data);
+            if (isDir(data)) return data;
+        }
+        const std::string exe = exeDir();
+        return exe.empty() ? std::string(".") : exe;
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+        // %LOCALAPPDATA%\Plunder; the exe's folder if there's none.
+        std::string data = Desktop::WindowsDataDir(std::getenv("LOCALAPPDATA"));
         if (!data.empty()) {
             makeDirs(data);
             if (isDir(data)) return data;
@@ -230,6 +266,9 @@ std::string RomFolder(const std::string& consoleId) {
 
 namespace {
 std::string trimSlashes(std::string path) {
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    path = Desktop::ForwardSlashes(path);   // a folder typed into config.json as D:\ROMs\gba
+#endif
     while (path.size() > 1 && path.back() == '/') path.pop_back();
     return path;
 }
@@ -257,6 +296,20 @@ std::string romRoot() {
         json_object_put(cfg);
     }
     return Desktop::RomRoot(configured, std::getenv("HOME"));
+}
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+// ROM root: "rom_folder" in config.json, else %USERPROFILE%\Emulation\roms (EmuDeck's layout).
+std::string romRoot() {
+    std::string configured;
+    if (json_object* cfg = json_object_from_file(AppPath("config.json").c_str())) {
+        json_object* v = nullptr;
+        if (json_object_object_get_ex(cfg, "rom_folder", &v) && json_object_get_string_len(v) > 0)
+            configured = json_object_get_string(v);
+        json_object_put(cfg);
+    }
+    const char* profile = std::getenv("USERPROFILE");
+    const std::string home = profile ? Desktop::ForwardSlashes(profile) : "";
+    return Desktop::RomRoot(Desktop::ForwardSlashes(configured), home.empty() ? nullptr : home.c_str());
 }
 #endif
 }  // namespace
@@ -628,7 +681,7 @@ void InstallUpdate(const std::string& path) {
 
 #else
 
-#if defined(PLUNDER_PLATFORM_LINUX)
+#if defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
 namespace {
 // Copies the installed read-only files (fonts, images, sounds, CA bundle: <prefix>/share/plunder)
 // into the data folder when the installed build changed (its build-id differs from the one last
@@ -698,7 +751,7 @@ void Init() {
     Blacklist::SetEnabled(true);
 #endif
 }
-#endif   // PLUNDER_PLATFORM_LINUX
+#endif   // PLUNDER_PLATFORM_LINUX || PLUNDER_PLATFORM_WINDOWS
 
 // Like Android's: no static destructors. Detached workers (art and media lookups, the catalog
 // refresh, search, the update check, curl) may still be running and would use them as they go.

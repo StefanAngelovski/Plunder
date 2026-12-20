@@ -9,6 +9,7 @@
 #include "../../ui/Components.h"
 #include "../../utils/include/HttpUtils.h"
 #include "../../utils/include/ImageLoader.h"
+#include "../../platform/Platform.h"
 
 namespace {
 constexpr Uint32 kRetryMs = 5000;   // a cover that failed to load is tried again this much later
@@ -83,7 +84,7 @@ HomeCovers::HomeCovers() : s_(std::make_shared<Shared>()) {
                     s->want.pop_front();
                 }
                 // A pack cover is a local file; a site cover is a cached download.
-                const bool local = url[0] == '/';
+                const bool local = Platform::IsLocalPath(url);
                 const std::string path = local ? url : ImageLoader::CachePath(url);
                 SDL_Surface* full = nullptr;
                 SDL_Surface* small = nullptr;
@@ -117,7 +118,7 @@ void HomeCovers::drop(Pic& p) {
 }
 
 SDL_Texture* HomeCovers::get(SDL_Renderer*, const std::string& url) {
-    if (url.empty() || (url[0] != '/' && url.rfind("http", 0) != 0)) return nullptr;
+    if (url.empty() || (!Platform::IsLocalPath(url) && url.rfind("http", 0) != 0)) return nullptr;
     auto it = pics_.find(url);
     if (it != pics_.end()) {
         Pic& p = it->second;

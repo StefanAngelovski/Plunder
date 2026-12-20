@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 
 #include "../scraper/engine/Url.h"
 
@@ -10,6 +11,12 @@ namespace Downloads {
 namespace {
 std::string plainName(std::string name, const std::string& fallback) {
     std::replace(name.begin(), name.end(), '/', '_');   // no path separators
+#if defined(_WIN32)
+    // Nor the other characters Windows refuses in a file name ("Zelda: ..." -> "Zelda_ ...").
+    for (char& c : name)
+        if (std::strchr("\\:*?\"<>|", c) || (unsigned char)c < 32) c = '_';
+    while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
+#endif
     if (name.empty() || name == "." || name == "..") return fallback;
     return name;
 }

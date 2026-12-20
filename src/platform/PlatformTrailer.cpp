@@ -199,6 +199,8 @@ bool HasBuiltInGamepad() {
     }();
     return deck;
 }
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+bool HasBuiltInGamepad() { return false; }   // a PC
 #else
 // The other non-Android builds are handhelds: Trimui (the default build, no macro in
 // Platform.cpp's #else branch) or Knulli.

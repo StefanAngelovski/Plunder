@@ -1,0 +1,50 @@
+# Builds Plunder for Windows x64 on every push and pull request, cross-compiled with MinGW-w64
+# (make PLATFORM=windows), and uploads the folder as the Plunder_Windows artifact: unzip it
+# anywhere and run Plunder.exe. Not published in releases yet (release.yml): first try the
+# artifact on a real Windows PC.
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    env:
+      WIN_DEPS: ${{ github.workspace }}/../plunder-win64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mingw-w64 g++-mingw-w64-x86-64-posix \
+            gcc-mingw-w64-x86-64-posix cmake ninja-build make perl zip xz-utils ca-certificates
+
+      # The libraries change only with the two scripts that build them.
+      - name: Cache the Windows libraries
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.WIN_DEPS }}
+          key: win64-deps-${{ hashFiles('packaging/windows/build-deps.sh', 'scripts/build-deps.sh') }}
+
+      - name: Build the Windows libraries
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: packaging/windows/build-deps.sh "$WIN_DEPS"
+
+      - name: Build Plunder.exe
+        run: |
+          make PLATFORM=windows WIN_DEPS="$WIN_DEPS"
+          test -f build/windows/Plunder/Plunder.exe
+          # Only Windows' own DLLs and the four shipped SDL ones.
+          x86_64-w64-mingw32-objdump -p build/windows/Plunder/Plunder.exe | grep 'DLL Name'
+          ls -la build/windows/Plunder
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plunder_Windows
+          path: build/windows/Plunder/
+          if-no-files-found: error

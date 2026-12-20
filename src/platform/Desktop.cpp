@@ -1,5 +1,7 @@
 #include "Desktop.h"
 
+#include <cctype>
+
 namespace Platform::Desktop {
 namespace {
 std::string trimSlashes(std::string path) {
@@ -33,6 +35,21 @@ std::string RomRoot(const std::string& configured, const char* home) {
     if (!configured.empty()) return trimSlashes(configured);
     if (home && home[0]) return trimSlashes(home) + "/Emulation/roms";
     return "";
+}
+
+std::string ForwardSlashes(std::string path) {
+    for (char& c : path)
+        if (c == '\\') c = '/';
+    return path;
+}
+
+std::string WindowsDataDir(const char* localAppData) {
+    if (!localAppData) return "";
+    const std::string dir = trimSlashes(ForwardSlashes(localAppData));
+    const bool drive = dir.size() >= 3 && std::isalpha((unsigned char)dir[0]) && dir[1] == ':' && dir[2] == '/';
+    const bool share = dir.size() > 2 && dir[0] == '/' && dir[1] == '/';
+    if (!drive && !share) return "";
+    return dir + "/Plunder";
 }
 
 bool IsSteamDeck(const std::string& dmiProductName, const char* steamDeckEnv) {
