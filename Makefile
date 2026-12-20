@@ -49,7 +49,7 @@ LIBS = $(WEBP_DIR)/lib/libwebpdecoder.a $(DEPS_LIBS) -lSDL2 -lSDL2_ttf -lSDL2_im
 
 ifeq ($(PLATFORM),linux)
 # The system's compiler and libraries (pkg-config): a desktop build.
-LINUX_PKGS = sdl2 SDL2_ttf SDL2_image SDL2_mixer json-c libcurl libarchive libwebp zlib gtk+-3.0 webkit2gtk-4.1 x11
+LINUX_PKGS = sdl2 SDL2_ttf SDL2_image SDL2_mixer json-c libcurl libarchive libwebp zlib gtk+-3.0 webkit2gtk-4.1 libsoup-3.0 x11
 CXX = g++
 CC = gcc
 CFLAGS = -O2

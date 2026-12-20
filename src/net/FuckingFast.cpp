@@ -4,6 +4,7 @@
 #include <mutex>
 
 #include "Http.h"
+#include "SoupHttp.h"
 
 namespace FuckingFast {
 namespace {
@@ -103,7 +104,11 @@ Resolved Resolve(const std::string& pageUrl, std::string& fileUrl, std::string* 
     r.postData = "";
     // An empty body must still be a POST.
     r.forcePost = true;
+#if defined(PLUNDER_PLATFORM_LINUX)
+    Http::Response resp = SoupHttp::Fetch(r);   // as the browser the check was passed in: curl gets 403
+#else
     Http::Response resp = Http::Fetch(r);
+#endif
     if (!resp.ok) { if (error) *error = resp.error; return Resolved::Failed; }
     if (IsChallenge(resp.status, resp.body)) { ClearSession(); return Resolved::NeedsCheck; }
     std::string redirect = RedirectFrom(resp.headers);
