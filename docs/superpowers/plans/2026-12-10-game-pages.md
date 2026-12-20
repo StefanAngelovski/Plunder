@@ -20,7 +20,7 @@ in plunder-art.
 - Only retail titles (`Art::IsRetail`) with equal `Art::Key` on equal console key merge.
 - No push to Plunder without the user's approval. plunder-art data pushes are covered
   by "push the art".
-- No Claude attribution in commits.
+- No co-author attribution lines in commits.
 - Trailers only on Android. Other platforms never show the tile.
 - The page never blocks on the network.
 

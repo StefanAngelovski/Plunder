@@ -19,7 +19,7 @@
 - Packs live in `AppDir()/art/<KEY>/` (`index.tsv`, `covers/`, `version`). Installs go through a staging folder + rename.
 - Manifest URL: `https://github.com/StefanAngelovski/plunder-art/releases/latest/download/manifest.json`.
 - Cover order: pack → site cover → site logo.
-- No Claude attribution in commits. No pushes (Plunder or plunder-art) without the user's OK.
+- No co-author attribution lines in commits. No pushes (Plunder or plunder-art) without the user's OK.
 - Lookups happen when items are set, never per frame.
 
 ## Review Focus

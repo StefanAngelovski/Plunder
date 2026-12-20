@@ -19,7 +19,7 @@
 - Steam Deck: DMI product name `Jupiter` or `Galileo` (`/sys/devices/virtual/dmi/id/product_name`), or env `SteamDeck=1`.
 - Flatpak app id `io.github.stefanangelovski.Plunder`; release assets named `plunder_<version>_amd64.deb` and `Plunder.flatpak`.
 - `Plunder.zip` must stay the first `.zip` asset of a release (older updaters).
-- No Claude attribution in commits.
+- No co-author attribution lines in commits.
 
 ## Review Focus
 

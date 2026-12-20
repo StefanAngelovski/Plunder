@@ -162,7 +162,7 @@ cover stays. The shape applies to every game grid (site covers too) and to globa
 
 ## Constraints
 
-- No Claude attribution in commits. Each push to GitHub needs the user's OK; the first
+- No co-author attribution lines in commits. Each push to GitHub needs the user's OK; the first
   workflow run in `plunder-art` and the first published packs are pushes.
 - GCC 7.5 on the Trimui/Knulli toolchains (`-std=gnu++17`); WebP decoding is already
   linked (`-lwebp`).

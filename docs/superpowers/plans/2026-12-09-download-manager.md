@@ -19,7 +19,7 @@
 - Queue file: `downloads/queue.json` in the app folder (`Platform::AppPath`). On load, unfinished entries become **Paused**; finished/failed/canceled are dropped.
 - Adding a game already queued/downloading/paused (same game page URL) does nothing; the UI says "Already in your downloads".
 - Keep today's behaviour: `ConsoleZipPolicy` extraction rules, "Vimm's Lair.txt" skipped, Vimm referer/cookie, Internet Archive login cookie, Content-Disposition file names (`GameDetails::downloadFileName`).
-- No Claude attribution in commits. Do not push.
+- No co-author attribution lines in commits. Do not push.
 
 ## Review Focus
 

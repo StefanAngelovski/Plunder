@@ -190,7 +190,7 @@ game page, the logo, status texts, where the host code lives, and how the
 check result reaches the queue (the existing `TakeVerifyResult` channel or a
 new one).
 
-## Calls made by Claude (not discussed)
+## Calls made without discussion
 
 - FuckingFast only; optional parts skipped with a note.
 - Browse = newest repacks pages; no A-Z list.

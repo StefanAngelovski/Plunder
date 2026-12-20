@@ -18,7 +18,7 @@
 - FuckingFast only (no DataNodes/FileKeeper, no torrents). `fg-optional-*` parts are never downloaded.
 - Archives are deleted only after the whole set unpacked; a failed unpack keeps them and leaves nothing in the ROM folder.
 - Every test suite in `tests/run.sh` passes: `timeout 500 docker run --rm -v $PWD:/app -w /app plunder-demo tests/run.sh`.
-- Commits without Claude attribution. No push without the user's approval.
+- Commits without co-author attribution lines. No push without the user's approval.
 - Work on a branch `fitgirl` off master. The probe branch `probe/fuckingfast` (commit 1e04fa0) holds working Java/C++ for the check and the `/go` POST: reuse its logic, not its debug code (`src/app/Probe.*`, `/sdcard/plunder-probe.txt` trigger).
 
 ## Review Focus

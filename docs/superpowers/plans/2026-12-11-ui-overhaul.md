@@ -20,7 +20,7 @@
 - Android rotation: activity `fullUser`; Settings → Screen rotation Auto / Landscape / Portrait; Auto = Landscape when the device has a built-in gamepad, else follow the device.
 - Stored settings stay compatible: `cover_shape.txt`, `card_size.txt`, theme, `config.json` keys. New keys in `config.json`: `ui_size` ("auto"/"compact"/"handheld"/"tv"), `reduce_effects` ("auto"/"on"/"off"), `rotation` ("auto"/"landscape"/"portrait").
 - After every task: `tests/run.sh` passes (plunder-demo image), the Trimui `make -j4` (plunder-build image) succeeds. The Android build runs at least at the end of tasks that touch Java or Android-only code.
-- Commits: no Claude attribution lines. No push, merge or release without the user's approval.
+- Commits: no co-author attribution lines. No push, merge or release without the user's approval.
 - Starts after the `fitgirl` branch is finished and merged (with the user's approval); work on a new branch `ui-overhaul`.
 
 ## Review Focus

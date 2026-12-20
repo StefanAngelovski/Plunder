@@ -5,7 +5,7 @@ and made to fit any screen: 640×480 handhelds, the RP5, phones in portrait, and
 or a future Windows build used like Steam Big Picture.
 
 Agreed with the user on 2026-12-11, from the mockups on the artifact canvas
-("Plunder UI mockups", https://claude.ai/artifact/U5B9D9XHxtKp8LxzuikqYb).
+("Plunder UI mockups").
 
 ## Why
 
