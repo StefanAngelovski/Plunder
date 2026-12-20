@@ -587,6 +587,9 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const int fh = std::min(L.footerH, contentBottom / 8);
         FillVerticalGradient(renderer, SDL_Rect{0, contentBottom - fh, W, fh}, WithAlpha(t.backgroundDark, 0),
                              WithAlpha(t.backgroundDark, 235));
+        // ...and stays that dark behind the hints, down to the bottom edge: over bright art (Steam's, full
+        // screen) the band would otherwise end in mid-air with the art showing again below it.
+        FillRoundedRect(renderer, SDL_Rect{0, contentBottom, W, H - contentBottom}, 0, WithAlpha(t.backgroundDark, 235));
     }
     // Scrolled: a fade at the top keeps the back button and the downloads pill clear of the page.
     if (pageScroll_ > 1.0f)

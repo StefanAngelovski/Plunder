@@ -13,6 +13,12 @@ anything.
 
 Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
+## Unreleased
+
+### Fixes in this update
+
+- **Game pages: no dark band above the hints.** On games with bright art (Steam's, for PC games) the fade at the bottom of the page stopped above Move / Download / Back, so it hung in mid-air with the art showing again below it. It now runs down to the bottom edge.
+
 ## v4.1.1
 
 ### Improvements in this update

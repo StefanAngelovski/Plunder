@@ -753,6 +753,13 @@ bool GameDetailsScreen::startMedia() {
 }
 
 void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
+    // Test hook (the screenshot harness): PLUNDER_TEST_HERO=<png> gives every game page that wide art.
+    static const char* testHero = std::getenv("PLUNDER_TEST_HERO");
+    if (testHero && !heroTex_)
+        if (SDL_Surface* s = ImageLoader::Load(testHero)) {
+            heroTex_ = SDL_CreateTextureFromSurface(renderer, s);
+            SDL_FreeSurface(s);
+        }
     std::lock_guard<std::mutex> lock(media_->mutex);
     if (!media_->done) return;
     media_->done = false;
