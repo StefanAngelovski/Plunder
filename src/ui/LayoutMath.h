@@ -36,7 +36,20 @@ struct LayoutInfo {
     int marginX, headerH, footerH, gap;
     int tabBarH;   // the portrait tab bar's height, 0 when hidden; already part of footerH
     bool desktop = false;   // a PC window (MakeDesktopLayout): a slimmer header
+    // The top bar's height (the Guide menu's destinations across the top of a PC window in landscape),
+    // 0 when hidden. Screens draw below it: SCREEN_H is the canvas less this, and MenuSystem moves
+    // their drawing (and Touch their tap targets) down by it.
+    int topBarH = 0;
 };
+
+// The top bar's height in units on a PC window: Handheld, and a small (Compact) window.
+constexpr int kTopBarHeight = 60, kTopBarHeightCompact = 50;
+
+// What fits in the top bar, `width` units wide: `fixedW` is what always shows (the badge, the right-hand
+// controls, gaps), the tabs take `labelledTabsW` with their names or `iconTabsW` as icons, and the
+// "Plunder" wordmark `wordmarkW`. Names come first, then the wordmark.
+struct TopBarPlan { bool labels; bool wordmark; };
+TopBarPlan PlanTopBar(int width, int fixedW, int labelledTabsW, int iconTabsW, int wordmarkW);
 
 // Height of the portrait tab bar in units (HomePhone mockup: 82).
 constexpr int kTabBarHeight = 82;

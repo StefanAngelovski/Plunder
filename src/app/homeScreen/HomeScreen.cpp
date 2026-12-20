@@ -161,7 +161,7 @@ bool HomeScreen::dragX(int dx) {
         float sx = 1, sy = 1;
         SDL_Rect vp{0, 0, 0, 0};
         if (r) { SDL_RenderGetScale(r, &sx, &sy); SDL_RenderGetViewport(r, &vp); }
-        const int y = (int)(my / std::max(0.01f, sy)) - vp.y + (int)std::lround(scroll_);
+        const int y = (int)(my / std::max(0.01f, sy)) - vp.y - ui::Layout().topBarH + (int)std::lround(scroll_);   // below the top bar
         for (const Placed& p : placed_)
             if (p.s != Section::Hero && y >= p.top && y < p.bottom) dragRow_ = (int)p.s - 1;
         if (dragRow_ < 0) return false;
@@ -238,13 +238,16 @@ void HomeScreen::activate(Section s, int index, MenuSystem&) {
 
 // ===================== Drawing ===================== //
 HomeScreen::Metrics HomeScreen::metrics() {
+    Metrics m{};
     switch (ui::Layout().cls) {
         //                headerCy top hero gap hgap cover cgap dlW  dlH
-        case ui::SizeClass::Compact: return {22, 44, 206, 14, 8, 138, 14, 340, 80};
-        case ui::SizeClass::TV: return {24, 54, 268, 18, 10, 136, 18, 400, 92};
-        case ui::SizeClass::Portrait: return {20, 0, 0, 16, 10, 0, 10, 0, 76};
-        default: return {22, 50, 250, 16, 8, 124, 16, 360, 84};
+        case ui::SizeClass::Compact: m = {22, 44, 206, 14, 8, 138, 14, 340, 80}; break;
+        case ui::SizeClass::TV: m = {24, 54, 268, 18, 10, 136, 18, 400, 92}; break;
+        case ui::SizeClass::Portrait: m = {20, 0, 0, 16, 10, 0, 10, 0, 76}; break;
+        default: m = {22, 50, 250, 16, 8, 124, 16, 360, 84}; break;
     }
+    if (ui::Layout().topBarH > 0) m.contentTop = m.sectionGap + 4;   // no header row: the top bar has the clock
+    return m;
 }
 
 void HomeScreen::render(SDL_Renderer* r, TTF_Font*) {

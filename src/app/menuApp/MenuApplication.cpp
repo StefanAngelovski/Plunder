@@ -469,7 +469,7 @@ void MenuApplication::updateLayoutSize() {
     const ui::LayoutInfo& old = ui::Layout();
     const bool rescaled = old.cls != info.cls || old.canvas.pxPerUnit != info.canvas.pxPerUnit || old.desktop != info.desktop;
     ui::SetLayout(info);
-    UiUtils::SetScreenSize(info.canvas.unitsW, info.canvas.unitsH);
+    UiUtils::SetScreenSize(info.canvas.unitsW, info.canvas.unitsH - info.topBarH);   // screens draw below the top bar
     UiUtils::SetUiScale(info.canvas.pxPerUnit);   // text and shapes at the screen's real resolution
     if (rescaled) {
         ui::EffectsFrameMonitor().skipNext(60);   // the frames after a resize re-upload textures
@@ -528,7 +528,9 @@ bool MenuApplication::handleTouch(const SDL_Event& e) {
             touchHorizontal_ = false;
             touchVx_ = 0.0f;
             touchEdge_ = ui::InEdgeZone(e.button.x);   // started at the left edge: may open the menu
-            if (!menuSystem->menuOpen()) if (auto screen = menuSystem->getCurrentScreen()) screen->touchDown(e.button.x, e.button.y);
+            // The screen's own coordinates: it is drawn below the top bar (none on the bar itself).
+            if (!menuSystem->menuOpen() && e.button.y >= ui::Layout().topBarH)
+                if (auto screen = menuSystem->getCurrentScreen()) screen->touchDown(e.button.x, e.button.y - ui::Layout().topBarH);
             return true;
         case SDL_MOUSEMOTION:
             if (touchBar_) {
@@ -1186,6 +1188,8 @@ void MenuApplication::setupScreens() {
         {"Exit", Icon::ExitToApp, nullptr, [this]() { running = false; }},
     });
     menuSystem->setTabTargets({{"Home", 0}, {"Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Settings", 6}});
+    // A PC window: the same destinations across the top (Settings and Exit as round buttons on the right).
+    menuSystem->setTopTargets({{"Home", 0}, {"Rom Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Library", 4}, {"Artwork", 5}}, {6, 7}, 3);
     menuSystem->setMenuStatus([this]() {
         const Downloads::Summary sm = downloads_->summary();
         if (sm.active <= 0) return std::string();

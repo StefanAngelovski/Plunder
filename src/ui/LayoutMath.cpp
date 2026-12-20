@@ -101,7 +101,14 @@ LayoutInfo MakeDesktopLayout(int pxW, int pxH, float basePpu, int zoomPercent, b
     l.canvas = c;
     l.desktop = true;
     if (cls == SizeClass::Handheld) { l.marginX = 40; l.headerH = 80; l.footerH = 56; }
+    l.topBarH = cls == SizeClass::Compact ? kTopBarHeightCompact : kTopBarHeight;
     return l;
+}
+
+TopBarPlan PlanTopBar(int width, int fixedW, int labelledTabsW, int iconTabsW, int wordmarkW) {
+    if (fixedW + labelledTabsW + wordmarkW <= width) return {true, true};
+    if (fixedW + labelledTabsW <= width) return {true, false};
+    return {false, fixedW + iconTabsW + wordmarkW <= width};
 }
 
 // Handheld is the reference (the mockups' px at 1280x720); the other classes scale it.

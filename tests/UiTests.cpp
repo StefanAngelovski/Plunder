@@ -172,6 +172,23 @@ int main() {
         CHECK(MakeDesktopLayout(800, 450, 1.0f, 100).cls == SizeClass::Compact);   // a small window
         CHECK(MakeDesktopLayout(1000, 1600, 1.0f, 100).cls == SizeClass::Portrait); // taller than wide
         CHECK(MakeDesktopLayout(1000, 1600, 1.0f, 100, true).tabBarH == kTabBarHeight);
+        // The top bar (the Guide menu's destinations across the top): PC windows in landscape only.
+        CHECK(d.topBarH == kTopBarHeight);
+        CHECK(MakeDesktopLayout(800, 450, 1.0f, 100).topBarH == kTopBarHeightCompact);
+        CHECK(MakeDesktopLayout(1000, 1600, 1.0f, 100).topBarH == 0);
+        CHECK(MakeLayout(SizeClass::Handheld, 1280, 720).topBarH == 0);
+        CHECK(MakeLayout(SizeClass::TV, 3840, 2160).topBarH == 0);
+    }
+    {   // The top bar fits what it can: labels and the wordmark, then labels alone, then icons alone.
+        // PlanTopBar(width, fixedW, labelledTabsW, iconTabsW, wordmarkW)
+        const TopBarPlan wide = PlanTopBar(1920, 500, 900, 300, 120);
+        CHECK(wide.labels && wide.wordmark);
+        const TopBarPlan mid = PlanTopBar(1450, 500, 900, 300, 120);   // 1520 with the wordmark: drop it
+        CHECK(mid.labels && !mid.wordmark);
+        const TopBarPlan narrow = PlanTopBar(1000, 500, 900, 300, 120);   // icons, and room for the wordmark
+        CHECK(!narrow.labels && narrow.wordmark);
+        const TopBarPlan tiny = PlanTopBar(850, 500, 900, 300, 120);
+        CHECK(!tiny.labels && !tiny.wordmark);
     }
 
     // Layout() is the single source of the current class; Font() follows it.

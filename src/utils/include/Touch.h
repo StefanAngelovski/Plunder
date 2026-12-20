@@ -12,6 +12,11 @@ namespace Touch {
 
 // Start of a frame: forget last frame's targets (MenuSystem::render).
 void BeginFrame();
+// Where the screen being drawn starts in the window (units down from the top): the top bar's height
+// while a screen draws under it, else 0. Targets registered meanwhile are moved down by it, so
+// HitTest and ScrollbarAt take window coordinates throughout.
+void SetOriginY(int y);
+int OriginY();
 // Later targets win (drawn on top).
 void AddItem(const SDL_Rect& rect, int id);
 void AddButton(const SDL_Rect& rect, int button);

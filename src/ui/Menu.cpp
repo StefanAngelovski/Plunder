@@ -1,6 +1,7 @@
 #include "Menu.h"
 #include <algorithm>
 #include "Components.h"
+#include "Logo.h"
 #include "Effects.h"
 #include "Layout.h"
 #include "LayoutMath.h"
@@ -51,11 +52,7 @@ void GuideMenu::draw(SDL_Renderer* r) {
     // Header: the logo tile, "Plunder" and the downloads status.
     const int x = s.pad, w = panel.w - 2 * s.pad;
     int y = s.pad + (L.cls == SizeClass::Portrait ? 8 : 4);
-    FillRoundedRect(r, SDL_Rect{x, y, s.logo, s.logo}, s.logo * 14 / 44,
-                    Mix(accent, SDL_Color{255, 255, 255, 255}, 0.12f));
-    TTF_Font* logoF = GetFont(s.logo / 2, Weight::ExtraBold);
-    const SDL_Color ink{4, 32, 28, 255};
-    DrawText(r, logoF, "P", x + (s.logo - TextWidth(logoF, "P")) / 2, y + (s.logo - TextHeight(logoF)) / 2, ink);
+    DrawLogo(r, SDL_Rect{x, y, s.logo, s.logo});
     TTF_Font* nameF = GetFont(SpecFor(Style::Heading, L.cls).size - 3, Weight::ExtraBold);
     TTF_Font* capF = Font(Style::Caption);
     const std::string status = status_ ? status_() : "";

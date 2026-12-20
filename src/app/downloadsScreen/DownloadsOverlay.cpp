@@ -64,7 +64,7 @@ void Draw(SDL_Renderer* renderer) {
     Downloads::Queue* q = Downloads::App();
     if (!q) return;
     Downloads::Summary s = q->summary();
-    if (s.active > 0) drawPill(renderer, s);
+    if (s.active > 0 && ui::Layout().topBarH == 0) drawPill(renderer, s);   // a PC window: the top bar shows it
 
     for (auto& title : q->takeFinishedTitles()) g_toasts.push_back(title);
     if (g_toasts.empty()) return;

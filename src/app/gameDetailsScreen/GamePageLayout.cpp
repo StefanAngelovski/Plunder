@@ -4,7 +4,7 @@
 namespace GamePage {
 
 PageLayout LayoutFor(const ui::LayoutInfo& L, int overlayPillBottom) {
-    const int W = L.canvas.unitsW, H = L.canvas.unitsH;
+    const int W = L.canvas.unitsW, H = L.canvas.unitsH - L.topBarH;   // below the desktop top bar
     PageLayout p{};
     if (L.cls == ui::SizeClass::Portrait) {
         // The GamePhone mockup: 400 of 844 px of art, 20 px margins, 112 px media tiles.

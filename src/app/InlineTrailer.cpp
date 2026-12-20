@@ -1,6 +1,7 @@
 #include "InlineTrailer.h"
 #include <cmath>
 #include "../platform/Platform.h"
+#include "../ui/Layout.h"
 
 namespace InlineTrailer {
 
@@ -27,7 +28,8 @@ void Want(SDL_Renderer* renderer, const Request& request) {
     if (SDL_GetRendererOutputSize(renderer, &outW, &outH) != 0) return;
     SDL_RenderGetLogicalSize(renderer, &logW, &logH);
     if (logW <= 0 || logH <= 0) { logW = outW; logH = outH; }
-    s.px = ui::UnitRectToPixels({request.art.x, request.art.y, request.art.w, request.art.h}, outW, outH, logW, logH);
+    // The screen is drawn below the top bar (a PC window): the art is that much further down the window.
+    s.px = ui::UnitRectToPixels({request.art.x, request.art.y + ui::Layout().topBarH, request.art.w, request.art.h}, outW, outH, logW, logH);
     s.radiusPx = (int)std::lround(request.radius * ui::UnitScale(outW, outH, logW, logH));
     s.want = request;
     s.wanted = true;

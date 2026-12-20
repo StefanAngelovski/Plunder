@@ -37,6 +37,7 @@ public:
     void setItems(std::vector<MenuItem> items) { items_ = std::move(items); focus_ = 0; }
     // The line under "Plunder" ("2 downloading · 64%", "" = none).
     void setStatus(std::function<std::string()> status) { status_ = std::move(status); }
+    std::string status() const { return status_ ? status_() : std::string(); }
     const std::vector<MenuItem>& items() const { return items_; }
     bool isOpen() const { return open_; }
     void open() { open_ = true; focus_ = 0; }

@@ -99,6 +99,7 @@ void HomeScreen::openRecent(const ui::RecentGame& g) {
 void HomeScreen::drawHeader(SDL_Renderer* r, int off) {
     const ui::LayoutInfo& L = ui::Layout();
     if (L.cls == ui::SizeClass::Portrait) return;   // phones: nothing over the hero
+    if (L.topBarH > 0) return;   // a PC window: the top bar has the clock and the way around
     const int W = SCREEN_W, M = L.marginX;
     const int cy = metrics().headerCy - off;
     if (cy < -ui::Kit().pillH) return;   // scrolled away with the content

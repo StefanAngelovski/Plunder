@@ -7,6 +7,7 @@
 #include "../../Screen.h"
 #include "../../../ui/Menu.h"
 #include "../../../ui/TabBar.h"
+#include "../../../ui/TopBar.h"
 #include "../../../ui/LayoutMath.h"
 
 class MenuSystem {
@@ -19,6 +20,7 @@ private:
     float drawMs_ = 0;
     ui::GuideMenu guide_;
     ui::TabBar tabs_;
+    ui::TopBar top_;
     ui::NavToken nav_;   // bumped whenever the stack is cleared: older loads are stale
     void openMenuItem(int index);
     // The menu item whose screen is the stack's first above Home (opened from the menu or a tab):
@@ -26,6 +28,7 @@ private:
     int rootItem_ = -1;
     const Screen* rootScreen_ = nullptr;
     int activeTab() const;
+    int activeItem() const;   // the menu item whose screen is up (Home at the bottom), or -1
 public:
     // What opens the Downloads screen (the header pill, the game page).
     void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }
@@ -40,6 +43,12 @@ public:
     void setMenuTargets(std::vector<ui::MenuItem> items) { guide_.setItems(std::move(items)); }
     // The portrait tab bar's tabs, each naming one of the menu's items by index (same destinations).
     void setTabTargets(std::vector<ui::TabSpec> tabs) { tabs_.setTabs(std::move(tabs)); }
+    // The desktop top bar's tabs and right-hand round buttons (menu items by index), and the menu item
+    // its downloads status opens.
+    void setTopTargets(std::vector<ui::TabSpec> tabs, std::vector<int> buttons, int statusItem) {
+        top_.setTabs(std::move(tabs), std::move(buttons));
+        top_.setStatus([this]() { return guide_.status(); }, statusItem);
+    }
     void setMenuStatus(std::function<std::string()> status) { guide_.setStatus(std::move(status)); }
     // A tap on something drawn last frame: the menu's items when it is open, else the screen's.
     void handleTap(int id);

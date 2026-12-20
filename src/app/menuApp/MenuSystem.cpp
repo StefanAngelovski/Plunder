@@ -10,6 +10,7 @@
 // every screen's range and below the keyboard's (see ui::kChromeTapBase; ListScreen.cpp checks its own).
 static_assert(GlobalSearchController::kTapBase + 1000000 <= ui::kChromeTapBase, "touch id ranges meet");
 static_assert(ui::TabBar::kTouchTab + 100 <= KeyboardMath::kTapKeys, "touch id ranges meet");
+static_assert(ui::TopBar::kTouchStatus < ui::TabBar::kTouchTab + 100, "the top bar's ids stay in the chrome's range");
 static_assert(ui::GuideMenu::kTouchScrim - 1 >= ui::kChromeTapBase, "the Guide menu's panel id is in the chrome's range");
 
 MenuSystem::MenuSystem(SDL_Renderer* r, TTF_Font* f) : renderer(r), font(f) {}
@@ -19,10 +20,30 @@ void MenuSystem::replaceScreen(std::shared_ptr<Screen> screen) { if (!screenStac
 void MenuSystem::render() {
     const Uint32 t0 = SDL_GetTicks();
     Touch::BeginFrame();
+    // A PC window in landscape: the screen draws below the top bar (SCREEN_H is already the room
+    // under it; the viewport and Touch's origin move it down), then the bar and the menu use the
+    // whole window.
+    const int bar = ui::TopBarHeight();
+    SDL_Rect whole{0, 0, 0, 0};
+    if (bar > 0) {
+        SDL_RenderGetViewport(renderer, &whole);
+        const SDL_Rect below{whole.x, whole.y + bar, whole.w, whole.h - bar};
+        SDL_RenderSetViewport(renderer, &below);
+        Touch::SetOriginY(bar);
+    }
     if (!screenStack.empty()) screenStack.back()->render(renderer, font);
     DownloadsOverlay::Draw(renderer);
+    const int screenW = UiUtils::SCREEN_W, screenH = UiUtils::SCREEN_H;
+    if (bar > 0) {
+        SDL_RenderSetClipRect(renderer, nullptr);
+        SDL_RenderSetViewport(renderer, &whole);
+        Touch::SetOriginY(0);
+        UiUtils::SetScreenSize(screenW, screenH + bar);
+        top_.draw(renderer, guide_.items(), activeItem());
+    }
     tabs_.draw(renderer, guide_.items(), activeTab());   // draws nothing unless portrait without a controller
     if (guide_.isOpen()) guide_.draw(renderer);
+    if (bar > 0) UiUtils::SetScreenSize(screenW, screenH);
     OnscreenKeyboard::EndFrame();
     InlineTrailer::EndFrame(guide_.isOpen());   // the card's trailer: new request shows, none hides
     drawMs_ = (float)(SDL_GetTicks() - t0);   // drawing only: no vsync wait, no screenshot save
@@ -40,6 +61,11 @@ void MenuSystem::openMenuItem(int index) {
     rootItem_ = index;
     rootScreen_ = screenStack.size() > 1 ? screenStack[1].get() : nullptr;
 }
+int MenuSystem::activeItem() const {
+    if (atHome()) return 0;
+    if (!rootScreen_ || screenStack[1].get() != rootScreen_) return -1;   // reached some other way (a Home card)
+    return rootItem_;
+}
 int MenuSystem::activeTab() const {
     if (atHome()) return 0;
     if (!rootScreen_ || screenStack[1].get() != rootScreen_) return -1;   // reached some other way (a Home card)
@@ -53,6 +79,8 @@ void MenuSystem::handleTap(int id) {
     if (guide_.isOpen()) { openMenuItem(guide_.handleTap(id)); return; }
     const int tab = tabs_.handleTap(id);
     if (tab >= 0) { openMenuItem(tab); return; }
+    const int top = top_.handleTap(id);
+    if (top >= 0) { openMenuItem(top); return; }
     if (!screenStack.empty()) screenStack.back()->handleTap(id, *this);
 }
 void MenuSystem::handleInput(const SDL_Event& e) {

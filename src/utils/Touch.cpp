@@ -11,11 +11,16 @@ struct Target {
 std::vector<Target> g_targets;
 bool g_hasBar = false;
 SDL_Rect g_bar{0, 0, 0, 0};
+int g_originY = 0;
+SDL_Rect moved(SDL_Rect r) { r.y += g_originY; return r; }
 }  // namespace
+
+void SetOriginY(int y) { g_originY = y; }
+int OriginY() { return g_originY; }
 
 void BeginFrame() { g_targets.clear(); g_hasBar = false; }
 
-void AddScrollbar(const SDL_Rect& track) { g_bar = track; g_hasBar = true; }
+void AddScrollbar(const SDL_Rect& track) { g_bar = moved(track); g_hasBar = true; }
 
 bool ScrollbarAt(int x, int y, SDL_Rect& track) {
     if (!g_hasBar) return false;
@@ -27,14 +32,14 @@ bool ScrollbarAt(int x, int y, SDL_Rect& track) {
 }
 
 void AddItem(const SDL_Rect& rect, int id) {
-    Target t{rect, {}};
+    Target t{moved(rect), {}};
     t.hit.kind = Hit::Item;
     t.hit.value = id;
     g_targets.push_back(t);
 }
 
 void AddButton(const SDL_Rect& rect, int button) {
-    Target t{rect, {}};
+    Target t{moved(rect), {}};
     t.hit.kind = Hit::Button;
     t.hit.value = button;
     g_targets.push_back(t);
