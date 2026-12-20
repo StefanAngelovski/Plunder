@@ -266,12 +266,21 @@ GtkWidget* newView() {
 }
 
 // A popup GTK window made a child of the SDL window at (x, y, w, h).
+// Moved into the SDL window by X itself (as a window manager moves windows into its frames), not by
+// gdk_window_reparent: that makes it a GDK child of a foreign window, which has no frame clock, and
+// WebKit then never shows a frame (pages stay blank: white or grey) under a compositing window
+// manager such as GNOME's. No frame sync either: the compositor doesn't manage this window, so it
+// never reports a frame drawn and GTK would wait for it forever.
 GtkWidget* childWindow(int x, int y, int w, int h) {
     GtkWidget* win = gtk_window_new(GTK_WINDOW_POPUP);
     gtk_window_set_default_size(GTK_WINDOW(win), w, h);
     gtk_widget_set_size_request(win, w, h);
     gtk_widget_realize(win);
-    gdk_window_reparent(gtk_widget_get_window(win), S().parent, x, y);
+    GdkWindow* gw = gtk_widget_get_window(win);
+    gdk_x11_window_set_frame_sync_enabled(gw, FALSE);
+    Display* xd = GDK_DISPLAY_XDISPLAY(gdk_window_get_display(gw));
+    XReparentWindow(xd, GDK_WINDOW_XID(gw), GDK_WINDOW_XID(S().parent), x, y);
+    XSync(xd, False);
     return win;
 }
 
