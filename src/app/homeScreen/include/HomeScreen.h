@@ -30,6 +30,7 @@ public:
     void handleInput(const SDL_Event& e, MenuSystem& menuSystem) override;
     void handleTap(int id, MenuSystem& menuSystem) override;
     bool scrollBy(int dyPixels) override;
+    bool atTopEdge() const override;
     bool dragX(int dxPixels) override;
     void dragXEnd(float vx) override;
 

@@ -1,4 +1,5 @@
 // Pure UI maths tests (type scale, later layout). Built and run by tests/run.sh from the repo root.
+#include "../src/utils/include/Touch.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -189,6 +190,32 @@ int main() {
         CHECK(!narrow.labels && narrow.wordmark);
         const TopBarPlan tiny = PlanTopBar(850, 500, 900, 300, 120);
         CHECK(!tiny.labels && !tiny.wordmark);
+    }
+
+    {   // The top bar with the keyboard / D-pad: Left / Right step through its slots and stop at the ends.
+        CHECK(TopBarStep(0, -1, 8) == 0);
+        CHECK(TopBarStep(0, 1, 8) == 1);
+        CHECK(TopBarStep(7, 1, 8) == 7);
+        CHECK(TopBarStep(-1, 1, 8) == 0);   // nothing focused yet: the first slot
+    }
+    {   // Pad hints: always on a handheld / TV; on a PC window only with a controller connected.
+        CHECK(ShowsPadHints(false, false));
+        CHECK(ShowsPadHints(true, true));
+        CHECK(!ShowsPadHints(true, false));
+    }
+    {   // The mouse over a tappable thing: the topmost target under it, and its rect (window units).
+        Touch::BeginFrame();
+        Touch::AddItem(SDL_Rect{0, 0, 200, 100}, 1);
+        Touch::SetOriginY(60);   // a screen under the top bar
+        Touch::AddItem(SDL_Rect{10, 10, 50, 50}, 2);
+        Touch::SetOriginY(0);
+        SDL_Rect at{0, 0, 0, 0};
+        CHECK(Touch::HoverAt(20, 80, at) && at.x == 10 && at.y == 70 && at.w == 50);
+        CHECK(Touch::HoverAt(150, 20, at) && at.x == 0 && at.y == 0);
+        CHECK(!Touch::HoverAt(500, 500, at));
+        Touch::HitTest(5, 5);
+        CHECK(Touch::HoverAt(20, 80, at) && Touch::LastTap().x == 5);   // hovering isn't a tap
+        Touch::BeginFrame();
     }
 
     // Layout() is the single source of the current class; Font() follows it.

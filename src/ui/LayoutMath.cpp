@@ -263,4 +263,12 @@ namespace ui {
 float FlingTarget(float scroll, float vx, float maxScroll) {
     return std::max(0.0f, std::min(scroll - vx * 0.35f, std::max(0.0f, maxScroll)));
 }
+int TopBarStep(int slot, int delta, int count) {
+    if (count <= 0) return -1;
+    if (slot < 0) return 0;
+    return std::max(0, std::min(count - 1, slot + delta));
+}
+
+bool ShowsPadHints(bool desktop, bool padConnected) { return !desktop || padConnected; }
+
 }  // namespace ui

@@ -39,6 +39,19 @@ SDL_Point mouseAt(SDL_Renderer* r) {
 }
 }  // namespace
 
+void TopBar::focus(int menuItem) {
+    focus_ = 0;
+    for (int s = 0; s < slots(); ++s)
+        if (s < (int)tabs_.size() ? tabs_[s].menuIndex == menuItem : buttons_[s - tabs_.size()] == menuItem) focus_ = s;
+}
+
+void TopBar::step(int delta) { focus_ = TopBarStep(focus_, delta, slots()); }
+
+int TopBar::focusedItem() const {
+    if (focus_ < 0 || focus_ >= slots()) return -1;
+    return focus_ < (int)tabs_.size() ? tabs_[focus_].menuIndex : buttons_[focus_ - tabs_.size()];
+}
+
 void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int active) {
     const int h = TopBarHeight();
     if (h <= 0 || tabs_.empty()) return;
@@ -114,6 +127,7 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
             FillRoundedRect(r, pill, bh / 2, accent);
             DrawText(r, bf, badge, pill.x + (bw - TextWidth(bf, badge)) / 2, pill.y + (bh - TextHeight(bf)) / 2, onAccent);
         }
+        if (focus_ == (int)i) DrawFocusRing(r, b, pillH / 2, accent, 2, 2);
         Touch::AddItem(SDL_Rect{b.x, 0, b.w, h}, kTouchTab + (int)i);
         x += w + tabGap;
     }
@@ -127,6 +141,7 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
         const bool on = mi == active;
         FillCircle(r, b.x + btnD / 2, cy, btnD / 2, on ? WithAlpha(accent, 46) : WithAlpha(T.textPrimary, hovered(b) ? 34 : 18));
         DrawIcon(r, items[mi].icon, b.x + btnD / 2, cy, iconSz, on ? accent : T.textPrimary);
+        if (focus_ == (int)tabs_.size() + k) DrawFocusRing(r, b, btnD / 2, accent, 2, 2);
         Touch::AddItem(SDL_Rect{b.x - 4, 0, btnD + 8, h}, kTouchTab + (int)tabs_.size() + k);
         right = b.x - space::s2;
     }

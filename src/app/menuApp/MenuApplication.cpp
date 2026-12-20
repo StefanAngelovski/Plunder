@@ -363,6 +363,12 @@ void MenuApplication::processEvent(const SDL_Event& e) {
     switch (e.type) {
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_FINGERDOWN:
             UiUtils::SetTouchMode(true); break;
+        case SDL_MOUSEMOTION:
+            // A PC: moving the mouse hands over to it (things light up under the pointer, the
+            // keyboard's focus hides). Not a finger's emulated mouse, not a nudge of the desk.
+            if (ui::Layout().desktop && e.motion.which != SDL_TOUCH_MOUSEID && std::abs(e.motion.xrel) + std::abs(e.motion.yrel) >= 4)
+                UiUtils::SetTouchMode(true);
+            break;
         case SDL_CONTROLLERBUTTONDOWN:
             if (e.cbutton.which >= 0) {   // which < 0: sent by the app itself
                 UiUtils::SetTouchMode(false);
@@ -1056,6 +1062,7 @@ void MenuApplication::initController() {
         }
     }
     updatePadStyle(controller, true);
+    UiUtils::SetPadConnected(controller != nullptr);
 #if defined(PLUNDER_PLATFORM_ANDROID)
     // A phone without a controller: show touch buttons, not controller hints.
     if (!controller) UiUtils::SetTouchMode(true);
@@ -1070,6 +1077,7 @@ void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
             if (controller) UiUtils::SetTouchMode(false);
         }
         updatePadStyle(controller, true);   // a device came: ask the OS about the built-in pad again
+        UiUtils::SetPadConnected(controller != nullptr);
         return;
     }
     if (e.type != SDL_CONTROLLERDEVICEREMOVED) return;
@@ -1083,6 +1091,7 @@ void MenuApplication::handleControllerHotplug(const SDL_Event& e) {
     for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i)
         if (SDL_IsGameController(i)) controller = SDL_GameControllerOpen(i);
     updatePadStyle(controller, true);
+    UiUtils::SetPadConnected(controller != nullptr);
 #if defined(PLUNDER_PLATFORM_ANDROID)
     if (!controller) UiUtils::SetTouchMode(true);
 #endif

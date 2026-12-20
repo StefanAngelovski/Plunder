@@ -32,6 +32,9 @@ struct Hit {
     int value = 0;
 };
 Hit HitTest(int x, int y);
+// The mouse over (x, y) (window units): the rect of the topmost target there, as HitTest would
+// pick it, without counting as a tap. False if nothing tappable is there.
+bool HoverAt(int x, int y, SDL_Rect& rect);
 // Where the last HitTest was (the tap a handleTap is for).
 SDL_Point LastTap();
 

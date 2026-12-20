@@ -34,7 +34,17 @@ public:
     // A tap on an id registered by draw(): the Guide menu item to open, or -1.
     int handleTap(int id) const;
 
+    // Keyboard / D-pad focus (Up from the top of a screen, MenuSystem): one of the tabs, then the
+    // round buttons, ringed. focus() starts on `menuItem`'s slot (the first if it has none).
+    bool focused() const { return focus_ >= 0; }
+    void focus(int menuItem);
+    void blur() { focus_ = -1; }
+    void step(int delta);       // Left (-1) / Right (+1)
+    int focusedItem() const;    // the menu item under the focus, or -1
+
 private:
+    int slots() const { return (int)(tabs_.size() + buttons_.size()); }
+    int focus_ = -1;   // the focused slot (tabs, then buttons), -1 = none
     std::vector<TabSpec> tabs_;
     std::vector<int> buttons_;
     std::function<std::string()> status_;

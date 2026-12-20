@@ -112,6 +112,11 @@ void HomeScreen::focusSection(Section s) {
     revealFocus();
 }
 
+bool HomeScreen::atTopEdge() const {
+    const auto shown = sections();
+    return shown.empty() || focus_ == shown.front();
+}
+
 void HomeScreen::moveSection(int delta) {
     const auto shown = sections();
     const int at = (int)(std::find(shown.begin(), shown.end(), focus_) - shown.begin());

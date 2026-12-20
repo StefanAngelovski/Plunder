@@ -27,4 +27,7 @@ public:
     virtual void dragXEnd(float vx) { (void)vx; }
     // Called every frame before render (continuous input such as the analog stick).
     virtual void tick() {}
+    // The focus is on the screen's top row, so Up has nowhere to go here: on a PC window it goes
+    // up into the top bar (MenuSystem).
+    virtual bool atTopEdge() const { return false; }
 };

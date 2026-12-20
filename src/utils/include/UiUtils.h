@@ -145,4 +145,8 @@ namespace UiUtils {
     // any button, stick or key turns it off). Screens hide their selection then.
     void SetTouchMode(bool touch);
     bool TouchMode();
+    // A controller is connected (MenuApplication keeps it up to date): a PC window without one
+    // shows no button hints (ui::ShowsPadHints).
+    void SetPadConnected(bool connected);
+    bool PadConnected();
 }

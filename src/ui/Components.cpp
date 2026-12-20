@@ -684,6 +684,7 @@ void HintBar(SDL_Renderer* r, const std::vector<Hint>& hints) {
     const LayoutInfo& L = Layout();
     // A finger, or the portrait tab bar (no controller): no buttons to name.
     if (TouchMode() || L.tabBarH > 0) return;
+    if (!ShowsPadHints(L.desktop, UiUtils::PadConnected())) return;   // a PC without a controller
     TTF_Font* f = Font(Style::Label);
     const int d = Kit().glyph, glyphGap = d / 3, between = d * 22 / 24;
     const int hintH = L.footerH - L.tabBarH;                 // the tab bar, when shown, sits below the hints

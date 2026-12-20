@@ -50,6 +50,13 @@ void Block() { g_targets.clear(); g_hasBar = false; }
 namespace { SDL_Point g_lastTap{0, 0}; }
 SDL_Point LastTap() { return g_lastTap; }
 
+bool HoverAt(int x, int y, SDL_Rect& rect) {
+    SDL_Point p{x, y};
+    for (auto it = g_targets.rbegin(); it != g_targets.rend(); ++it)
+        if (SDL_PointInRect(&p, &it->rect)) { rect = it->rect; return true; }
+    return false;
+}
+
 Hit HitTest(int x, int y) {
     SDL_Point p{x, y};
     g_lastTap = p;

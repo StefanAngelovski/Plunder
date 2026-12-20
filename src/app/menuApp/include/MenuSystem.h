@@ -28,7 +28,9 @@ private:
     int rootItem_ = -1;
     const Screen* rootScreen_ = nullptr;
     int activeTab() const;
-    int activeItem() const;   // the menu item whose screen is up (Home at the bottom), or -1
+    int activeItem() const;
+    bool handleTopBarKeys(const SDL_Event& e);   // true: the top bar took the event
+    void drawHover(int bar);                      // the pointer's ring (a PC window, mouse in use)   // the menu item whose screen is up (Home at the bottom), or -1
 public:
     // What opens the Downloads screen (the header pill, the game page).
     void setOpenDownloads(std::function<void()> open) { openDownloads_ = std::move(open); }

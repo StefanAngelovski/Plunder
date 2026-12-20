@@ -17,6 +17,9 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ### Fixes in this update
 
+- **PC: the mouse lights things up.** Whatever is under the pointer gets a highlight and the pointer turns into a hand; moving the mouse hides the keyboard's focus until you press a key again.
+- **PC: no controller hints without a controller.** The "A Open  B Back" hints at the bottom only show while a controller is connected.
+- **PC: Up from the top of Home reaches the top bar.** Left / Right move along the tabs, Enter opens one, Down or Esc goes back to Home.
 - **Android: search works like a normal text box.** Typing in a search field now uses Android's own text box: letters show as you type (no more waiting for the word to finish), long-press selects text, and copy, paste and the keyboard's suggestions work as in any app. A controller still moves around and B still finishes.
 - **Game pages: no dark band above the hints.** On games with bright art (Steam's, for PC games) the fade at the bottom of the page stopped above Move / Download / Back, so it hung in mid-air with the art showing again below it. It now runs down to the bottom edge.
 

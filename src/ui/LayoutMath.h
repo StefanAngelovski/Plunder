@@ -50,6 +50,12 @@ constexpr int kTopBarHeight = 60, kTopBarHeightCompact = 50;
 // "Plunder" wordmark `wordmarkW`. Names come first, then the wordmark.
 struct TopBarPlan { bool labels; bool wordmark; };
 TopBarPlan PlanTopBar(int width, int fixedW, int labelledTabsW, int iconTabsW, int wordmarkW);
+// The top bar's keyboard / D-pad focus: the slot after a Left (-1) / Right (+1) among `count`
+// (tabs, then the round buttons); stops at the ends. slot < 0 (none yet): the first.
+int TopBarStep(int slot, int delta, int count);
+// Controller button hints (the footer's "A Open  B Back"): a PC window shows them only while a
+// controller is connected; handhelds and TVs always do.
+bool ShowsPadHints(bool desktop, bool padConnected);
 
 // Height of the portrait tab bar in units (HomePhone mockup: 82).
 constexpr int kTabBarHeight = 82;

@@ -740,6 +740,9 @@ void DrawPanel(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, bool el
 namespace { bool g_touchMode = false; }
 void SetTouchMode(bool touch) { g_touchMode = touch; }
 bool TouchMode() { return g_touchMode; }
+namespace { bool g_padConnected = true; }
+void SetPadConnected(bool connected) { g_padConnected = connected; }
+bool PadConnected() { return g_padConnected; }
 
 void DrawFocusRing(SDL_Renderer* renderer, const SDL_Rect& rect, int radius, SDL_Color color, int thickness, int gap) {
     if (g_touchMode) return;
