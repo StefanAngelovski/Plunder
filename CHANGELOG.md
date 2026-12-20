@@ -17,6 +17,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ### Fixes in this update
 
+- **Android: search works like a normal text box.** Typing in a search field now uses Android's own text box: letters show as you type (no more waiting for the word to finish), long-press selects text, and copy, paste and the keyboard's suggestions work as in any app. A controller still moves around and B still finishes.
 - **Game pages: no dark band above the hints.** On games with bright art (Steam's, for PC games) the fade at the bottom of the page stopped above Move / Download / Back, so it hung in mid-air with the art showing again below it. It now runs down to the bottom edge.
 
 ## v4.1.1

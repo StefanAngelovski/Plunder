@@ -70,6 +70,12 @@ public class PlunderActivity extends SDLActivity {
     /** Result of passHostCheck: the web view's cookies and exact User-Agent, or "" and "" if closed before the check passed. */
     private static native void nativeHostChecked(String cookies, String userAgent);
 
+    /** The text box over a field (showTextField) changed: its whole text (src/platform/PlatformTextField.cpp). */
+    private static native void nativeTextChanged(String text);
+
+    /** The text box is done: Enter / Search on its keyboard, or Back. */
+    private static native void nativeTextDone();
+
     private FrameLayout introView;
     private LinearLayout verifyView;
     private WebView verifyWeb;
@@ -284,6 +290,12 @@ public class PlunderActivity extends SDLActivity {
             }
             return verifyView.dispatchKeyEvent(event);
         }
+        if (textField != null && fromController(event)) {
+            // The text box has focus, so Android would give it the D-pad and buttons: a controller's
+            // keys go to SDL as they do without it (the box keeps the touch keyboard's keys).
+            if (event.getKeyCode() != KeyEvent.KEYCODE_BUTTON_MODE)
+                return SDLActivity.handleKeyEvent(null, event.getKeyCode(), event, null);
+        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_MODE) {
             // Logged so `adb logcat -s Plunder` shows whether the button reaches the app at all.
             Log.d(TAG, "KEYCODE_BUTTON_MODE action=" + event.getAction() + " repeat=" + event.getRepeatCount()
@@ -452,6 +464,140 @@ public class PlunderActivity extends SDLActivity {
     }
 
     // ---- A trailer inside a game card (the grid's Wide covers) ----------------------------------
+    // ---- The text box ---------------------------------------------------------------------------
+    // A real EditText over the field Plunder draws, while it is typed into (search): letters show
+    // as typed, long-press selects, copy and paste, the keyboard's suggestions. See
+    // src/app/screenListing/OnscreenKeyboard.cpp (drawNativeField). See-through: Plunder's field
+    // (its frame and icon) shows around the text.
+    private android.widget.EditText textField;
+    private boolean textFieldSetting;   // setText from native code: not an edit to send back
+    private android.graphics.Typeface textFont;
+
+    private static boolean fromController(KeyEvent event) {
+        int source = event.getSource();
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+            || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            || KeyEvent.isGamepadButton(event.getKeyCode());
+    }
+
+    public static void showTextField(int x, int y, int w, int h, String text, boolean setText, int textPx, int color, int accent) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> activity.openTextField(x, y, w, h, text, setText, textPx, color, accent));
+    }
+
+    public static void focusTextField() {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> { if (activity.textField != null) activity.showKeyboardFor(activity.textField); });
+    }
+
+    public static void hideTextField() {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return;
+        activity.runOnUiThread(activity::closeTextField);
+    }
+
+    private void showKeyboardFor(android.view.View v) {
+        v.requestFocus();
+        android.view.inputmethod.InputMethodManager imm =
+            (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) v.post(() -> imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT));
+    }
+
+    private void openTextField(int x, int y, int w, int h, String text, boolean setText, int textPx, int color, int accent) {
+        if (w <= 0 || h <= 0) return;
+        boolean opening = textField == null;
+        if (opening) {
+            android.widget.EditText field = new android.widget.EditText(this) {
+                @Override
+                public boolean onKeyPreIme(int keyCode, KeyEvent event) {
+                    // Back while typing: done (the keyboard hides with the box).
+                    if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                        try { nativeTextDone(); } catch (UnsatisfiedLinkError e) { Log.w(TAG, "native library not loaded yet", e); }
+                        return true;
+                    }
+                    return super.onKeyPreIme(keyCode, event);
+                }
+            };
+            field.setBackground(null);
+            field.setPadding(0, 0, 0, 0);
+            field.setSingleLine(true);
+            field.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.START);
+            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+            // No full-screen typing panel in landscape: the box stays in Plunder's field.
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+            try {
+                if (textFont == null) textFont = android.graphics.Typeface.createFromAsset(getAssets(), "res/PlusJakartaSans-Medium.ttf");
+                field.setTypeface(textFont);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "text box font", e);
+            }
+            field.setOnEditorActionListener((v, actionId, event) -> {
+                try { nativeTextDone(); } catch (UnsatisfiedLinkError e) { Log.w(TAG, "native library not loaded yet", e); }
+                return true;
+            });
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override
+                public void afterTextChanged(android.text.Editable s) {
+                    if (textFieldSetting) return;
+                    try { nativeTextChanged(s.toString()); } catch (UnsatisfiedLinkError e) { Log.w(TAG, "native library not loaded yet", e); }
+                }
+            });
+            textField = field;
+        }
+        textField.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx);
+        textField.setTextColor(color);
+        textField.setHighlightColor((accent & 0x00FFFFFF) | 0x66000000);   // the selection: the accent, see-through
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.graphics.drawable.GradientDrawable caret = new android.graphics.drawable.GradientDrawable();
+            caret.setColor(accent);
+            caret.setSize(Math.max(2, textPx / 12), textPx);
+            textField.setTextCursorDrawable(caret);
+            textField.setTextSelectHandle(tinted(textField.getTextSelectHandle(), accent));
+            textField.setTextSelectHandleLeft(tinted(textField.getTextSelectHandleLeft(), accent));
+            textField.setTextSelectHandleRight(tinted(textField.getTextSelectHandleRight(), accent));
+        }
+        if (setText && !text.equals(textField.getText().toString())) {
+            textFieldSetting = true;
+            textField.setText(text);
+            textField.setSelection(textField.getText().length());
+            textFieldSetting = false;
+        }
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(w, h, android.view.Gravity.TOP | android.view.Gravity.START);
+        at.leftMargin = x;
+        at.topMargin = y;
+        if (opening) {
+            addContentView(textField, at);
+            textField.setSelection(textField.getText().length());
+            showKeyboardFor(textField);
+        } else {
+            textField.setLayoutParams(at);
+        }
+    }
+
+    private static android.graphics.drawable.Drawable tinted(android.graphics.drawable.Drawable d, int color) {
+        if (d == null) return null;
+        d = d.mutate();
+        d.setTint(color);
+        return d;
+    }
+
+    private void closeTextField() {
+        if (textField == null) return;
+        android.view.inputmethod.InputMethodManager imm =
+            (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(textField.getWindowToken(), 0);
+        ViewGroup parent = (ViewGroup) textField.getParent();
+        if (parent != null) parent.removeView(textField);
+        textField = null;
+        if (mSurface != null) mSurface.requestFocus();   // SDL gets the keys again
+    }
+
     // A muted, looping player in a rounded box over the SDL surface at a pixel rect. It never takes
     // focus and passes every touch through to SDL, so the controller and the grid keep working.
     // The box stays invisible until the video plays, so the card's art shows until then.

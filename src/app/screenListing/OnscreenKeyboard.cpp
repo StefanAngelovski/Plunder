@@ -7,6 +7,8 @@
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "KeyboardMath.h"
+#include "../../ui/InlineTrailerMath.h"
+#include <cmath>
 #include "../ControllerButtons.h"
 
 OnscreenKeyboard::OnscreenKeyboard()
@@ -75,6 +77,12 @@ void OnscreenKeyboard::updateRows() {
 namespace {
 bool g_panelDrawn = false;   // a system-keyboard panel was drawn this frame
 bool g_started = false;      // we started text input and haven't stopped it
+// Android's native text box (one at a time): open, its keyboard's owner, drawn this frame, where it is.
+bool g_nativeOpen = false, g_nativeDrawn = false;
+OnscreenKeyboard* g_nativeOwner = nullptr;
+struct NativeSpot { int x, y, w, h, px; unsigned color; } g_nativeAt{0, 0, 0, 0, 0, 0};
+
+unsigned argb(SDL_Color c) { return (unsigned)c.a << 24 | (unsigned)c.r << 16 | (unsigned)c.g << 8 | c.b; }
 
 void closeSystemKeyboard(bool& show) {
     show = false;
@@ -102,7 +110,8 @@ void sendDone() {
 void OnscreenKeyboard::renderSystemKeyboardPanel(SDL_Renderer* renderer, int x, int y, int w) {
     using namespace UiUtils;
     const ThemeColors& t = Theme::getInstance().colors();
-    if (!SDL_IsTextInputActive()) {
+    // The native box (a search field) has its own keyboard and reports Back itself.
+    if (!g_nativeOpen && !SDL_IsTextInputActive()) {
         if (g_started) { g_started = false; sendDone(); }   // dismissed by the system (Back)
         else { SDL_StartTextInput(); g_started = true; }
     }
@@ -140,12 +149,16 @@ int dockedWidth() {
 }  // namespace
 
 OnscreenKeyboard::~OnscreenKeyboard() {
+    if (g_nativeOwner == this) { Platform::HideNativeTextField(); g_nativeOpen = false; g_nativeOwner = nullptr; }
     if (g_drawing == this) g_drawing = nullptr;
     if (g_shown == this) g_shown = nullptr;
     if (g_text == this) g_text = nullptr;
 }
 
 void OnscreenKeyboard::EndFrame() {
+    // The field stopped typing (or its screen closed): the native box goes.
+    if (g_nativeOpen && !g_nativeDrawn) { Platform::HideNativeTextField(); g_nativeOpen = false; g_nativeOwner = nullptr; }
+    g_nativeDrawn = false;
     if (!g_panelDrawn && SDL_IsTextInputActive()) SDL_StopTextInput();
     if (!g_panelDrawn) g_started = false;
     g_panelDrawn = false;
@@ -168,7 +181,7 @@ SDL_Rect OnscreenKeyboard::Docked() {
 bool OnscreenKeyboard::HandleTap(int id) {
     if (id == KeyboardMath::kTapText) {   // the field being typed into: the caret goes where it was tapped
         if (g_text) g_text->placeCaret(Touch::LastTap().x);
-        if (Platform::UseSystemKeyboard() && !SDL_IsTextInputActive()) { SDL_StartTextInput(); g_started = true; }
+        if (Platform::UseSystemKeyboard() && !g_nativeOpen && !SDL_IsTextInputActive()) { SDL_StartTextInput(); g_started = true; }
         return true;
     }
     int r = 0, c = 0;
@@ -273,6 +286,8 @@ void OnscreenKeyboard::moveCaret(const std::string& text, SDL_Keycode key) {
 int OnscreenKeyboard::drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color,
                                bool editing) {
     using namespace UiUtils;
+    if (editing && Platform::HasNativeTextField() && drawNativeField(r, font, text, area, color))
+        return std::min(TextWidth(font, text), area.w);
     caretMoves_ = true;
     caret_ = KeyboardMath::ClampCaret(text, caret_);
     // Each caret position's x in the text: for the scroll, and for taps.
@@ -308,6 +323,36 @@ int OnscreenKeyboard::drawText(SDL_Renderer* r, TTF_Font* font, const std::strin
     return std::min(textW, area.w);
 }
 
+bool OnscreenKeyboard::drawNativeField(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color) {
+    int outW = 0, outH = 0, logW = 0, logH = 0;
+    if (SDL_GetRendererOutputSize(r, &outW, &outH) != 0) return false;
+    SDL_RenderGetLogicalSize(r, &logW, &logH);
+    if (logW <= 0 || logH <= 0) { logW = outW; logH = outH; }
+    // The field in real pixels (screens draw below the desktop top bar, 0 on Android), and the
+    // text's size: the font's line height is about 1.3 em.
+    const ui::PxRect px = ui::UnitRectToPixels({area.x, area.y + ui::Layout().topBarH, area.w, area.h}, outW, outH, logW, logH);
+    const int textPx = (int)std::lround(UiUtils::TextHeight(font) * ui::UnitScale(outW, outH, logW, logH) / 1.3f);
+    const bool opening = !g_nativeOpen || g_nativeOwner != this;
+    const bool setText = opening || text != nativeText_;   // ours changed it (X deletes, a screen clears it)
+    const NativeSpot at{px.x, px.y, px.w, px.h, textPx, argb(color)};
+    const bool moved = at.x != g_nativeAt.x || at.y != g_nativeAt.y || at.w != g_nativeAt.w || at.h != g_nativeAt.h ||
+                       at.px != g_nativeAt.px || at.color != g_nativeAt.color;
+    if (opening || setText || moved) {
+        if (opening && SDL_IsTextInputActive()) SDL_StopTextInput();   // the box brings its own keyboard
+        g_started = false;
+        Platform::ShowNativeTextField(px.x, px.y, px.w, px.h, text, setText, textPx, argb(color),
+                                      argb(Theme::getInstance().colors().accentPrimary));
+        g_nativeAt = at;
+        if (setText) nativeText_ = text;
+    }
+    g_nativeOpen = true;
+    g_nativeOwner = this;
+    g_nativeDrawn = true;
+    textArea_ = area;
+    caret_ = std::string::npos;
+    return true;
+}
+
 void OnscreenKeyboard::placeCaret(int x) {
     if (edges_.empty()) return;
     caret_ = offsets_[KeyboardMath::NearestEdge(edges_, x - textArea_.x + scroll_)];
@@ -317,6 +362,17 @@ void OnscreenKeyboard::moveAcross(int delta) { col = KeyboardMath::MoveAcross(cu
 
 bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& showOnscreenKeyboard) {
     if (Platform::UseSystemKeyboard()) {
+        const unsigned nativeEvent = Platform::NativeTextEvent();
+        if (nativeEvent != 0 && e.type == nativeEvent) {   // the native box: its text changed, or it's done
+            if (g_nativeOwner != this) return true;
+            if (e.user.code == Platform::kNativeTextChanged) {
+                text = nativeText_ = Platform::TakeNativeText();
+                caret_ = std::string::npos;
+            } else {
+                closeSystemKeyboard(showOnscreenKeyboard);
+            }
+            return true;
+        }
         switch (e.type) {
             case SDL_TEXTINPUT:
                 type(text, e.text.text);
@@ -332,7 +388,10 @@ bool OnscreenKeyboard::handleInput(const SDL_Event& e, std::string& text, bool& 
                 }
             case SDL_CONTROLLERBUTTONDOWN:
                 if (e.cbutton.button == BUTTON_B) closeSystemKeyboard(showOnscreenKeyboard);
-                else if (e.cbutton.button == BUTTON_A) { SDL_StopTextInput(); SDL_StartTextInput(); g_started = true; }   // show it again
+                else if (e.cbutton.button == BUTTON_A) {   // show it again
+                    if (g_nativeOpen) Platform::FocusNativeTextField();
+                    else { SDL_StopTextInput(); SDL_StartTextInput(); g_started = true; }
+                }
                 else if (e.cbutton.button == BUTTON_X) erase(text);
                 else if (e.cbutton.button == BUTTON_DPAD_LEFT) moveCaret(text, SDLK_LEFT);    // a swipe on the screen
                 else if (e.cbutton.button == BUTTON_DPAD_RIGHT) moveCaret(text, SDLK_RIGHT);

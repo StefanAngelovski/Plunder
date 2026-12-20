@@ -74,6 +74,9 @@ private:
     SDL_Rect textArea_{0, 0, 0, 0};
     std::vector<int> edges_;          // drawText: each caret position's x in the text...
     std::vector<size_t> offsets_;     // ...and its byte offset
+    // Android: the native text box over the field (Platform::ShowNativeTextField) while this one types.
+    bool drawNativeField(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color);
+    std::string nativeText_;          // the text the box has (its own edits, or what we last set)
     void moveAcross(int delta);   // Left / Right, over a run of spaces (one wide key) in one step
     Mode mode;
     bool caps;

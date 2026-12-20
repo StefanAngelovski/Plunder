@@ -79,6 +79,21 @@ void PlayTrailer(const std::string& url, const std::string& youtubeId);
 bool CanPlayInlineTrailers();
 void ShowInlineTrailer(int x, int y, int w, int h, int radiusPx, const std::string& url, const std::string& youtubeId);
 void HideInlineTrailer();
+
+// Android: a real text box (EditText) over the field being typed into, so typing works as in any app:
+// letters show at once, long-press selects, copy / paste, suggestions. HasNativeTextField is false
+// elsewhere, where the others do nothing. Pixel rect; text is set only when setText (opening, or the
+// app changed it), so the box's own edits are never overwritten. Text px, colours ARGB.
+// Each edit comes back as an SDL event of type NativeTextEvent() with code kNativeTextChanged (the
+// text: TakeNativeText) or kNativeTextDone (Enter / Search / Back).
+bool HasNativeTextField();
+void ShowNativeTextField(int x, int y, int w, int h, const std::string& text, bool setText, int textPx, unsigned textArgb,
+                         unsigned accentArgb);
+void FocusNativeTextField();   // brings the keyboard back
+void HideNativeTextField();
+unsigned NativeTextEvent();     // 0 until a field was shown
+constexpr int kNativeTextChanged = 1, kNativeTextDone = 2;
+std::string TakeNativeText();
 // The download screen (Android): the trailer full screen behind the download's
 // progress. config: JSON (see res/download-stage.html). state: queued, downloading,
 // finishing, paused, done or failed; progress 0..1, or < 0 when unknown.
