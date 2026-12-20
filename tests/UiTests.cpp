@@ -597,7 +597,7 @@ int main() {
         CHECK(GamesText(1) == "1 game" && GamesText(2431) == "2,431 games");
         CHECK(SiteLine("Hexrom", 41, 38210) == "41 consoles \xC2\xB7 38,210 games");
         CHECK(SiteLine("Hexrom", 41, 0) == "41 consoles");
-        CHECK(SiteLine("FitGirl Repacks", 0, 0) == "Windows game repacks");
+        CHECK(SiteLine("FitGirl", 0, 0) == "Windows game repacks");   // the site's id, not its name
         CHECK(!SiteLine("Vimm's Lair", 0, 0).empty());
         CHECK(SitesEyebrow(6, 97684) == "6 sites \xC2\xB7 97,684 games" && SitesEyebrow(1, 0) == "1 site");
         CHECK(ConsoleTileLine("2431") == "2,431 games" && ConsoleTileLine("") == "" && ConsoleTileLine("1") == "1 game");

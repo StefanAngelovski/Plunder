@@ -60,7 +60,7 @@ std::string GamesText(size_t n) { return FormatCount(n) + (n == 1 ? " game" : " 
 
 std::string SiteLine(const std::string& siteId, size_t consoles, size_t games) {
     if (consoles > 0) return ConsolesText(consoles) + (games > 0 ? " \xC2\xB7 " + GamesText(games) : "");
-    if (siteId == "FitGirl Repacks") return "Windows game repacks";
+    if (siteId == "FitGirl") return "Windows game repacks";   // FitGirlScraper::kId
     if (siteId == "Internet Archive") return "Archive.org collections";
     return "Retro game ROMs";
 }
