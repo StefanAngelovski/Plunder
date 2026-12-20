@@ -43,9 +43,8 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 
 ## ✨ Features  
 
-- Works with **stock OS**, **CrossMix OS**m **Knulli** and Android
+- Works with **Linux Debian based operating systems**, **Trimui Stock OS**, **CrossMix OS**, **Knulli** and Android
 - Modular scraper design → easily expandable to more romsites  
-- Regex-powered scraping (with planned improvements for readability)  
 - Filtering system for faster game discovery  
 - One-click **cache clearing** for optimization  
 - Direct console ↔ folder mapping
@@ -55,16 +54,9 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 ---
 
 ## 🔮 Roadmap / Known Issues  
-
-- [ ] Improve modularity of scrapers & reduce repeated logic  
-- [ ] Replace regex-based parsing with a cleaner library  
-- [x] Fix missing images due to `SDL2_image` lacking WebP support in CrossMix
-- [x] Support for Knulli
-- [x] Android
-- [ ] Global searching (search through all sources at the same time)
-- [ ] Downloading multiple games at the same time asynchronously (with a download manager)
-- [ ] Pausing downloads
-- [ ] Downloading in background while gaming (if possible)
+- [ ] Windows Support
+- [ ] Better Readme, new advertising material
+- [ ] Torrent sources 
 - [ ] More sources
 
 ---
