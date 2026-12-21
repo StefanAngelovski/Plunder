@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <sys/stat.h>
 
 #include <json-c/json.h>
 
 #include "../app/consolePolicies/ConsoleZipPolicy.h"
+#include "../torrent/Engine.h"
 
 namespace Downloads {
 namespace {
@@ -19,6 +21,21 @@ const int kMaxRetries = 5;
 
 bool isFinal(State s) { return s == State::Done || s == State::Failed || s == State::Canceled; }
 bool isActive(State s) { return s == State::Queued || s == State::Downloading || s == State::Finishing; }
+// A torrent's file `path` is the wanted one: the same path, or `want` under a top folder
+// ("item/ROMs/a.zip" for "ROMs/a.zip": Internet Archive's torrents put the item in one).
+bool torrentPathMatches(const std::string& path, const std::string& want) {
+    if (path == want) return true;
+    return !want.empty() && path.size() > want.size() && path[path.size() - want.size() - 1] == '/' &&
+           path.compare(path.size() - want.size(), want.size(), want) == 0;
+}
+bool isHttpUrl(const std::string& s) { return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0; }
+bool copyFile(const std::string& from, const std::string& to) {
+    std::ifstream in(from, std::ios::binary);
+    if (!in) return false;
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    out << in.rdbuf();
+    return (bool)out;
+}
 
 long long fileSize(const std::string& path) {
     struct stat st{};
@@ -82,6 +99,8 @@ std::string ProgressLine(const Entry& e) {
     if (e.pausing) return "Pausing\xE2\x80\xA6";
     std::string prefix = discPrefix(e);
     if (e.status.rfind("Retrying", 0) == 0) return prefix + e.status;
+    // A torrent before its sizes are known, or waiting: its status says what it waits for.
+    if (e.torrent && (e.bytesTotal <= 0 || e.bytesPerSecond < 1.0) && e.state == State::Downloading) return e.status;
     std::string line = HumanSize(e.bytesDone);
     if (e.bytesTotal > 0) line += " of " + HumanSize(e.bytesTotal);
     if (e.bytesPerSecond >= 1.0) {
@@ -93,6 +112,8 @@ std::string ProgressLine(const Entry& e) {
             else line += dot + std::to_string(secs / 3600) + " h " + std::to_string((secs % 3600 + 59) / 60) + " min";
         }
     }
+    if (e.torrent && e.state == State::Downloading && e.peers > 0)
+        line += dot + std::to_string(e.peers) + (e.peers == 1 ? " peer" : " peers");
     return prefix + line;
 }
 
@@ -163,8 +184,11 @@ Notice NoticeFor(const std::vector<Entry>& entries, bool wasActive) {
     return n;
 }
 
-Queue::Queue(Hooks hooks, std::string stateFile, int slots) : hooks_(std::move(hooks)), stateFile_(std::move(stateFile)) {
-    for (int i = 0; i < std::max(1, slots); ++i) workers_.emplace_back(&Queue::worker, this);
+Queue::Queue(Hooks hooks, std::string stateFile, int slots, int torrentSlots)
+    : hooks_(std::move(hooks)), stateFile_(std::move(stateFile)) {
+    for (int i = 0; i < std::max(1, slots); ++i) workers_.emplace_back(&Queue::worker, this, false);
+    if (hooks_.torrents)
+        for (int i = 0; i < std::max(1, torrentSlots); ++i) workers_.emplace_back(&Queue::worker, this, true);
 }
 
 Queue::~Queue() {
@@ -214,6 +238,10 @@ Queue::AddResult Queue::add(Entry entry) {
         entry.id = nextId_++;
         entry.state = State::Queued;
         entry.status = "Queued";
+        if (entry.torrent && !hooks_.torrents) {   // nothing would ever start it
+            entry.state = State::Failed;
+            entry.status = "Torrents aren't available in this version of Plunder.";
+        }
         entry.currentPart = 0;
         entry.bytesDone = entry.partsDoneBytes = 0;
         entry.retries = 0;
@@ -275,6 +303,7 @@ void Queue::retry(int id) {
         std::lock_guard<std::mutex> l(m_);
         Entry* e = find(id);
         if (!e || (e->state != State::Failed && e->state != State::NeedsCheck)) return;
+        if (e->torrent && !hooks_.torrents) return;
         e->state = State::Queued;
         e->status = "Queued";
         e->retries = 0;
@@ -506,14 +535,15 @@ void Queue::setFinal(Entry& e, State state, const std::string& status) {
     cv_.notify_all();
 }
 
-void Queue::worker() {
+// HTTP workers take HTTP entries, torrent workers torrents: a long torrent never holds up
+// the ROM-site downloads behind it.
+void Queue::worker(bool torrents) {
+    auto ready = [torrents](const Entry& e) { return e.state == State::Queued && e.torrent == torrents; };
     std::unique_lock<std::mutex> l(m_);
     for (;;) {
-        cv_.wait(l, [this] {
-            return stop_ || std::any_of(entries_.begin(), entries_.end(), [](const Entry& e) { return e.state == State::Queued; });
-        });
+        cv_.wait(l, [&] { return stop_ || std::any_of(entries_.begin(), entries_.end(), ready); });
         if (stop_) return;
-        auto it = std::find_if(entries_.begin(), entries_.end(), [](const Entry& e) { return e.state == State::Queued; });
+        auto it = std::find_if(entries_.begin(), entries_.end(), ready);
         it->state = State::Downloading;
         it->status = discPrefix(*it) + "Starting…";
         control_[it->id] = Control{};
@@ -590,6 +620,7 @@ void Queue::run(int id) {
     if (romDir.empty()) { fail("Download failed (console folder missing)."); return; }
     const std::string work = workDir(e, romDir);
     makeDirs(work);
+    if (e.torrent) { runTorrent(id, romDir, work, stopIfAsked, fail); return; }
 
     // An archive set's parts that are already downloaded (the queue's state can lag
     // behind the files after a crash) aren't downloaded again.
@@ -859,6 +890,168 @@ void Queue::run(int id) {
     if (reportSite) hooks_.finished(e.site, transferBytes / std::max(transferSecs, 0.001), true);
 }
 
+void Queue::runTorrent(int id, const std::string& romDir, const std::string& work,
+                       const std::function<bool(const std::string&)>& stopIfAsked,
+                       const std::function<void(const std::string&)>& fail) {
+    Torrent::Engine* engine = hooks_.torrents ? hooks_.torrents() : nullptr;
+    if (!engine) { fail("Torrents aren't available in this version of Plunder."); return; }
+    Entry e;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* p = find(id);
+        if (!p) return;
+        e = *p;
+    }
+    auto setStatus = [&](const std::string& text) {
+        std::lock_guard<std::mutex> l(m_);
+        if (Entry* p = find(id)) { p->status = text; p->bytesPerSecond = 0; p->peers = 0; }
+    };
+    auto asked = [&](bool& pause, bool& cancel) {
+        std::lock_guard<std::mutex> l(m_);
+        auto c = control_.find(id);
+        cancel = c != control_.end() && c->second.cancel;
+        pause = stop_ || (c != control_.end() && c->second.pause);
+    };
+
+    // 1. The torrent file (a site's link or the user's file, kept in the work folder) or the magnet.
+    std::string source = e.torrentSource;
+    if (!Torrent::IsMagnet(source)) {
+        const std::string cached = work + "/source.torrent";
+        if (fileSize(cached) <= 0) {
+            if (isHttpUrl(source)) {
+                setStatus("Getting the torrent\xE2\x80\xA6");
+                long status = 0;
+                std::string error;
+                auto keepGoing = [&](long long, long long) { bool p, c; asked(p, c); return !p && !c; };
+                Http::Result r = hooks_.transfer(Part{source, "source.torrent"}, cached + ".part", keepGoing, &status, &error);
+                if (r != Http::Result::Ok) {
+                    std::remove((cached + ".part").c_str());
+                    if (stopIfAsked(work)) return;
+                    fail(status > 0 ? "Couldn't get the torrent (HTTP " + std::to_string(status) + ")" : "Couldn't get the torrent");
+                    return;
+                }
+                std::rename((cached + ".part").c_str(), cached.c_str());
+            } else if (!copyFile(source, cached)) {
+                fail("The torrent file can't be read.");
+                return;
+            }
+        }
+        source = cached;
+    }
+
+    // 2. Into the engine, paused until the wanted files are chosen.
+    const std::string data = work + "/data";
+    makeDirs(data);
+    std::string error;
+    const std::string tid = engine->add(source, data, work + "/resume.dat", true, &error);
+    if (tid.empty()) { fail(error.empty() ? "The torrent can't be added." : error); return; }
+    std::vector<Torrent::File> files;
+    std::vector<bool> wanted;
+    bool started = false;
+    for (;;) {
+        bool pause = false, cancel = false;
+        asked(pause, cancel);
+        if (cancel || pause) {
+            engine->remove(tid, cancel);   // pause keeps the data and writes its resume file
+            stopIfAsked(work);
+            return;
+        }
+        auto st = engine->status(tid);
+        if (!st) { fail("The torrent stopped."); return; }
+        if (st->phase == Torrent::Phase::Error) {
+            engine->remove(tid, false);
+            fail("Torrent error: " + st->error);
+            return;
+        }
+        if (st->phase == Torrent::Phase::FetchingInfo) {
+            setStatus(st->peers > 0 ? "Getting the file list\xE2\x80\xA6" : "Looking for peers\xE2\x80\xA6");
+        } else if (!started && (st->phase == Torrent::Phase::Paused || st->phase == Torrent::Phase::Finished)) {
+            // The file list is in: download only the chosen files, if they fit.
+            files = engine->files(tid);
+            wanted.assign(files.size(), e.torrentWanted.empty());
+            long long need = 0;
+            bool any = false;
+            for (size_t i = 0; i < files.size(); ++i) {
+                if (!e.torrentWanted.empty())
+                    wanted[i] = std::any_of(e.torrentWanted.begin(), e.torrentWanted.end(),
+                                            [&](const std::string& w) { return torrentPathMatches(files[i].path, w); });
+                if (!wanted[i]) continue;
+                any = true;
+                need += roomFor(e, Part{"", files[i].path}, files[i].size);
+            }
+            if (!any) { engine->remove(tid, true); fail("The torrent doesn't have the chosen files."); return; }
+            long long free = hooks_.freeBytes ? hooks_.freeBytes(romDir) : -1;
+            if (free >= 0 && need - std::max(0LL, st->done) > free) {
+                engine->remove(tid, false);
+                fail("Not enough space (needs " + HumanSize(need) + ")");
+                return;
+            }
+            engine->setWanted(tid, wanted);
+            engine->resume(tid);
+            started = true;
+            continue;   // its status after the change
+        } else if (st->phase == Torrent::Phase::Finished) {
+            break;
+        } else {
+            std::lock_guard<std::mutex> l(m_);
+            Entry* p = find(id);
+            if (!p) return;
+            p->bytesDone = st->done;
+            p->bytesTotal = st->total;
+            p->bytesPerSecond = st->downRate;
+            p->peers = st->peers;
+            if (st->phase == Torrent::Phase::Checking) p->status = "Checking files\xE2\x80\xA6";
+            else if (st->phase == Torrent::Phase::Paused) p->status = "Waiting for a free slot";
+            else if (st->peers == 0) p->status = "Looking for peers\xE2\x80\xA6";
+            else p->status = st->total > 0 ? std::to_string(std::min(99LL, st->done * 100 / st->total)) + "%" : HumanSize(st->done);
+            if (Clock::now() - lastSave_ >= std::chrono::seconds(5)) saveLocked();
+        }
+        wait(500, id);
+    }
+
+    // 3. Every chosen file is in: stop sharing (no seeding) and install them.
+    engine->remove(tid, false);
+    long long total = 0;
+    std::vector<std::string> paths;
+    for (size_t i = 0; i < files.size(); ++i)
+        if (wanted[i]) { paths.push_back(data + "/" + files[i].path); total += files[i].size; }
+    {
+        std::lock_guard<std::mutex> l(m_);
+        Entry* p = find(id);
+        if (!p) return;
+        p->state = State::Finishing;
+        p->status = "Saving\xE2\x80\xA6";
+        p->bytesDone = p->bytesTotal = total;
+        p->bytesPerSecond = 0;
+        p->peers = 0;
+    }
+    std::string lastText;
+    std::vector<std::string> installedFiles;
+    for (const auto& path : paths) {
+        InstallResult installed = hooks_.install(path, romDir, e.consoleId, work + "/extract");
+        if (!installed.ok) { fail(installed.text); RemoveTree(work); return; }
+        installedFiles.insert(installedFiles.end(), installed.files.begin(), installed.files.end());
+        lastText = installed.text;
+    }
+    if (paths.size() > 1) lastText = std::to_string(paths.size()) + " files: " + lastText;
+    if (hooks_.installed && !IsArtEntry(e.consoleId)) hooks_.installed();
+    RemoveTree(work);
+    std::lock_guard<std::mutex> l(m_);
+    Entry* p = find(id);
+    if (!p) return;
+    p->installedFiles = installedFiles;
+    p->partsDoneBytes = total;
+    bool removeAsked = false;
+    auto c = control_.find(id);
+    removeAsked = c != control_.end() && c->second.cancel && c->second.remove;
+    finishDone(*p, lastText);
+    if (removeAsked) {
+        entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
+        saveLocked();
+        cv_.notify_all();
+    }
+}
+
 void Queue::finishDone(Entry& entry, const std::string& lastText) {   // m_ held
     Entry* p = &entry;
     std::string text = lastText;
@@ -895,6 +1088,12 @@ void Queue::saveLocked() {
         json_object_object_add(o, "unpackTogether", json_object_new_boolean(e.unpackTogether));
         json_object_object_add(o, "folderName", json_object_new_string(e.folderName.c_str()));
         json_object_object_add(o, "expectedBytes", json_object_new_int64(e.expectedBytes));
+        if (e.torrent) {
+            json_object_object_add(o, "torrent", json_object_new_string(e.torrentSource.c_str()));
+            json_object* wanted = json_object_new_array();
+            for (const auto& w : e.torrentWanted) json_object_array_add(wanted, json_object_new_string(w.c_str()));
+            json_object_object_add(o, "torrentWanted", wanted);
+        }
         json_object* parts = json_object_new_array();
         for (const auto& p : e.parts) {
             json_object* po = json_object_new_object();
@@ -1004,7 +1203,15 @@ void Queue::loadFrom(json_object* root, bool fixture) {
                         json_object* po = json_object_array_get_idx(parts, j);
                         e.parts.push_back({jsonString(po, "url"), jsonString(po, "fileName")});
                     }
-                if (e.parts.empty() || e.currentPart < 0 || e.currentPart > (int)e.parts.size()) continue;
+                e.torrentSource = jsonString(o, "torrent");
+                e.torrent = !e.torrentSource.empty();
+                json_object* wanted = nullptr;
+                if (e.torrent && json_object_object_get_ex(o, "torrentWanted", &wanted) && json_object_is_type(wanted, json_type_array))
+                    for (size_t j = 0; j < json_object_array_length(wanted); ++j) {
+                        json_object* w = json_object_array_get_idx(wanted, j);
+                        if (json_object_is_type(w, json_type_string)) e.torrentWanted.push_back(json_object_get_string(w));
+                    }
+                if (!e.torrent && (e.parts.empty() || e.currentPart < 0 || e.currentPart > (int)e.parts.size())) continue;
                 const std::string state = jsonString(o, "state");
                 if (fixture && (state == "downloading" || state == "done" || state == "paused" || state == "queued")) {
                     e.state = state == "downloading" ? State::Downloading : state == "done" ? State::Done

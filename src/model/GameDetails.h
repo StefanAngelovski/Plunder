@@ -33,6 +33,10 @@ struct GameDetails {
     std::vector<GameDownload> moreDownloads;  // further discs, downloaded after downloadUrl
     bool unpackTogether = false;  // the files are one archive set: unpacked once, after the last one
     std::string hostCheckUrl;     // a file host page whose check must be passed (FuckingFast) before downloading
+    // The same download as a torrent, offered beside downloadUrl (Internet Archive's
+    // <id>_archive.torrent): the .torrent's URL and downloadUrl's file inside it (its path in the
+    // item; matched against the torrent's paths with or without a top folder). "" = none.
+    std::string torrentUrl, torrentFile;
     // Set when the site wants a human check (Vimm's Lair) before it shows the
     // download: the page to open in a browser. downloadUrl is empty then.
     std::string verifyUrl;

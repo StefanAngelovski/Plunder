@@ -25,10 +25,20 @@ g++ -O1 -std=c++17 -Isrc -DPLUNDER_PLATFORM_LINUX $(sdl2-config --cflags) \
     "$out/htmlq.o" -o "$out/sites_linux_tests" -ljson-c -lcurl
 "$out/sites_linux_tests"
 
-g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp \
+g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp src/torrent/TorrentNames.cpp \
     src/scraper/engine/Url.cpp src/utils/Archive.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp \
     -o "$out/download_tests" -lcurl -larchive -ljson-c -lpthread
 "$out/download_tests"
+
+# The torrent engine (libtorrent-rasterbar), offline between two local sessions; skipped without it.
+if pkg-config --exists libtorrent-rasterbar; then
+    g++ -O1 -std=c++17 -Isrc -DPLUNDER_TORRENT $(pkg-config --cflags libtorrent-rasterbar) tests/TorrentTests.cpp \
+        src/torrent/LibtorrentEngine.cpp src/torrent/TorrentNames.cpp -o "$out/torrent_tests" \
+        $(pkg-config --libs libtorrent-rasterbar) -lpthread
+    "$out/torrent_tests"
+else
+    echo "torrent tests skipped (no libtorrent-rasterbar)"
+fi
 
 g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp src/art/CoverShape.cpp src/art/ArtworkState.cpp src/art/MediaStore.cpp src/art/SteamMedia.cpp src/downloads/Installer.cpp \
     src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread -lz

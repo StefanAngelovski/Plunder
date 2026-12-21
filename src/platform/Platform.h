@@ -45,6 +45,13 @@ bool CanPickFolder();
 void PickFolder(const std::string& key);
 bool TakePickedFolder(std::string& key, std::string& path, bool& canceled);
 
+// Opening a .torrent file with the OS's file chooser (Linux). PickTorrentFile opens it; the
+// result arrives later through TakePickedFile (poll it every frame): true once, with the path
+// ("" if canceled) and whether the user canceled.
+bool CanPickFile();
+void PickTorrentFile();
+bool TakePickedFile(std::string& path, bool& canceled);
+
 // A site's "are you human" check, passed by the user in a real browser
 // (Android: a web view over the app). VerifyInBrowser opens the page; when it
 // closes, TakeVerifyResult returns true once with the site's session cookie

@@ -16,6 +16,7 @@
 // browses, can be paused, resumed (also after Plunder restarts) and canceled,
 // and retry by themselves on network errors.
 struct json_object;
+namespace Torrent { class Engine; }
 
 namespace Downloads {
 
@@ -45,6 +46,12 @@ struct Entry {
     // Pause / Cancel pressed, the transfer still stopping (closing a big file on a slow
     // card takes seconds). Not saved.
     bool pausing = false, canceling = false;
+    // A torrent: a magnet link, a .torrent file the user opened, or a site's .torrent URL
+    // (Internet Archive). `parts` is unused. Plunder never seeds (Torrent::Engine).
+    bool torrent = false;
+    std::string torrentSource;                // magnet:?..., https://....torrent or a local .torrent path
+    std::vector<std::string> torrentWanted;   // paths inside the torrent to download; empty = all
+    int peers = 0;                            // connected peers while downloading (not saved)
 };
 
 // Everything the queue does outside itself; RealHooks() wires the real ones,
@@ -71,6 +78,8 @@ struct Hooks {
     std::function<void(int ms)> sleepMs;
     // A game landed in a ROM folder (optional).
     std::function<void()> installed;
+    // The torrent engine, made on first use (optional: unset or nullptr = no torrents here).
+    std::function<Torrent::Engine*()> torrents;
     // How a game download from a ROM site went (optional; not for art packs): finished
     // (bytes per second while transferring) or failed at the site (HTTP error, retries
     // used up). Install problems, cancels and pauses aren't reported.
@@ -87,7 +96,8 @@ struct Summary { int active = 0; int percent = -1; };   // active = queued+downl
 
 class Queue {
 public:
-    Queue(Hooks hooks, std::string stateFile, int slots);
+    // `slots` HTTP downloads at once; torrents run beside them, `torrentSlots` at once.
+    Queue(Hooks hooks, std::string stateFile, int slots, int torrentSlots = 3);
     ~Queue();                                  // stops workers, keeps .part files
 
     // BeingRemoved: its removal (uninstallAsync) is queued or running and would delete what this
@@ -131,7 +141,10 @@ private:
         long long lastBytes = 0;
     };
 
-    void worker();
+    void worker(bool torrents);
+    void runTorrent(int id, const std::string& romDir, const std::string& work,
+                    const std::function<bool(const std::string&)>& stopIfAsked,
+                    const std::function<void(const std::string&)>& fail);
     void uninstallWorker();
     void finishDone(Entry& e, const std::string& lastText);
     void run(int id);
@@ -198,5 +211,9 @@ Notice NoticeFor(const std::vector<Entry>& entries, bool wasActive);
 
 // The real network, ROM folders, installer and scrapers.
 Hooks RealHooks();
+// Whether this build has torrents (libtorrent; the Linux build), and its engine, made on
+// first use (nullptr without torrents).
+bool TorrentsAvailable();
+Torrent::Engine* AppTorrents();
 
 }  // namespace Downloads

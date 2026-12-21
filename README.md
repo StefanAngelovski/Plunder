@@ -19,7 +19,7 @@ Download the latest release from [Releases](https://github.com/StefanAngelovski/
 
 **Linux (Debian, Ubuntu, Mint...):** install **plunder_<version>_amd64.deb** (`sudo apt install ./plunder_*.deb`). **Any distro or Steam Deck:** `flatpak install --user Plunder.flatpak`. Games go to `~/Emulation/roms/<console>` (EmuDeck's folders, so EmuDeck finds them); pick other folders under **Settings → ROM Folders**. F11 toggles fullscreen; on a Steam Deck it starts fullscreen.
 
-To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`). Linux: `make PLATFORM=linux` with the SDL2, json-c, curl, libarchive and libwebp development packages (runs from `build/linux/Plunder/`); packages: `packaging/linux/build-deb.sh` and `packaging/linux/build-flatpak.sh` (see their headers).
+To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`). Linux: `make PLATFORM=linux` with the SDL2, json-c, curl, libarchive, libwebp and libtorrent-rasterbar development packages (runs from `build/linux/Plunder/`; `TORRENT=0` builds without torrents); packages: `packaging/linux/build-deb.sh` and `packaging/linux/build-flatpak.sh` (see their headers).
 
 ---
 
@@ -50,13 +50,14 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 - Direct console ↔ folder mapping
 - Auto updating straight from Github releases
 - Themes, you can modify your app's appearance
+- Torrents on Linux: add a magnet link or .torrent file from Downloads, or get Internet Archive games by torrent (Plunder never seeds)
 
 ---
 
 ## 🔮 Roadmap / Known Issues  
 - [ ] Windows Support
 - [ ] Better Readme, new advertising material
-- [ ] Torrent sources
+- [x] Torrent downloads (Linux; Windows and Android next)
 - [ ] Retroachievements support
 - [ ] Steam, Epic, GOG, Uplay support and other
 - [ ] More sources

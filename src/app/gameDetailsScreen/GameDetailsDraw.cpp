@@ -320,6 +320,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         if (downloading || qs == State::Queued || qs == State::Paused) icons.push_back({10, Icon::Close, ui::ButtonKind::Danger});
         if (sourcesRow && !portrait) icons.push_back({6, Icon::Layers, ui::ButtonKind::Icon});   // Portrait: the top pill
         if (idle && available && !askConsole) icons.push_back({35, Icon::Gamepad, ui::ButtonKind::Icon});   // save it for another console
+        if (idle && available && !askConsole && !needsCheck && !details.torrentUrl.empty() && Downloads::TorrentsAvailable())
+            icons.push_back({36, Icon::Hub, ui::ButtonKind::Icon});   // the same file by torrent (Internet Archive)
         if (canPlayTrailer()) icons.push_back({29, Icon::Movie, ui::ButtonKind::Icon});
         if (installed) icons.push_back({3, Icon::Delete, ui::ButtonKind::Danger});
 
@@ -618,7 +620,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         ui::HintBar(renderer, {{"DPAD", "Scroll"}, {"B", "Back"}});
     } else {
         const int id = actionIds_.empty() ? 0 : actionIds_[actionIdx_];
-        const std::string action = id == 6 ? "Sources" : id == 29 ? "Trailer" : id == 3 ? "Remove game" :
+        const std::string action = id == 6 ? "Sources" : id == 29 ? "Trailer" : id == 3 ? "Remove game" : id == 36 ? "Download by torrent" :
                                    id == 9 ? (qs == State::Paused ? "Resume" : "Pause") : id == 10 ? "Cancel download" :
                                    downloading || qs == State::Queued ? "View downloads" : qs == State::Done ? "Details" : primaryLabel;
         std::vector<Hint> hints{{"DPAD", "Move"}};

@@ -62,6 +62,7 @@ public:
         std::string id, title, description, date, emulator;
         std::string subjects;   // "windows game;strategy" (Windows games have no emulator tag)
         bool restricted = false;
+        bool hasTorrent = false;   // the item lists its <id>_archive.torrent
         std::vector<File> files;   // original uploads only, metadata files removed
     };
     // advancedsearch.php JSON -> list items and the total number of matches.

@@ -19,6 +19,7 @@
 #include "net/FuckingFast.h"
 #include "utils/include/Archive.h"
 #include "app/libraryScreen/LibraryModel.h"
+#include "torrent/Engine.h"
 
 #include <atomic>
 #include <filesystem>
@@ -1867,6 +1868,259 @@ void testLibrary() {
     }
 }
 
+// ---- torrents in the queue, with a fake engine ----
+
+// Serves a fixed torrent ("Pack": two files) in steps: each status() call while downloading
+// adds a chunk; a magnet first sits in FetchingInfo until `reveal`.
+struct FakeEngine : Torrent::Engine {
+    struct T { std::string saveDir, source; bool magnet = false, paused = true, finished = false, info = false;
+               std::vector<bool> wanted; long long done = 0; };
+    std::mutex m;
+    std::map<std::string, T> torrents;
+    std::vector<std::pair<std::string, bool>> removed;   // id, deleteFiles
+    std::vector<std::string> sources;                    // what add() was given
+    std::vector<std::pair<std::string, std::string>> content = {{"Pack/Game (USA).gba", std::string(5000, 'g')},
+                                                                {"Pack/Readme.txt", std::string(700, 'r')}};
+    bool reveal = true;     // a magnet gets its file list at once
+    bool stall = false;     // downloads make no progress
+    std::string error;      // non-empty: the torrent goes to Error
+
+    std::string add(const std::string& src, const std::string& saveDir, const std::string&, bool paused, std::string* err) override {
+        std::lock_guard<std::mutex> l(m);
+        sources.push_back(src);
+        const bool magnet = Torrent::IsMagnet(src);
+        if (!magnet && readFile(src) != "d8:announce") { if (err) *err = "That .torrent file can't be read."; return ""; }
+        T t;
+        t.saveDir = saveDir;
+        t.source = src;
+        t.magnet = magnet;
+        t.paused = paused;
+        t.info = !magnet;
+        t.wanted.assign(content.size(), true);
+        torrents["abc"] = t;
+        return "abc";
+    }
+    std::vector<Torrent::File> files(const std::string& id) const override {
+        std::lock_guard<std::mutex> l(const_cast<std::mutex&>(m));
+        std::vector<Torrent::File> out;
+        auto it = torrents.find(id);
+        if (it == torrents.end() || !it->second.info) return out;
+        for (auto& c : content) out.push_back({c.first, (long long)c.second.size()});
+        return out;
+    }
+    void setWanted(const std::string& id, const std::vector<bool>& w) override { std::lock_guard<std::mutex> l(m); torrents[id].wanted = w; }
+    void pause(const std::string& id) override { std::lock_guard<std::mutex> l(m); torrents[id].paused = true; }
+    void resume(const std::string& id) override { std::lock_guard<std::mutex> l(m); if (!torrents[id].finished) torrents[id].paused = false; }
+    void remove(const std::string& id, bool deleteFiles) override {
+        std::lock_guard<std::mutex> l(m);
+        removed.push_back({id, deleteFiles});
+        torrents.erase(id);
+    }
+    long long wantedTotal(const T& t) const {
+        long long n = 0;
+        for (size_t i = 0; i < content.size(); ++i) if (t.wanted[i]) n += (long long)content[i].second.size();
+        return n;
+    }
+    std::optional<Torrent::Status> status(const std::string& id) const override {
+        auto* self = const_cast<FakeEngine*>(this);
+        std::lock_guard<std::mutex> l(self->m);
+        auto it = self->torrents.find(id);
+        if (it == self->torrents.end()) return std::nullopt;
+        T& t = it->second;
+        Torrent::Status s;
+        s.name = "Pack";
+        if (!error.empty()) { s.phase = Torrent::Phase::Error; s.error = error; return s; }
+        if (t.magnet && !t.info) {
+            if (!reveal) { s.phase = Torrent::Phase::FetchingInfo; return s; }
+            t.info = true;   // paused once the list is in, as the real engine does
+        }
+        s.total = wantedTotal(t);
+        if (t.finished) { s.phase = Torrent::Phase::Finished; s.done = s.total; return s; }
+        if (t.paused) { s.phase = Torrent::Phase::Paused; s.done = t.done; return s; }
+        if (!stall) t.done = std::min(s.total, t.done + 1000);
+        s.done = t.done;
+        s.downRate = 1000;
+        s.peers = 3;
+        s.phase = Torrent::Phase::Downloading;
+        if (t.done >= s.total) {
+            for (size_t i = 0; i < content.size(); ++i) {
+                if (!t.wanted[i]) continue;
+                std::filesystem::create_directories(std::filesystem::path(t.saveDir + "/" + content[i].first).parent_path());
+                writeFile(t.saveDir + "/" + content[i].first, content[i].second);
+            }
+            t.finished = true;
+            t.paused = true;
+            s.phase = Torrent::Phase::Finished;
+        }
+        return s;
+    }
+    void saveResume(const std::string&) override {}
+    bool saveTorrentFile(const std::string&, const std::string& path) override { writeFile(path, "d8:announce"); return true; }
+    void apply(const Torrent::Settings&) override {}
+    int listenPort() const override { return 0; }
+    void connectPeer(const std::string&, const std::string&, int) override {}
+    bool removedWith(bool deleteFiles) {
+        std::lock_guard<std::mutex> l(m);
+        for (auto& r : removed) if (r.second == deleteFiles) return true;
+        return false;
+    }
+    size_t count() { std::lock_guard<std::mutex> l(m); return torrents.size(); }
+};
+
+Downloads::Entry torrentGame(const std::string& name, const std::string& source, std::vector<std::string> wanted = {}) {
+    Downloads::Entry e;
+    e.title = name;
+    e.site = "";
+    e.gameUrl = "torrent:" + name;
+    e.consoleId = "GBA";
+    e.consoleName = "GBA";
+    e.torrent = true;
+    e.torrentSource = source;
+    e.torrentWanted = std::move(wanted);
+    return e;
+}
+
+void testTorrentQueue() {
+    std::printf("torrents in the queue\n");
+    const std::string magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Pack";
+
+    {   // a magnet, one of its two files wanted: installed, nothing seeded, work folder gone
+        std::string rom = tempDir("t_magnet");
+        FakeNet net;
+        FakeEngine engine;
+        auto h = net.hooks(rom);
+        h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+        Downloads::Queue q(h, rom + "/queue.json", 1);
+        q.add(torrentGame("Game", magnet, {"Pack/Game (USA).gba"}));
+        int id = idOf(q, "Game");
+        check(q.waitIdle(5000), "torrent: finishes");
+        checkState(q, id, State::Done, "torrent: done");
+        check(readFile(rom + "/Game (USA).gba") == std::string(5000, 'g'), "torrent: wanted file in the ROM folder");
+        check(!exists(rom + "/Readme.txt"), "torrent: unwanted file not downloaded");
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(id)), "torrent: work folder removed");
+        check(engine.count() == 0 && engine.removedWith(false), "torrent: dropped from the engine when done (no seeding)");
+        check(q.installedGame("torrent:Game").has_value(), "torrent: remembered as installed");
+        check(net.callList().empty(), "torrent: a magnet needs no HTTP request");
+    }
+    {   // a .torrent from a site (Internet Archive): fetched over HTTP, then given to the engine
+        std::string rom = tempDir("t_http");
+        FakeNet net;
+        net.files["https://archive.org/download/x/x_archive.torrent"] = "d8:announce";
+        FakeEngine engine;
+        auto h = net.hooks(rom);
+        h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+        Downloads::Queue q(h, rom + "/queue.json", 1);
+        // The item's path, without the torrent's top folder (Internet Archive's torrents add one).
+        q.add(torrentGame("Site", "https://archive.org/download/x/x_archive.torrent", {"Game (USA).gba"}));
+        check(q.waitIdle(5000), "torrent http: finishes");
+        checkState(q, idOf(q, "Site"), State::Done, "torrent http: done");
+        auto calls = net.callList();
+        check(calls.size() == 1 && calls[0] == "https://archive.org/download/x/x_archive.torrent", "torrent http: fetched once");
+        check(!engine.sources.empty() && engine.sources[0].find("/source.torrent") != std::string::npos,
+              "torrent http: engine gets the downloaded file", engine.sources.empty() ? "" : engine.sources[0]);
+        check(exists(rom + "/Game (USA).gba") && !exists(rom + "/Readme.txt"), "torrent http: the file matched under the top folder");
+    }
+    {   // the user's own .torrent file, all files wanted; a bad one fails with the reason
+        std::string rom = tempDir("t_file");
+        writeFile(rom + "/mine.torrent", "d8:announce");
+        writeFile(rom + "/bad.torrent", "nonsense");
+        FakeNet net;
+        FakeEngine engine;
+        auto h = net.hooks(rom);
+        h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+        Downloads::Queue q(h, rom + "/queue.json", 1);
+        q.add(torrentGame("Mine", rom + "/mine.torrent"));
+        check(q.waitIdle(5000), "torrent file: finishes");
+        checkState(q, idOf(q, "Mine"), State::Done, "torrent file: done");
+        check(exists(rom + "/Game (USA).gba") && exists(rom + "/Readme.txt"), "torrent file: every file installed");
+        auto done = entry(q, idOf(q, "Mine"));
+        check(done && done->status.rfind("2 files: ", 0) == 0, "torrent file: status counts the files", done ? done->status : "");
+        q.add(torrentGame("Bad", rom + "/bad.torrent"));
+        check(q.waitIdle(5000), "torrent bad: stops");
+        auto bad = entry(q, idOf(q, "Bad"));
+        check(bad && bad->state == State::Failed && bad->status == "That .torrent file can't be read.", "torrent bad: failed with why",
+              bad ? bad->status : "");
+    }
+    {   // pause keeps the data (resume file), resume finishes; cancel deletes it
+        std::string rom = tempDir("t_pause");
+        FakeNet net;
+        FakeEngine engine;
+        engine.stall = true;
+        auto h = net.hooks(rom);
+        h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+        Downloads::Queue q(h, rom + "/queue.json", 1);
+        q.add(torrentGame("P", magnet));
+        int id = idOf(q, "P");
+        check(waitFor([&] { auto e = entry(q, id); return e && e->peers == 3; }), "torrent pause: downloading with peers");
+        auto e = entry(q, id);
+        check(e && Downloads::ProgressLine(*e).find("3 peers") != std::string::npos, "torrent pause: progress line shows peers",
+              e ? Downloads::ProgressLine(*e) : "");
+        q.pause(id);
+        check(waitFor([&] { return stateOf(q, id) == State::Paused; }), "torrent pause: paused");
+        check(engine.removedWith(false) && !engine.removedWith(true), "torrent pause: data kept");
+        engine.stall = false;
+        q.resume(id);
+        check(q.waitIdle(5000), "torrent pause: resumes and finishes");
+        checkState(q, id, State::Done, "torrent pause: done");
+
+        engine.stall = true;
+        q.add(torrentGame("C", magnet));
+        int c = idOf(q, "C");
+        check(waitFor([&] { auto x = entry(q, c); return x && x->peers == 3; }), "torrent cancel: downloading");
+        q.cancel(c);
+        check(waitFor([&] { return stateOf(q, c) == State::Canceled; }), "torrent cancel: canceled");
+        check(engine.removedWith(true), "torrent cancel: data deleted");
+        check(!exists(rom + "/.plunder-downloads/" + std::to_string(c)), "torrent cancel: work folder removed");
+    }
+    {   // a magnet whose file list never comes says so; files not in the torrent fail
+        std::string rom = tempDir("t_wait");
+        FakeNet net;
+        FakeEngine engine;
+        engine.reveal = false;
+        auto h = net.hooks(rom);
+        h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+        Downloads::Queue q(h, rom + "/queue.json", 1);
+        q.add(torrentGame("W", magnet));
+        int id = idOf(q, "W");
+        check(waitFor([&] { auto e = entry(q, id); return e && e->status == "Looking for peers\xE2\x80\xA6"; }), "torrent wait: looking for peers");
+        auto e = entry(q, id);
+        check(e && Downloads::ProgressLine(*e) == "Looking for peers\xE2\x80\xA6", "torrent wait: progress line", e ? Downloads::ProgressLine(*e) : "");
+        q.remove(id);
+        check(waitFor([&] { return !entry(q, id); }), "torrent wait: removed");
+
+        engine.reveal = true;
+        q.add(torrentGame("X", magnet, {"Pack/Other.gba"}));
+        check(q.waitIdle(5000), "torrent missing: stops");
+        auto x = entry(q, idOf(q, "X"));
+        check(x && x->state == State::Failed && x->status == "The torrent doesn't have the chosen files.", "torrent missing: failed",
+              x ? x->status : "");
+        engine.error = "disk full";
+        q.add(torrentGame("E", magnet));
+        check(q.waitIdle(5000), "torrent error: stops");
+        auto er = entry(q, idOf(q, "E"));
+        check(er && er->state == State::Failed && er->status == "Torrent error: disk full", "torrent error: failed with why",
+              er ? er->status : "");
+    }
+    {   // no engine in this build: fails at once, saved torrent fields survive a restart
+        std::string rom = tempDir("t_none");
+        FakeNet net;
+        {
+            Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+            q.add(torrentGame("N", magnet, {"Pack/Game (USA).gba"}));
+            auto n = entry(q, idOf(q, "N"));
+            check(n && n->state == State::Failed && n->status.find("Torrents aren't available") == 0, "torrent none: failed",
+                  n ? n->status : "");
+        }
+        {
+            Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
+            q.load();
+            auto n = entry(q, idOf(q, "N"));
+            check(n && n->torrent && n->torrentSource == magnet && n->torrentWanted.size() == 1 &&
+                  n->torrentWanted[0] == "Pack/Game (USA).gba", "torrent none: torrent fields saved and loaded");
+        }
+    }
+}
+
 int main() {
     testFuckingFast();
     testSiteOutcome();
@@ -1881,6 +2135,7 @@ int main() {
     testGameParts();
     testUnpackTogether();
     testDownloadsScreenLogic();
+    testTorrentQueue();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

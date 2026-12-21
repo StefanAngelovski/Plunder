@@ -126,7 +126,7 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
 }
 
 // An action button: 0 the Download / status button, 3 Remove game, 6 Sources, 9 Pause,
-// 10 Cancel the download, 29 Trailer, 35 the console it's saved for.
+// 10 Cancel the download, 29 Trailer, 35 the console it's saved for, 36 Download by torrent.
 void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
     if (removing()) return;   // the buttons wait for the removal to finish
     switch (id) {
@@ -143,6 +143,7 @@ void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
         }
         case 6: pickerOpen_ = true; pickerFocus_ = std::max(0, activeSource_); pickerFollowFocus_ = true; break;
         case 35: openConsolePicker(menuSystem); break;
+        case 36: startTorrentDownload(); break;
         case 29: {
             // While it downloads, the trailer comes with the download's progress.
             const auto st = queuedState();
@@ -327,8 +328,9 @@ void GameDetailsScreen::openConsolePicker(MenuSystem& menuSystem) {
     menuSystem.pushScreen(picker);
 }
 
-// Queues details.downloadUrl (and any further discs); the queue moves it into the ROM folder.
-void GameDetailsScreen::startDownloadNow() {
+// Queues details.downloadUrl (and any further discs), or with asTorrent the same file from
+// details.torrentUrl; the queue moves it into the ROM folder.
+void GameDetailsScreen::startDownloadNow(bool asTorrent) {
     Downloads::Queue* q = Downloads::App();
     if (!q) return;
     std::optional<Downloads::Entry> queued = queueEntry();
@@ -343,6 +345,12 @@ void GameDetailsScreen::startDownloadNow() {
     if (gameUrl_.empty()) gameUrl_ = details.downloadUrl;   // opened without a game page: the file names the entry
     Downloads::Entry entry = Downloads::EntryFor(details, site_, gameUrl_);
     if (!listCoverUrl_.empty()) entry.coverUrl = listCoverUrl_;   // the list already cached this one
+    if (asTorrent && !details.torrentUrl.empty()) {
+        entry.torrent = true;
+        entry.torrentSource = details.torrentUrl;
+        entry.torrentWanted = {details.torrentFile};
+        entry.parts.clear();
+    }
     const Downloads::Queue::AddResult added = q->add(entry);
     if (added == Downloads::Queue::AddResult::AlreadyThere) {
         showDownloadPopup = true;

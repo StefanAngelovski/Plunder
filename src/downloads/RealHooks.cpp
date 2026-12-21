@@ -7,12 +7,18 @@
 
 #include <sys/statvfs.h>
 
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <random>
+
 #include "../art/ArtPacks.h"
 #include "../net/FuckingFast.h"
 #include "../platform/Platform.h"
 #include "Downloads.h"
 #include "../scraper/Sites.h"
 #include "../scraper/FitGirl/include/FitGirlScraper.h"
+#include "../torrent/Engine.h"
 
 namespace Downloads {
 
@@ -32,7 +38,46 @@ std::string installingPackVersion(const std::string& consoleId) {
     auto e = q->forGame("plunder-art:" + PackKeyOf(consoleId));
     return e && !e->parts.empty() ? PackVersionFromUrl(e->parts[0].url) : "";
 }
+#ifdef PLUNDER_TORRENT
+// The torrent port: picked once (49152-65535) and kept, so a router's forward keeps working.
+int keptTorrentPort() {
+    const std::string path = Platform::AppPath("torrent-port.txt");
+    int port = 0;
+    if (std::ifstream in(path); in) in >> port;
+    if (port >= 1024 && port <= 65535) return port;
+    std::random_device rd;
+    port = std::uniform_int_distribution<int>(49152, 65535)(rd);
+    std::ofstream(path) << port << "\n";
+    return port;
+}
+#endif
 }  // namespace
+
+Torrent::Engine* AppTorrents() {
+#ifdef PLUNDER_TORRENT
+    // Made on first use (no port is opened until a torrent is added). Never destroyed: Plunder
+    // exits without static destructors, after the queue has removed its torrents (writing
+    // their resume data) as it stopped.
+    static std::once_flag once;
+    static std::unique_ptr<Torrent::Engine> engine;
+    std::call_once(once, [] {
+        Torrent::Settings s;
+        s.port = keptTorrentPort();
+        engine = Torrent::MakeLibtorrentEngine(s);
+    });
+    return engine.get();
+#else
+    return nullptr;
+#endif
+}
+
+bool TorrentsAvailable() {
+#ifdef PLUNDER_TORRENT
+    return true;
+#else
+    return false;
+#endif
+}
 
 Hooks RealHooks() {
     Hooks h;
@@ -111,6 +156,7 @@ Hooks RealHooks() {
         return InstallSet(files, romDir, folderName, tempDir, progress);
     };
     h.installed = [] { Platform::RomsChanged(); };
+    if (TorrentsAvailable()) h.torrents = [] { return AppTorrents(); };
     h.finished = [](const std::string& site, double speed, bool ok) { AppSiteStats().Record(site, speed, ok); };
     return h;
 }

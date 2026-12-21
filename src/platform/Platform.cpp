@@ -29,6 +29,7 @@
 #include "../net/Http.h"
 #include "Desktop.h"
 #include <memory>
+#include <mutex>
 #include "LinuxWeb.h"
 #include "WebPages.h"
 #endif
@@ -789,6 +790,43 @@ void InstallUpdate(const std::string&) {
     Quit();
 }
 
+#endif
+
+// ---- Opening a .torrent file ----
+#if defined(PLUNDER_PLATFORM_LINUX)
+namespace {
+std::mutex g_pickMutex;
+bool g_picking = false, g_pickReady = false, g_pickCanceled = false;
+std::string g_pickPath;
+}  // namespace
+
+bool CanPickFile() { return LinuxWeb::Available(); }
+void PickTorrentFile() {
+    {
+        std::lock_guard<std::mutex> l(g_pickMutex);
+        if (g_picking) return;
+        g_picking = true;
+    }
+    LinuxWeb::PickFile("Open a .torrent file", "Torrent files", "*.torrent", [](const std::string& path) {
+        std::lock_guard<std::mutex> l(g_pickMutex);
+        g_picking = false;
+        g_pickReady = true;
+        g_pickPath = path;
+        g_pickCanceled = path.empty();
+    });
+}
+bool TakePickedFile(std::string& path, bool& canceled) {
+    std::lock_guard<std::mutex> l(g_pickMutex);
+    if (!g_pickReady) return false;
+    g_pickReady = false;
+    path = g_pickPath;
+    canceled = g_pickCanceled;
+    return true;
+}
+#else
+bool CanPickFile() { return false; }
+void PickTorrentFile() {}
+bool TakePickedFile(std::string&, bool&) { return false; }
 #endif
 
 }  // namespace Platform

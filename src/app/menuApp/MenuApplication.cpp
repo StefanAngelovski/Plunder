@@ -1,6 +1,7 @@
 #include "../InlineTrailer.h"
 #include "../../downloads/Downloads.h"
 #include "../downloadsScreen/include/DownloadsScreen.h"
+#include "../downloadsScreen/include/AddTorrentScreen.h"
 #include "../libraryScreen/include/LibraryScreen.h"
 #include <sys/stat.h>
 #include "include/MenuApplication.h"
@@ -1268,6 +1269,14 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     }
     // "-typing" / "-edit": A pressed on the first row, which opens the keyboard (the path editor).
     if (start == "settings-themes") { menuSystem->pushScreen(std::make_shared<ThemesScreen>()); return; }
+    // Downloads > Add torrent: "add-torrent" (the magnet link and file), "add-torrent-files" (a sample file list).
+    if (start == "add-torrent" || start == "add-torrent-files") {
+        destinations.at("downloads")();
+        auto add = std::make_shared<AddTorrentScreen>();
+        if (start == "add-torrent-files") add->showFilesForScreenshot();
+        menuSystem->pushScreen(add);
+        return;
+    }
     std::shared_ptr<Screen> sub;
     if (start == "settings-folders" || start == "settings-folders-edit") sub = std::make_shared<RomFoldersScreen>();
     if (start == "settings-archive" || start == "settings-archive-typing") sub = std::make_shared<ArchiveLoginScreen>();

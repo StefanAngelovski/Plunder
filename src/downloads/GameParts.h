@@ -14,6 +14,12 @@ long long ParseSize(const std::string& text);
 // A queue entry for the game page `gameUrl` on `site` (a Sites id).
 Entry EntryFor(const GameDetails& details, const std::string& site, const std::string& gameUrl);
 
+// A torrent the user added (Downloads > Add torrent): `source` is the saved .torrent (or the
+// magnet), `wanted` the chosen paths inside it (empty = all). Named after the torrent; one entry
+// per torrent (gameUrl "torrent:<infoHash>").
+Entry EntryForTorrent(const std::string& name, const std::string& infoHash, const std::string& source,
+                      const std::vector<std::string>& wanted, const std::string& consoleId, const std::string& consoleName);
+
 // Cover packs ride the same queue: consoleId "art/<KEY>", one zip part.
 Entry EntryForPack(const Art::PackInfo& pack);
 bool IsArtEntry(const std::string& consoleId);

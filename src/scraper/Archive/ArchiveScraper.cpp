@@ -486,6 +486,7 @@ bool ArchiveScraper::ParseItem(const std::string& json, Item& item) {
         for (size_t i = 0; i < json_object_array_length(files); ++i) {
             json_object* f = json_object_array_get_idx(files, i);
             std::string name = jsonText(f, "name");
+            if (name == item.id + "_archive.torrent") item.hasTorrent = true;
             if (name.empty() || jsonText(f, "source") != "original" || isJunk(name)) continue;
             item.files.push_back({name, std::atoll(jsonText(f, "size").c_str())});
         }
@@ -569,6 +570,10 @@ GameDetails ArchiveScraper::ItemDetails(const Item& item, bool loggedIn) {
     else if (item.restricted && !loggedIn) d.downloadNote = "Log in under Settings > Internet Archive to download this.";
     else {
         d.downloadUrl = downloadUrl(item.id, rom->name);
+        if (item.hasTorrent) {   // the same file by BitTorrent (IA's servers seed it too)
+            d.torrentUrl = downloadUrl(item.id, item.id + "_archive.torrent");
+            d.torrentFile = rom->name;
+        }
         if (folder.empty()) d.downloadNote = "Plunder can't tell which console this is for. Pick one to download it.";
     }
     return d;
@@ -593,6 +598,12 @@ GameDetails ArchiveScraper::FileDetails(const Item& item, const std::string& pat
     if (item.restricted && !loggedIn) d.downloadNote = "Log in under Settings > Internet Archive to download this.";
     else {
         d.downloadUrl = url;
+        // A file of the item itself (not one inside a zip) is in the item's torrent; login-only items have none.
+        const bool itemFile = std::any_of(item.files.begin(), item.files.end(), [&](const File& f) { return f.name == path; });
+        if (item.hasTorrent && !item.restricted && itemFile && url == downloadUrl(item.id, path)) {
+            d.torrentUrl = downloadUrl(item.id, item.id + "_archive.torrent");
+            d.torrentFile = path;
+        }
         if (folder.empty()) d.downloadNote = "Plunder can't tell which console this file is for. Pick one to download it.";
     }
     return d;

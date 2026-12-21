@@ -73,6 +73,20 @@ std::vector<Part> PartsFor(const GameDetails& details) {
         parts.push_back({extra.url, plainName(extra.fileName, "part" + std::to_string(parts.size() + 1) + ".bin")});
     return parts;
 }
+Entry EntryForTorrent(const std::string& name, const std::string& infoHash, const std::string& source,
+                      const std::vector<std::string>& wanted, const std::string& consoleId, const std::string& consoleName) {
+    Entry e;
+    e.title = name.empty() ? "Torrent" : name;
+    e.site = "Torrent";
+    e.gameUrl = "torrent:" + infoHash;
+    e.consoleId = consoleId;
+    e.consoleName = consoleName;
+    e.torrent = true;
+    e.torrentSource = source;
+    e.torrentWanted = wanted;
+    return e;
+}
+
 Entry EntryForPack(const Art::PackInfo& pack) {
     Entry e;
     e.title = pack.name + " covers";
