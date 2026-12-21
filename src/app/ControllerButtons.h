@@ -30,11 +30,12 @@ enum ControllerButton {
     BUTTON_LEFTSHOULDER = SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
     BUTTON_RIGHTSHOULDER = SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
     BUTTON_GUIDE = SDL_CONTROLLER_BUTTON_GUIDE,   // the Xbox / PlayStation / Home button: opens the menu
-    BUTTON_BACK = SDL_CONTROLLER_BUTTON_BACK      // Select / View; the RP5's Back key (works as B)
+    BUTTON_BACK = SDL_CONTROLLER_BUTTON_BACK,     // Select / View; the RP5's Back key (works as B)
+    BUTTON_START = SDL_CONTROLLER_BUTTON_START    // Start / Menu: the Library's view (V on a keyboard)
 };
 
 // Keyboard -> the same actions as the gamepad: arrows, Enter = A, Esc/Backspace/
-// Android Back = B, X/Y, PageUp/PageDown = shoulders. Lets Android's Back
+// Android Back = B, X/Y, PageUp/PageDown = shoulders, V = Start. Lets Android's Back
 // gesture, keyboards and adb-injected keys drive the app. Returns false for
 // keys that have no gamepad equivalent.
 inline bool KeyToControllerEvent(const SDL_Event& in, SDL_Event& out) {
@@ -51,6 +52,7 @@ inline bool KeyToControllerEvent(const SDL_Event& in, SDL_Event& out) {
         case SDLK_y:         button = BUTTON_Y; break;
         case SDLK_PAGEUP:    button = BUTTON_LEFTSHOULDER; break;
         case SDLK_PAGEDOWN:  button = BUTTON_RIGHTSHOULDER; break;
+        case SDLK_v:         button = BUTTON_START; break;
         default: return false;
     }
     SDL_zero(out);

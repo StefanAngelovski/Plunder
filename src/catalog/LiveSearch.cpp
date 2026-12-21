@@ -51,8 +51,8 @@ std::vector<Catalog::GlobalResult> keepSupported(const std::vector<Catalog::Glob
     std::set<std::string> supported;
     for (const auto& g : Catalog::ConsoleGroups()) supported.insert(g.key);
     std::vector<Catalog::GlobalResult> kept;
-    for (const auto& r : found)
-        if (supported.empty() || supported.count(r.consoleKey)) kept.push_back(r);
+    for (const auto& r : found)   // store games (PC) are kept whatever the catalog has
+        if (supported.empty() || supported.count(r.consoleKey) || Sites::IsStore(r.sources.front().site)) kept.push_back(r);
     return Catalog::Rank(kept, query);
 }
 }  // namespace

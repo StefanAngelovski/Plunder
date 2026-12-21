@@ -6,6 +6,8 @@
 #include "LibraryModel.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <set>
 #include <sys/stat.h>
 #include <thread>
@@ -32,7 +34,14 @@ using namespace UiUtils;
 
 namespace {
 // Touch ids: a game row is index * 10, its buttons index * 10 + 1 + i (ListRow's ids); a tab kTapTab + i.
-constexpr int kTapBack = 100002, kTapConfirm = 100010, kTapKeep = 100011, kTapNotice = 100020, kTapTab = 100100;
+constexpr int kTapBack = 100002, kTapConfirm = 100010, kTapKeep = 100011, kTapNotice = 100020, kTapView = 100030, kTapTab = 100100;
+
+const char* viewName(LibraryScreen::View v) {
+    return v == LibraryScreen::View::Grid ? "Grid" : v == LibraryScreen::View::Carousel ? "Carousel" : "List";
+}
+Uint32 viewIcon(LibraryScreen::View v) {
+    return v == LibraryScreen::View::Grid ? Icon::ViewModule : v == LibraryScreen::View::Carousel ? Icon::ViewCarousel : Icon::ViewList;
+}
 // How long "Starting … in Steam" shows.
 constexpr Uint32 kStatusMs = 4000;
 // The list is built again this often (removals asked elsewhere); a game without a cover looks
@@ -83,6 +92,43 @@ const char* actionLabel(int a) {
 
 LibraryScreen::LibraryScreen(Actions actions) : actions_(std::move(actions)) {
     Stores::Refresh();   // the launchers' games, read again on a worker (the last list shows meanwhile)
+    // The view chosen last time.
+    if (FILE* f = std::fopen(Platform::AppPath("library-view.txt").c_str(), "rb")) {
+        char buf[16] = {0};
+        const size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        std::fclose(f);
+        const std::string v(buf, n);
+        if (v.rfind("grid", 0) == 0) view_ = View::Grid;
+        else if (v.rfind("carousel", 0) == 0) view_ = View::Carousel;
+    }
+}
+
+void LibraryScreen::setView(View v) {
+    view_ = v;
+    reveal_ = true;
+    carouselAt_ = 0;   // the carousel starts on the focus, not gliding from the start
+    if (FILE* f = std::fopen(Platform::AppPath("library-view.txt").c_str(), "wb")) {
+        const char* name = v == View::Grid ? "grid\n" : v == View::Carousel ? "carousel\n" : "list\n";
+        std::fwrite(name, 1, std::strlen(name), f);
+        std::fclose(f);
+    }
+}
+
+void LibraryScreen::cycleView() {
+    setView(view_ == View::List ? View::Grid : view_ == View::Grid ? View::Carousel : View::List);
+}
+
+void LibraryScreen::openItem(const Item& item) {
+    if (item.dl) { open(*item.dl); return; }
+    const Stores::StoreGame g = *item.st;   // opening may rebuild the list
+    if (!actions_.openStoreGame) {
+        const auto actions = storeActions(g);
+        if (!actions.empty()) runStoreAction(g, actions.front());
+        return;
+    }
+    std::string key;
+    SDL_Texture* cover = renderer_ ? storeCover(renderer_, g, key) : nullptr;
+    actions_.openStoreGame(g, cover);
 }
 
 std::vector<LibraryScreen::StoreAction> LibraryScreen::storeActions(const Stores::StoreGame& g) {
@@ -246,6 +292,11 @@ void LibraryScreen::confirmRemove() {
 
 // The worker's results, on the UI thread: the row goes; a failure is said.
 void LibraryScreen::tick() {
+    if (openStoreForShot_ && renderer_) {   // the first installed store game's page (screenshots)
+        openStoreForShot_ = false;
+        for (const auto& it : games_)
+            if (it.st && it.st->installed) { const Item item = it; openItem(item); return; }
+    }
     std::vector<Done> done;
     {
         std::lock_guard<std::mutex> l(results_->m);
@@ -373,6 +424,9 @@ SDL_Texture* LibraryScreen::texture(SDL_Renderer* renderer, const std::string& p
 void LibraryScreen::showForScreenshot(const std::string& what) {
     rebuild(true);
     if (what == "pc") { selectTab(kLibraryTabPc); return; }
+    if (what == "grid") { view_ = View::Grid; return; }   // not saved: a screenshot's choice
+    if (what == "carousel") { view_ = View::Carousel; carouselAt_ = 0; return; }
+    if (what == "store-game") { openStoreForShot_ = true; return; }   // once drawn (its cover loaded): tick()
     const Downloads::InstalledGame* first = nullptr;
     for (const auto& it : games_) if (it.dl && !first) first = it.dl;
     if (!first) return;
@@ -399,10 +453,19 @@ void LibraryScreen::handleTap(int id, MenuSystem& menuSystem) {
         return;
     }
     if (id == kTapBack) { menuSystem.popScreen(); return; }
+    if (id == kTapView) { cycleView(); return; }
     if (id >= kTapTab && id < kTapTab + (int)tabs_.size()) { selectTab(tabs_[id - kTapTab]); return; }
     const int row = id / 10, button = id % 10;
     if (row < 0 || row >= (int)games_.size()) return;
     const Item item = games_[row];
+    if (view_ != View::List) {   // a cover: the first tap chooses it, a tap on the chosen one opens it
+        const bool chosen = row == focusIndex();
+        focusUrl_ = item.key();
+        lastFocus_ = row;
+        reveal_ = true;
+        if (chosen) openItem(item);
+        return;
+    }
     focusUrl_ = item.key();
     lastFocus_ = row;
     reveal_ = true;   // a row cut by the band's edge scrolls fully into view
@@ -410,13 +473,7 @@ void LibraryScreen::handleTap(int id, MenuSystem& menuSystem) {
         const Stores::StoreGame g = *item.st;   // an action may rebuild the list
         const auto actions = storeActions(g);
         if (button >= 1 && button - 1 < (int)actions.size()) runStoreAction(g, actions[button - 1]);
-        else if (button == 0 && actions.size() > 1 && actions.back() == StoreAction::StorePage) {
-            // The row itself: its store page when the row only has room for its first button.
-            std::vector<std::string> labels;
-            for (StoreAction a : actions) labels.push_back(actionLabel((int)a));
-            const SDL_Rect row{ui::Layout().marginX, 0, SCREEN_W - 2 * ui::Layout().marginX, ui::Kit().rowH};
-            if (narrowStoreRow(row, true, labels)) runStoreAction(g, StoreAction::StorePage);
-        }
+        else if (button == 0) openItem(item);   // the row itself: the game's page
         return;
     }
     if (button == 1) askRemove(*item.dl);
@@ -437,17 +494,15 @@ void LibraryScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
     }
     switch (b) {
         case BUTTON_B: menuSystem.popScreen(); return;
-        case BUTTON_DPAD_DOWN: moveFocus(1); break;
-        case BUTTON_DPAD_UP: moveFocus(-1); break;
+        case BUTTON_START: cycleView(); break;
+        case BUTTON_DPAD_DOWN: moveFocus(view_ == View::Grid ? gridCols_ : view_ == View::Carousel ? 0 : 1); break;
+        case BUTTON_DPAD_UP: moveFocus(view_ == View::Grid ? -gridCols_ : view_ == View::Carousel ? 0 : -1); break;
+        case BUTTON_DPAD_RIGHT: if (view_ != View::List) moveFocus(1); break;
+        case BUTTON_DPAD_LEFT: if (view_ != View::List) moveFocus(-1); break;
         case BUTTON_LEFTSHOULDER: switchTab(-1); break;
         case BUTTON_RIGHTSHOULDER: switchTab(1); break;
         case BUTTON_A:
-            if (const Item* it = focusedItem()) {
-                if (it->dl) { open(*it->dl); return; }
-                const Stores::StoreGame g = *it->st;
-                const auto actions = storeActions(g);
-                if (!actions.empty()) runStoreAction(g, actions.front());
-            }
+            if (const Item* it = focusedItem()) { const Item item = *it; openItem(item); }
             return;
         case BUTTON_X:
             if (const Item* it = focusedItem()) if (it->dl) askRemove(*it->dl);
@@ -498,8 +553,18 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     std::string eyebrow = gamesCount(games_.size());
     if (!games_.empty() && total > 0) eyebrow += " \xC2\xB7 " + (allKnown ? Downloads::HumanSize(total) : kEllipsis);
     else if (!games_.empty() && !allKnown) eyebrow += " \xC2\xB7 " + kEllipsis;
-    const SDL_Rect hr = ui::Header(r, eyebrow, "Library", 0, kTapBack);
+    // The view button at the header's right: the view it's in, Select (or a tap) changes it.
+    const ui::ButtonKind viewKind = L.cls == ui::SizeClass::Portrait ? ui::ButtonKind::Icon : ui::ButtonKind::Secondary;
+    const int viewW = ui::ButtonWidth(viewKind, viewIcon(view_), viewName(view_));
+    // Portrait: at the tabs' row's end (the header's right has the downloads pill).
+    const bool viewInTabs = L.cls == ui::SizeClass::Portrait && !games_.empty();
+    const SDL_Rect hr = ui::Header(r, eyebrow, "Library", games_.empty() || viewInTabs ? 0 : viewW + ui::space::s3, kTapBack);
+    if (!games_.empty() && !viewInTabs)
+        ui::Button(r, W - M - viewW, hr.y + (hr.h - kit.buttonH) / 2, viewKind, viewIcon(view_), viewName(view_), false, kTapView);
     int top = hr.y + hr.h + L.gap;
+    const int tabsReserve = viewInTabs ? viewW + ui::space::s3 : 0;
+    if (viewInTabs)
+        ui::Button(r, W - M - viewW, top + (kit.chipH - kit.buttonH) / 2, viewKind, viewIcon(view_), viewName(view_), false, kTapView);
 
     // Tabs: All, PC, the consoles; chips in a row, scrolled so the chosen one shows.
     if (tabs_.size() > 1) {
@@ -512,7 +577,7 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
             if (tab == tab_) { chosenX = x; chosenW = w; }
             x += w + gap;
         }
-        const int avail = W - 2 * M, totalW = x - gap;
+        const int avail = W - 2 * M - tabsReserve, totalW = x - gap;
         int shift = 0;
         if (totalW > avail) shift = std::max(0, std::min(totalW - avail, chosenX + chosenW / 2 - avail / 2));
         const SDL_Rect strip{M, top, avail, kit.chipH};
@@ -525,6 +590,8 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
         }
         SDL_RenderSetClipRect(r, nullptr);
         top += kit.chipH + L.gap;
+    } else if (viewInTabs) {
+        top += std::max(kit.chipH, kit.buttonH) + L.gap;
     }
     const SDL_Rect band{0, top, W, std::max(1, H - L.footerH - top)};
 
@@ -550,6 +617,10 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
         return;
     }
 
+    const bool dialogOpen = !confirmUrl_.empty() || !notice_.empty();
+    if (view_ == View::Grid) renderGrid(r, band, focusIdx, dialogOpen);
+    else if (view_ == View::Carousel) renderCarousel(r, band, focusIdx, dialogOpen);
+    else {
     // Layout: per group (console or store) a heading, then its rows.
     TTF_Font* hf = ui::Font(ui::Style::Heading);
     TTF_Font* cf = ui::Font(ui::Style::Caption);
@@ -583,7 +654,6 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     const int off = (int)scroll_;
     const int rowW = W - 2 * M;
     const bool touch = TouchMode();
-    const bool dialogOpen = !confirmUrl_.empty() || !notice_.empty();
 
     // The size as a chip at a row's end when, even beside two buttons, the text keeps at least
     // half the row; else (Portrait) in the second line. Decided once, so every row looks the same.
@@ -667,6 +737,7 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
         DrawScrollbar(r, track.x, track.y, track.h, (float)band.h / contentH, scroll_ / maxScroll_);
         Touch::AddScrollbar(track);
     }
+    }   // List
 
     // "Starting … in Steam": a few seconds, above the hints.
     if (!status_.empty() && SDL_GetTicks() - statusAt_ < kStatusMs) {
@@ -707,11 +778,10 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
         hints.push_back({"A", "Open"});
         hints.push_back({"X", "Remove"});
     } else if (focused && focused->st) {
-        const auto actions = storeActions(*focused->st);
-        if (!actions.empty()) hints.push_back({"A", actionLabel((int)actions.front())});
-        if (!focused->st->storeUri.empty() && (actions.empty() || actions.front() != StoreAction::StorePage))
-            hints.push_back({"Y", "Store page"});
+        hints.push_back({"A", "Open"});
+        if (!focused->st->storeUri.empty()) hints.push_back({"Y", "Store page"});
     }
+    hints.push_back({"START", "View"});
     hints.push_back({"B", "Back"});
     ui::HintBar(r, hints);
 }

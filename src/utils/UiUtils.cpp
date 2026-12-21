@@ -670,6 +670,7 @@ int HintGlyphWidth(const std::string& b, int d) {
     if (b == "A" || b == "B" || b == "X" || b == "Y" || b == "DPAD") return d;
     if (b == "LR") return 50 * d / 28;
     if (b == "MENU") return 52 * d / 28;
+    if (b == "START") return 56 * d / 28;
     return 36 * d / 28;  // L / R / anything else as a pill
 }
 

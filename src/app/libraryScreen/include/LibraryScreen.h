@@ -16,10 +16,13 @@
 // The Library: every game Plunder installed, grouped by console, with its size on disk, and
 // (Linux desktop) the games of the PC stores' launchers (src/stores: Steam, Heroic, Lutris).
 // Tabs: All, PC (store games and downloaded PC games), then each console; L / R switch.
-// A downloaded game: A opens the game page, X (or a row's Remove button) removes it after a
+// Three views (Start / V, or the header's button; kept between runs): List (rows by group), Grid
+// (covers) and Carousel (big covers that glide to the chosen one).
+// A opens the game's page: a downloaded game's site page, a store game's page with Play (installed),
+// Install or Store page. X (or a row's Remove button) removes a downloaded game after a
 // confirmation; the files are deleted on the queue's worker (Queue::uninstallAsync), so the
-// screen never waits. A store game: A plays it (installed), else installs it through its
-// launcher where it can (Steam), else opens its store page; Y opens the store page.
+// screen never waits. A store game's row also has its Play / Install / Store page buttons; Y
+// opens its store page.
 class LibraryScreen : public Screen {
 public:
     struct Actions {
@@ -28,7 +31,10 @@ public:
         // A game's size in bytes, run off the UI thread. Unset: SizeOnDisk(game.files).
         // Screenshots set it (their fixture files don't exist).
         std::function<long long(const Downloads::InstalledGame& game)> sizeOf;
+        // Opens a store game's page (Play / Install / Store page). Unset: A runs its first action.
+        std::function<void(const Stores::StoreGame& game, SDL_Texture* cover)> openStoreGame;
     };
+    enum class View { List, Grid, Carousel };
     explicit LibraryScreen(Actions actions);
     ~LibraryScreen() override;
 
@@ -42,6 +48,7 @@ public:
     // Screenshots: "remove" opens the confirmation for the first game, "removing" shows its row
     // as while it is being removed; "pc" shows the PC tab.
     void showForScreenshot(const std::string& what);
+    void setView(View v);
 
 private:
     // A listed game: one of Plunder's downloads or a store game (exactly one is set).
@@ -76,6 +83,17 @@ private:
     void askRemove(const Downloads::InstalledGame& game);
     void confirmRemove();
     void open(const Downloads::InstalledGame& game);
+    void openItem(const Item& item);             // its page (a store game's too)
+    // Grid and Carousel: the covers (LibraryViews.cpp). The touch id of a card is index * 10.
+    void renderGrid(SDL_Renderer* r, const SDL_Rect& band, int focusIdx, bool dialogOpen);
+    void renderCarousel(SDL_Renderer* r, const SDL_Rect& band, int focusIdx, bool dialogOpen);
+    std::string itemSubtitle(const Item& item, size_t index) const;
+    void cycleView();
+    View view_ = View::List;
+    int gridCols_ = 1;                           // the grid's columns at the last draw (Up / Down step)
+    float carouselPos_ = 0;                      // the carousel's position (an index), easing to the focus
+    Uint32 carouselAt_ = 0;                      // the last frame's time
+    bool openStoreForShot_ = false;              // screenshots: open a store game's page after the first frame
     // Removing (asked here, or queued or running in the queue from anywhere): no Open, no second Remove.
     bool isRemoving(const std::string& gameUrl) const;
     long long sizeOf(const Downloads::InstalledGame& game);   // -1 while it's being worked out

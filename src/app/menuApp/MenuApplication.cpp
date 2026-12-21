@@ -43,6 +43,8 @@
 #include "../../art/MediaStore.h"
 #include "../../art/SteamMedia.h"
 #include "../../stores/StoreLibrary.h"
+#include "../../stores/StoreCatalog.h"
+#include "../../scraper/Stores/include/StoreScraper.h"
 
 // All Sites' "has screenshots or a trailer": the art's media indexes (one per console, cached a
 // week). Missing ones are fetched first, for a few seconds at most (one still loading counts as
@@ -779,7 +781,7 @@ void MenuApplication::saveRecentSites() const {
 }
 
 void MenuApplication::openGameFromHome(const ListItem& game, SDL_Texture* cover) {
-    if (fixtures_) { openFixtureGame(game.downloadUrl, cover); return; }
+    if (fixtures_ && !Sites::IsStore(game.site)) { openFixtureGame(game.downloadUrl, cover); return; }   // store games: their page offline
     const int siteIdx = findSiteIndexById(game.site);
     if (siteIdx < 0) {
         std::cerr << "[Home] can't open \"" << game.label << "\": no site \"" << game.site << "\"" << std::endl;
@@ -1170,6 +1172,11 @@ void MenuApplication::setupScreens() {
             item.console = g.consoleName;
             openGameFromHome(item, cover);
         };
+        // A store game: its page, from its store's source (Play / Install / Store page).
+        actions.openStoreGame = [this](const Stores::StoreGame& g, SDL_Texture* cover) {
+            Stores::Remember({g});
+            openGameFromHome(StoreListItem(g), cover);
+        };
         if (fixtures_) actions.sizeOf = fixtureLibrarySizes();   // the fixture's files don't exist
         // Sample store games instead of the computer's launchers ("library-empty": none).
         if (fixtures_ && SDL_getenv("PLUNDER_START") && std::string(SDL_getenv("PLUNDER_START")) != "library-empty")
@@ -1240,7 +1247,8 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     if (start == "downloads-empty") start = "downloads";   // the same screen, an empty queue (initialize)
     if (start == "library-empty") start = "library";       // likewise: nothing installed
     // The Library with its Remove confirmation open, or a game's row while it is being removed.
-    if (start == "library-remove" || start == "library-removing" || start == "library-pc") {
+    if (start == "library-remove" || start == "library-removing" || start == "library-pc" || start == "library-grid" ||
+        start == "library-carousel" || start == "library-store-game") {
         destinations.at("library")();
         if (auto lib = std::dynamic_pointer_cast<LibraryScreen>(menuSystem->getCurrentScreen()))
             lib->showForScreenshot(start.substr(8));

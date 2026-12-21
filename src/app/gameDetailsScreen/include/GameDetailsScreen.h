@@ -225,6 +225,10 @@ class GameDetailsScreen : public Screen {
         
         // Download popup state
         bool showDownloadPopup = false;
+        // A store game's Play / Install / Store page (details.isStore) and its "Starting…" label.
+        void runStoreAction(bool storePage);
+        std::string storeStatus_;
+        Uint32 storeStatusAt_ = 0;
         std::string downloadPopupMessage;
         std::string downloadPopupTitle;   // "" = from the message ("Download" / "Something went wrong")
 

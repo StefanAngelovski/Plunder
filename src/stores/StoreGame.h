@@ -17,6 +17,8 @@ struct StoreGame {
     std::string storeUri;     // its store page ("" = none known)
     std::string coverPath;    // a local cover file ("" = none)
     std::string coverUrl;     // else a cover to download ("" = none)
+    bool owned = true;        // in the user's library; false for a store catalog's search result
+    std::string price;        // catalog results: the store's price as it shows it ("$19.99"), "" = not known
 
     std::string key() const { return "store:" + store + ":" + id; }
 };

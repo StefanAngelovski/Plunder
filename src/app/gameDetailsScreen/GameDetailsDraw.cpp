@@ -278,7 +278,38 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     std::string primaryLabel;
     int below = P.buttonsY + kit.buttonH;   // page y under the buttons
     bool actionsWrapped = false;            // the icons went to a second row
-    {
+    if (details.isStore) {
+        // A PC store's game: Play when installed, Install when owned and the launcher can install
+        // it, else its Store page; the store page also as an icon beside Play / Install.
+        const Stores::StoreGame& g = details.store;
+        Uint32 icon = Icon::Public;
+        ui::ButtonKind kind = ui::ButtonKind::Primary;
+        if (g.installed && !g.playUri.empty()) { primaryLabel = "Play"; icon = Icon::Play; }
+        else if (g.owned && !g.installUri.empty()) { primaryLabel = "Install"; icon = Icon::Download; }
+        else if (!g.storeUri.empty()) { primaryLabel = "Store page"; icon = Icon::Public; }
+        else { primaryLabel = g.owned ? "In your library" : "Unavailable"; icon = Icon::Close; kind = ui::ButtonKind::Secondary; }
+        if (!storeStatus_.empty() && SDL_GetTicks() - storeStatusAt_ < 4000) { primaryLabel = storeStatus_; icon = Icon::Schedule; }
+        std::vector<int> icons;
+        if (!g.storeUri.empty() && icon != Icon::Public) icons.push_back(37);
+        const int bh = kit.buttonH, gap = ui::space::s3;
+        const GamePage::ActionRow row = GamePage::FitActions(W - 2 * M, ui::ButtonWidth(kind, icon, primaryLabel), P.primaryMinW,
+                                                             (int)icons.size(), bh, gap, portrait);
+        const int by = P.buttonsY;
+        touchIn(ui::Button(renderer, M, by + off, kind, icon, primaryLabel, focusRow_ == 0 && actionIdx_ == 0, -1, -1.0f, row.primaryW),
+                band, 0);
+        actionIds_.push_back(0);
+        int bx = row.wrap ? M : M + row.primaryW + gap;
+        const int iy = row.wrap ? by + bh + gap : by;
+        for (int id : icons) {
+            const int idx = (int)actionIds_.size();
+            touchIn(ui::Button(renderer, bx, iy + off, ui::ButtonKind::Icon, Icon::Public, "", focusRow_ == 0 && actionIdx_ == idx, -1),
+                    band, id);
+            actionIds_.push_back(id);
+            bx += bh + gap;
+        }
+        below = iy + bh;
+        actionsWrapped = row.wrap;
+    } else {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
         const bool available = !idle || !details.downloadUrl.empty() || needsCheck;
@@ -621,6 +652,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     } else {
         const int id = actionIds_.empty() ? 0 : actionIds_[actionIdx_];
         const std::string action = id == 6 ? "Sources" : id == 29 ? "Trailer" : id == 3 ? "Remove game" : id == 36 ? "Download by torrent" :
+                                   id == 37 ? "Store page" : details.isStore ? primaryLabel :
                                    id == 9 ? (qs == State::Paused ? "Resume" : "Pause") : id == 10 ? "Cancel download" :
                                    downloading || qs == State::Queued ? "View downloads" : qs == State::Done ? "Details" : primaryLabel;
         std::vector<Hint> hints{{"DPAD", "Move"}};

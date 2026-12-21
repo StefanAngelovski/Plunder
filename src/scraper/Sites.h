@@ -5,7 +5,8 @@
 
 #include "SiteScraper.h"
 
-// Every supported ROM site, by id ("Hexrom", "Romspedia", "Internet Archive", "Vimm's Lair", "ConsoleRoms").
+// Every supported ROM site, by id ("Hexrom", "Romspedia", "Internet Archive", "Vimm's Lair", "ConsoleRoms"),
+// then on the Linux and Windows desktops the PC stores (Steam, Epic Games, GOG, EA, Ubisoft, itch.io).
 namespace Sites {
     std::vector<std::string> Ids();
     // A scraper for the site, or nullptr for an unknown id.
@@ -17,4 +18,6 @@ namespace Sites {
     // the cards), or "" when every site is here. Windows: FitGirl, whose file host's check takes a
     // built-in browser that only the Linux and Android apps have.
     std::string MissingSitesNote();
+    // True for a PC store source ("Steam", "Epic Games", "GOG", "EA", "Ubisoft", "itch.io").
+    bool IsStore(const std::string& id);
 }

@@ -4,6 +4,10 @@
 
 #include "include/GlobalSearchController.h"
 #include "../../catalog/include/LiveSearch.h"
+#include "../../scraper/Sites.h"
+#include "../../scraper/Stores/include/StoreScraper.h"
+#include "../../stores/StoreCatalog.h"
+#include "../../stores/StoreLibrary.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Sheet.h"
@@ -29,7 +33,22 @@ constexpr int kTapOutside = 0, kTapPanel = 1, kTapField = 10, kTapLive = 20, kTa
               kTapFiltersButton = 30, kTapSortOption = 40, kTapOption = 1000, kTapChip = 100000;
 
 // Sheet fields: Console, Site, Sort; then the two buttons.
-constexpr int kSheetFields = 3, kSheetLive = 3, kSheetDone = 4, kSheetItems = 5;
+constexpr int kSheetFields = 4, kSheetLive = 4, kSheetDone = 5, kSheetItems = 6;
+
+// A store game as a global result (one source: its store).
+Catalog::GlobalResult storeResult(const Stores::StoreGame& g) {
+    Catalog::GlobalResult r;
+    r.title = g.title;
+    r.consoleKey = "PC";
+    r.consoleName = "PC";
+    r.sources.push_back({g.title, Stores::StoreName(g.store), "PC", Stores::StoreLink(g), !g.coverPath.empty() ? g.coverPath : g.coverUrl});
+    return r;
+}
+bool isOwnedStoreResult(const Catalog::GlobalResult& r) {
+    if (r.sources.empty() || !Sites::IsStore(r.sources.front().site)) return false;
+    Stores::StoreGame g;
+    return Stores::Find(r.sources.front().url, g) && g.owned;
+}
 }  // namespace
 
 GlobalSearchController::GlobalSearchController(ApplyFn apply) : apply_(std::move(apply)) {}
@@ -37,6 +56,9 @@ GlobalSearchController::GlobalSearchController(ApplyFn apply) : apply_(std::move
 void GlobalSearchController::start() {
     groups_ = Catalog::ConsoleGroups();
     sites_ = Catalog::Sites();
+    for (const auto& id : Sites::Ids())   // the PC stores (not in the catalog: searched live)
+        if (Sites::IsStore(id) && std::find(sites_.begin(), sites_.end(), id) == sites_.end()) sites_.push_back(id);
+    if (Stores::Supported() && Stores::Games().empty()) Stores::Refresh();
     mode_ = Mode::Typing;
     keyboardOpen_ = true;
     keyboard_.resetPosition(); keyboard_.resetCaret();
@@ -47,6 +69,11 @@ void GlobalSearchController::start() {
 
 const std::vector<std::string>& GlobalSearchController::sortOptions() {
     static const std::vector<std::string> opts = {"Best match", "Title A-Z", "Title Z-A"};
+    return opts;
+}
+
+const std::vector<std::string>& GlobalSearchController::showOptions() {
+    static const std::vector<std::string> opts = {"All games", "Owned games"};
     return opts;
 }
 
@@ -70,7 +97,7 @@ std::string GlobalSearchController::site() const {
     return siteIdx_ > 0 && siteIdx_ <= (int)sites_.size() ? sites_[siteIdx_ - 1] : "";
 }
 
-bool GlobalSearchController::filtersActive() const { return consoleIdx_ > 0 || siteIdx_ > 0; }
+bool GlobalSearchController::filtersActive() const { return consoleIdx_ > 0 || siteIdx_ > 0 || ownedIdx_ > 0; }
 
 // ---- Searching -----------------------------------------------------------------------
 
@@ -87,6 +114,13 @@ ListItem GlobalResultItem(const Catalog::GlobalResult& r) {
     for (const auto& x : r.sources)
         if (std::find(seen.begin(), seen.end(), x.site) == seen.end()) seen.push_back(x.site);
     it.siteCount = (int)seen.size();
+    if (Sites::IsStore(s.site)) {   // a store game: Installed, Owned or its price
+        Stores::StoreGame g;
+        if (Stores::Find(s.url, g)) {
+            it.owned = g.owned;
+            it.size = g.installed ? "Installed" : g.owned ? "Owned" : g.price;
+        }
+    }
     return it;
 }
 
@@ -141,12 +175,84 @@ void GlobalSearchController::refresh() {
     liveFailed_.clear();
     // Nothing typed and no filters: show nothing rather than every game.
     if (!hasText(text_) && !filtersActive()) { applyResults({}, false); return; }
-    Catalog::GlobalQuery q;
-    q.text = text_;
-    q.consoleKey = consoleKey();
-    q.site = site();
-    q.sort = (Catalog::SortOrder)sortIdx_;
-    applyResults(Catalog::GlobalSearch(q), false);
+    std::vector<Catalog::GlobalResult> results;
+    // Owned games: the stores' games the user has, nothing from the ROM sites.
+    const bool storeSite = site().empty() || Sites::IsStore(site());
+    if (!ownedOnly() && (site().empty() || !Sites::IsStore(site()))) {
+        Catalog::GlobalQuery q;
+        q.text = text_;
+        q.consoleKey = consoleKey();
+        q.site = site();
+        q.sort = (Catalog::SortOrder)sortIdx_;
+        results = Catalog::GlobalSearch(q);
+    }
+    if (storeSite && (consoleKey().empty() || consoleKey() == "PC")) {
+        std::vector<Catalog::GlobalResult> stores = storeResults();
+        if (!stores.empty()) {
+            for (auto& r : stores) results.push_back(std::move(r));
+            if (sortIdx_ == (int)Catalog::SortOrder::BestMatch) results = Catalog::Rank(results, text_);
+            else {
+                const bool az = sortIdx_ == (int)Catalog::SortOrder::TitleAZ;
+                std::stable_sort(results.begin(), results.end(), [az](const Catalog::GlobalResult& a, const Catalog::GlobalResult& b) {
+                    return az ? Catalog::CleanTitle(a.title) < Catalog::CleanTitle(b.title) : Catalog::CleanTitle(b.title) < Catalog::CleanTitle(a.title);
+                });
+            }
+        }
+    }
+    applyResults(results, false);
+}
+
+// The stores' part of the results: the user's games matching the text at once, then (once the
+// stores have answered for this text) their whole catalogs with the user's state matched in.
+std::vector<Catalog::GlobalResult> GlobalSearchController::storeResults() const {
+    if (!Stores::Supported()) return {};
+    const std::string only = Sites::IsStore(site()) ? StoreScraper::StoreOf(site()) : "";
+    std::vector<Catalog::GlobalResult> out;
+    if (ownedOnly() || storeText_ != text_ || !hasText(text_)) {
+        if (!hasText(text_) && !ownedOnly()) return out;
+        const auto mine = Stores::LibraryMatches(Stores::Games(), only, text_);
+        Stores::Remember(mine);
+        for (const auto& g : mine) out.push_back(storeResult(g));
+        return out;
+    }
+    for (const auto& r : storeFound_)
+        if (only.empty() || r.sources.front().site == site()) out.push_back(r);
+    return out;
+}
+
+void GlobalSearchController::startStoreSearch() {
+    if (!Stores::Supported() || !hasText(text_) || ownedOnly()) return;
+    std::shared_ptr<StoreState> state = storeSearch_;
+    {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->running) return;
+        state->running = true;
+        state->ready = false;
+        state->query = text_;
+    }
+    const std::string query = text_;
+    std::thread([state, query]() {
+        // Every searchable store at once; the user's games of the rest (EA, Ubisoft) by title.
+        std::vector<std::thread> asks;
+        std::mutex m;
+        std::vector<Catalog::GlobalResult> all;
+        const auto library = Stores::Games();
+        for (const auto& store : Stores::CatalogStores()) {
+            asks.emplace_back([&, store]() {
+                const auto mine = Stores::LibraryMatches(library, store, query);
+                std::vector<Stores::StoreGame> games =
+                    Stores::CatalogSearchable(store) ? Stores::WithLibrary(Stores::SearchCatalog(store, query), mine) : mine;
+                Stores::Remember(games);
+                std::lock_guard<std::mutex> l(m);
+                for (const auto& g : games) all.push_back(storeResult(g));
+            });
+        }
+        for (auto& t : asks) t.join();
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->results = std::move(all);
+        state->running = false;
+        state->ready = true;
+    }).detach();
 }
 
 void GlobalSearchController::startLive() {
@@ -191,6 +297,31 @@ bool GlobalSearchController::liveRunning() const {
 
 // Live progress: each site that answers adds its results (the list, chips and counts follow).
 void GlobalSearchController::update() {
+    // The store search: once the stores answered for the current text, the results grow; a
+    // pause in the typing asks them for the new text.
+    {
+        bool apply = false;
+        {
+            std::lock_guard<std::mutex> lock(storeSearch_->mutex);
+            if (storeSearch_->ready) {
+                storeSearch_->ready = false;
+                if (storeSearch_->query == text_) {
+                    storeText_ = text_;
+                    storeFound_ = storeSearch_->results;
+                    apply = true;
+                }
+            }
+        }
+        if (apply && !liveMode_) refresh();
+        if (!liveMode_ && hasText(text_) && storeText_ != text_ && SDL_GetTicks() - typedAt_ > 600) {
+            bool running;
+            {
+                std::lock_guard<std::mutex> lock(storeSearch_->mutex);
+                running = storeSearch_->running;
+            }
+            if (!running) startStoreSearch();
+        }
+    }
     std::vector<Catalog::GlobalResult> results;
     bool finished;
     {
@@ -209,6 +340,7 @@ void GlobalSearchController::update() {
     for (auto& r : results) {
         if (!consoleKey().empty() && r.consoleKey != consoleKey()) continue;
         if (!site().empty() && r.sources.front().site != site()) continue;
+        if (ownedOnly() && !isOwnedStoreResult(r)) continue;
         kept.push_back(std::move(r));
     }
     // The catalog's results stay until the sites have some (or have all answered).
@@ -229,6 +361,7 @@ void GlobalSearchController::openFilters() {
 void GlobalSearchController::openPulldown() {
     if (sheetFocus_ == 0) { pullOptions_ = consoleOptions(); pullIdx_ = consoleIdx_; }
     else if (sheetFocus_ == 1) { pullOptions_ = siteOptions(); pullIdx_ = siteIdx_; }
+    else if (sheetFocus_ == 3) { pullOptions_ = showOptions(); pullIdx_ = ownedIdx_; }
     else { pullOptions_ = sortOptions(); pullIdx_ = sortIdx_; }
     pulldown_ = true;
     pullScroll_.reset();
@@ -241,6 +374,7 @@ void GlobalSearchController::choose(int option) {
         consoleIdx_ = option;
         if (consoleIdx_ > 0) console_.clear();
     } else if (sheetFocus_ == 1) siteIdx_ = option;
+    else if (sheetFocus_ == 3) ownedIdx_ = option;
     else sortIdx_ = option;
     pulldown_ = false;
     refresh();
@@ -263,7 +397,7 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
         std::string before = text_;
         bool open = true;
         keyboard_.handleInput(e, text_, open);
-        if (text_ != before) refresh();
+        if (text_ != before) { typedAt_ = SDL_GetTicks(); liveMode_ = false; refresh(); }
         if (!open) { mode_ = Mode::Browsing; keyboardOpen_ = false; focus_ = Focus::Results; }
         return true;
     }
@@ -514,6 +648,7 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
     if (consoleIdx_ > 0) ++active;
     if (siteIdx_ > 0) ++active;
     if (sortIdx_ > 0) ++active;
+    if (ownedIdx_ > 0) ++active;
     const std::string label = active ? "Filters \xC2\xB7 " + std::to_string(active) : "Filters";
     const ui::ButtonKind kind = portrait ? ui::ButtonKind::Icon : ui::ButtonKind::Secondary;
     const int bw = ui::ButtonWidth(kind, Icon::Tune, label);
@@ -595,13 +730,13 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     }
     if (mode_ != Mode::Filters) return;
 
-    static const char* const labels[kSheetFields] = {"Console", "Site", "Sort"};
+    static const char* const labels[kSheetFields] = {"Console", "Site", "Sort", "Show"};
     if (pulldown_) {
         // The field's options in the sheet: a tap outside goes back to the fields.
         const int n = (int)pullOptions_.size();
         const SDL_Rect area = ui::Sheet(r, labels[sheetFocus_], "", ui::SheetOptionsHeight(n), kTapBase + kTapClosePull,
                                         kTapBase + kTapPanel);
-        const int chosen = sheetFocus_ == 0 ? consoleIdx_ : sheetFocus_ == 1 ? siteIdx_ : sortIdx_;
+        const int chosen = sheetFocus_ == 0 ? consoleIdx_ : sheetFocus_ == 1 ? siteIdx_ : sheetFocus_ == 3 ? ownedIdx_ : sortIdx_;
         ui::SheetOptions(r, area, pullOptions_, pullIdx_, chosen, kTapBase + kTapOption, pullScroll_);
         ui::HintBar(r, {{"DPAD", "Choose"}, {"LR", "Jump"}, {"A", "Select"}, {"B", "Cancel"}});
         return;
@@ -610,7 +745,8 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     const int rowH = ui::SheetRowHeight(), gap = ui::SheetRowGap();
     const int contentH = ui::SheetRowsHeight(kSheetFields) + ui::space::s5 + ui::Kit().buttonH;
     const SDL_Rect area = ui::Sheet(r, "Filters", "Apply to every site", contentH, kTapBase + kTapOutside, kTapBase + kTapPanel);
-    const std::string values[kSheetFields] = {consoleOptions()[consoleIdx_], siteOptions()[siteIdx_], sortOptions()[sortIdx_]};
+    const std::string values[kSheetFields] = {consoleOptions()[consoleIdx_], siteOptions()[siteIdx_], sortOptions()[sortIdx_],
+                                              showOptions()[ownedIdx_]};
     sortSegmented_ = ui::SheetSegmentedFits(labels[2], sortOptions(), area.w);
     for (int i = 0; i < kSheetFields; ++i) {
         const SDL_Rect row{area.x, area.y + i * (rowH + gap), area.w, rowH};

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "../utils/include/UiUtils.h"
+#include "../stores/StoreGame.h"
 
 struct GameDetailField {
     std::string label;
@@ -44,4 +45,8 @@ struct GameDetails {
     std::string consoleName; 
     std::string mappedFolder; // persistent resolved folder mapping for console
     std::vector<GameDetailField> fields;
+    // A PC store's game (store sources, Library): the page has Play (installed), Install (owned,
+    // the launcher can install it) or Store page instead of Download.
+    bool isStore = false;
+    Stores::StoreGame store;
 };

@@ -17,6 +17,7 @@
 #include "../src/stores/StoreLibrary.h"
 #include "../src/stores/Vdf.h"
 #include "../src/stores/WindowsStores.h"
+#include "../src/stores/StoreCatalog.h"
 #include "../src/app/libraryScreen/LibraryModel.h"
 
 static int failures = 0;
@@ -434,6 +435,88 @@ static void testWindows(const std::string& tmp) {
     CHECK(ReadWindowsRegistry().steamPath.empty());   // not Windows: no registry
 }
 
+// Whole-store search: the stores' answers (shaped as they send them), matching the library.
+static void testCatalog() {
+    const auto steam = ParseSteamSearch(
+        "{\"total\":2,\"items\":[{\"type\":\"app\",\"name\":\"Hades\",\"id\":1145360,\"price\":{\"currency\":\"USD\",\"initial\":2499,\"final\":2499},"
+        "\"tiny_image\":\"https://x/capsule.jpg\"},{\"type\":\"app\",\"name\":\"Hades II\",\"id\":1145350},{\"type\":\"sub\",\"name\":\"Bundle\",\"id\":5}]}");
+    CHECK(steam.size() == 2 && steam[0].id == "1145360" && steam[0].title == "Hades" && !steam[0].owned);
+    CHECK(steam[0].price == "$24.99" && steam[0].storeUri == "https://store.steampowered.com/app/1145360/");
+    CHECK(steam[0].coverUrl.find("/1145360/library_600x900.jpg") != std::string::npos && steam[1].price.empty());
+
+    const auto gog = ParseGogCatalog(
+        "{\"pages\":1,\"productCount\":2,\"products\":[{\"id\":\"1207658924\",\"slug\":\"unreal_gold\",\"title\":\"Unreal Gold\","
+        "\"coverVertical\":\"https://images.gog-statics.com/a.jpg\",\"price\":{\"final\":\"$9.99\",\"base\":\"$9.99\"},"
+        "\"productType\":\"game\",\"storeLink\":\"https://www.gog.com/en/game/unreal_gold\"},"
+        "{\"id\":\"2\",\"title\":\"A DLC\",\"productType\":\"dlc\",\"storeLink\":\"https://www.gog.com/en/game/x\"}]}");
+    CHECK(gog.size() == 1 && gog[0].title == "Unreal Gold" && gog[0].price == "$9.99");
+    CHECK(gog[0].storeUri == "https://www.gog.com/en/game/unreal_gold" && gog[0].coverUrl == "https://images.gog-statics.com/a.jpg");
+
+    const auto epic = ParseEpicSearch(
+        "{\"data\":{\"Catalog\":{\"searchStore\":{\"elements\":[{\"title\":\"Hades\",\"id\":\"a7b1c2\",\"namespace\":\"min\","
+        "\"productSlug\":\"hades/home\",\"keyImages\":[{\"type\":\"Thumbnail\",\"url\":\"https://cdn/t.jpg\"},"
+        "{\"type\":\"OfferImageTall\",\"url\":\"https://cdn/tall.jpg\"}],\"catalogNs\":{\"mappings\":[{\"pageSlug\":\"hades\",\"pageType\":\"productHome\"}]},"
+        "\"price\":{\"totalPrice\":{\"fmtPrice\":{\"discountPrice\":\"$24.99\"}}}}]}}}}");
+    CHECK(epic.size() == 1 && epic[0].storeUri == "https://store.epicgames.com/p/hades" && epic[0].coverUrl == "https://cdn/tall.jpg");
+    CHECK(epic[0].price == "$24.99");
+    CHECK(EpicSearchBody("a \"b\"", 5).find("\"keywords\":\"a \\\"b\\\"\"") != std::string::npos);
+
+    const auto itch = ParseItchSearch(
+        "<div class=\"game_grid_widget\"><div data-game_id=\"1234\" class=\"game_cell has_cover\"><a class=\"thumb_link game_link\" "
+        "href=\"https://maddy.itch.io/celeste-classic\"><div class=\"game_thumb\"><img data-lazy_src=\"https://img.itch.zone/c.png\"/></div></a>"
+        "<div class=\"game_cell_data\"><div class=\"game_title\"><a class=\"title game_link\" href=\"https://maddy.itch.io/celeste-classic\">"
+        "Celeste Classic</a></div></div></div>"
+        "<div data-game_id=\"99\" class=\"game_cell\"><a class=\"title game_link\" href=\"https://evil.example/x\">Elsewhere</a>"
+        "<div class=\"price_value\">$4.99</div></div></div>");
+    CHECK(itch.size() == 2 && itch[0].id == "1234" && itch[0].title == "Celeste Classic");
+    CHECK(itch[0].storeUri == "https://maddy.itch.io/celeste-classic" && itch[0].coverUrl == "https://img.itch.zone/c.png");
+    CHECK(itch[1].storeUri.empty() && itch[1].price == "$4.99");   // a link off itch.io isn't kept
+
+    CHECK(TitleKey("Assassin\xE2\x80\x99s Creed\xC2\xAE Origins") == TitleKey("assassins creed origins"));
+    CHECK(TitleKey("DOOM \xE2\x80\x93 Eternal!") == "doom eternal");
+
+    // The library: Hades owned and installed on Steam (with another cover), Portal 2 owned.
+    StoreGame hades;
+    hades.store = "steam"; hades.id = "1145360"; hades.title = "Hades"; hades.installed = true;
+    hades.playUri = "steam://rungameid/1145360"; hades.coverPath = "/covers/hades.jpg";
+    StoreGame portal = hades;
+    portal.id = "620"; portal.title = "Portal 2"; portal.installed = false; portal.installUri = "steam://install/620";
+    portal.coverPath = "";
+    const std::vector<StoreGame> lib = {hades, portal};
+    CHECK(LibraryMatches(lib, "steam", "hades").size() == 1 && LibraryMatches(lib, "steam", "").size() == 2);
+    CHECK(LibraryMatches(lib, "gog", "").empty() && LibraryMatches(lib, "", "portal 2").size() == 1);
+    const auto merged = WithLibrary(steam, LibraryMatches(lib, "steam", "hades"));
+    CHECK(merged.size() == 2 && merged[0].id == "1145360" && merged[0].owned && merged[0].installed);
+    CHECK(merged[0].playUri == "steam://rungameid/1145360" && merged[0].coverPath == "/covers/hades.jpg");
+    CHECK(merged[0].storeUri == "https://store.steampowered.com/app/1145360/" && merged[0].price == "$24.99");
+    CHECK(!merged[1].owned && merged[1].playUri.empty());
+    // By title when the ids differ (Epic's offer id vs the launcher's app name).
+    StoreGame epicLib;
+    epicLib.store = "epic"; epicLib.id = "Min"; epicLib.title = "Hades"; epicLib.installed = true; epicLib.playUri = "heroic://launch?appName=Min";
+    const auto em = WithLibrary(epic, {epicLib});
+    CHECK(em.size() == 1 && em[0].owned && em[0].playUri == "heroic://launch?appName=Min" && em[0].storeUri == "https://store.epicgames.com/p/hades");
+
+    std::string st, id;
+    CHECK(StoreLink(hades) == "store:steam:1145360" && ParseStoreLink("store:steam:1145360", st, id) && st == "steam" && id == "1145360");
+    CHECK(!ParseStoreLink("https://x", st, id));
+    Remember(steam);
+    StoreGame found;
+    CHECK(Find("store:steam:1145350", found) && found.title == "Hades II" && !found.owned);
+    CHECK(!Find("store:steam:42", found));
+
+    const auto sd = ParseSteamDetails(
+        "{\"1145360\":{\"success\":true,\"data\":{\"type\":\"game\",\"name\":\"Hades\",\"short_description\":\"Defy the god of the dead &amp; <b>escape</b>.\","
+        "\"header_image\":\"https://x/header.jpg\",\"developers\":[\"Supergiant Games\"],\"publishers\":[\"Supergiant Games\"],"
+        "\"genres\":[{\"id\":\"1\",\"description\":\"Action\"},{\"id\":\"25\",\"description\":\"Adventure\"}],"
+        "\"release_date\":{\"coming_soon\":false,\"date\":\"17 Sep, 2020\"},\"price_overview\":{\"final_formatted\":\"$24.99\"}}}}", "1145360");
+    CHECK(sd.about == "Defy the god of the dead & escape." && sd.developer == "Supergiant Games" && sd.genre == "Action, Adventure");
+    CHECK(sd.releaseDate == "17 Sep, 2020" && sd.price == "$24.99" && sd.image == "https://x/header.jpg");
+    const auto gd = ParseGogDetails("{\"id\":1207658924,\"title\":\"Unreal Gold\",\"release_date\":\"1998-05-22T00:00:00+0300\","
+                                    "\"images\":{\"background\":\"//images.gog.com/bg.jpg\"},\"description\":{\"lead\":\"<p>The classic.</p>\",\"full\":\"x\"}}");
+    CHECK(gd.about == "The classic." && gd.releaseDate == "1998-05-22" && gd.image == "https://images.gog.com/bg.jpg");
+    CHECK(CatalogSearchable("steam") && CatalogSearchable("itch") && !CatalogSearchable("ea") && !CatalogSearchable("ubisoft"));
+}
+
 int main() {
     char tmpl[] = "/tmp/plunder-stores-XXXXXX";
     const char* tmp = mkdtemp(tmpl);
@@ -444,6 +527,7 @@ int main() {
     testHeroic(tmp);
     testLutris(tmp);
     testWindows(tmp);
+    testCatalog();
     testMerge();
     testUris();
     testTabs();

@@ -105,7 +105,8 @@ namespace UiUtils {
                          SdCard = 0xe623, Hub = 0xe9f4, Close = 0xe5cd, Tune = 0xe429, Search = 0xe8b6,
                          Fullscreen = 0xe5d0, Photos = 0xe413, Schedule = 0xe8b5, Downloading = 0xf001,
                          Language = 0xe894, Movie = 0xe02c, Category = 0xe574, ChevronLeft = 0xe5cb,
-                         ChevronRight = 0xe5cc, ExpandMore = 0xe5cf, Info = 0xe88e, Settings = 0xe8b8, Home = 0xe88a, ExitToApp = 0xe879;
+                         ChevronRight = 0xe5cc, ExpandMore = 0xe5cf, Info = 0xe88e, Settings = 0xe8b8, Home = 0xe88a, ExitToApp = 0xe879,
+                         ViewList = 0xe8ef, ViewModule = 0xe8f0, ViewCarousel = 0xe8eb;
     }
     void DrawIcon(SDL_Renderer* renderer, Uint32 codepoint, int cx, int cy, int size, SDL_Color color);
 

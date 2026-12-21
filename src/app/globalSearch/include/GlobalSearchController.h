@@ -107,8 +107,21 @@ private:
         std::vector<Catalog::GlobalResult> results;
     };
 
+    // The PC stores' whole-catalog search, beside the catalog's results: asked a moment after the
+    // typing stops, on a worker (one at a time); the results stay for that text.
+    struct StoreState {
+        std::mutex mutex;
+        bool running = false;
+        bool ready = false;
+        std::string query;
+        std::vector<Catalog::GlobalResult> results;
+    };
+
     void refresh();
     void startLive();
+    void startStoreSearch();
+    std::vector<Catalog::GlobalResult> storeResults() const;   // for the current text and filters
+    bool ownedOnly() const { return ownedIdx_ > 0; }
     void applyResults(const std::vector<Catalog::GlobalResult>& results, bool live, bool update = false);
     void applyItems(std::vector<ListItem> items, size_t sites, bool update = false);
     void rebuildChips();
@@ -123,6 +136,7 @@ private:
     std::vector<std::string> consoleOptions() const;
     std::vector<std::string> siteOptions() const;
     static const std::vector<std::string>& sortOptions();
+    static const std::vector<std::string>& showOptions();
 
     ApplyFn apply_;
     Mode mode_ = Mode::Typing;
@@ -144,9 +158,10 @@ private:
     std::vector<Catalog::ConsoleGroup> groups_;   // the catalog's consoles (the sheet's Console)
     std::vector<std::string> sites_;
     int consoleIdx_ = 0, siteIdx_ = 0, sortIdx_ = 0;
+    int ownedIdx_ = 0;            // Show: 0 All games, 1 Owned games (PC store games the user owns)
 
     // Filters sheet
-    int sheetFocus_ = 0;          // 0 console, 1 site, 2 sort, 3 live search, 4 done
+    int sheetFocus_ = 0;          // 0 console, 1 site, 2 sort, 3 show, 4 live search, 5 done
     bool pulldown_ = false;
     int pullIdx_ = 0;
     std::vector<std::string> pullOptions_;
@@ -158,4 +173,8 @@ private:
     std::vector<std::string> liveFailed_;
     int liveDone_ = 0, liveTotal_ = 0;
     std::shared_ptr<LiveState> live_ = std::make_shared<LiveState>();
+    std::shared_ptr<StoreState> storeSearch_ = std::make_shared<StoreState>();
+    std::string storeText_;           // the text the store results are for ("" = none yet)
+    std::vector<Catalog::GlobalResult> storeFound_;
+    Uint32 typedAt_ = 0;              // when the text last changed (the store search waits for a pause)
 };

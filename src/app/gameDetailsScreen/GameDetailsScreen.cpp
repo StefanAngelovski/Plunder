@@ -26,6 +26,7 @@
 #include "../sitesScreen/ConsolesScreen.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "GamePageLayout.h"
+#include "../../stores/StoreLibrary.h"
 #include <set>
 
 GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* iconTexture)
@@ -129,6 +130,7 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
 // 10 Cancel the download, 29 Trailer, 35 the console it's saved for, 36 Download by torrent.
 void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
     if (removing()) return;   // the buttons wait for the removal to finish
+    if (details.isStore && (id == 0 || id == 37)) { runStoreAction(id == 37); return; }
     switch (id) {
         case 3: confirmRemove_ = true; break;
         case 9: case 10: {
@@ -153,6 +155,26 @@ void GameDetailsScreen::activate(int id, MenuSystem& menuSystem) {
         }
         default: pressAction(menuSystem); break;
     }
+}
+
+// A store game's button: Play / Install through its launcher, or the store page (`storePage`, or
+// when that's all there is). The label says "Starting…" for a few seconds; a failure pops up.
+void GameDetailsScreen::runStoreAction(bool storePage) {
+    const Stores::StoreGame& g = details.store;
+    std::string uri, status;
+    if (!storePage && g.installed && !g.playUri.empty()) { uri = g.playUri; status = "Starting" + std::string("\xE2\x80\xA6"); }
+    else if (!storePage && g.owned && !g.installUri.empty()) { uri = g.installUri; status = "Opening " + (g.via.empty() ? Stores::StoreName(g.store) : g.via) + "\xE2\x80\xA6"; }
+    else { uri = g.storeUri; status = "Opening" + std::string("\xE2\x80\xA6"); }
+    if (uri.empty()) return;
+    std::string error;
+    if (!Stores::Launch(uri, error)) {
+        downloadPopupTitle = "Couldn't open " + g.title;
+        downloadPopupMessage = error;
+        showDownloadPopup = true;
+        return;
+    }
+    storeStatus_ = status;
+    storeStatusAt_ = SDL_GetTicks();
 }
 
 // Moves the controller to a row of the page and scrolls it into view.
