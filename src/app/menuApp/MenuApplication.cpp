@@ -157,6 +157,7 @@ bool MenuApplication::initialize() {
     window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH, Platform::WindowFlags());
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
     if (window) Platform::AttachWindow(window);   // Linux: the built-in browser
+    if (window) Platform::AttachTitleBar(window);   // Windows: the top bar is the title bar
     updateLayoutSize();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     font = ui::Font(ui::Style::Body);
@@ -1202,7 +1203,9 @@ void MenuApplication::setupScreens() {
     });
     menuSystem->setTabTargets({{"Home", 0}, {"Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Settings", 6}});
     // A PC window: the same destinations across the top (Settings and Exit as round buttons on the right).
-    menuSystem->setTopTargets({{"Home", 0}, {"Rom Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Library", 4}, {"Artwork", 5}}, {6, 7}, 3);
+    // Windows: the top bar's own close button quits, so no Exit button beside Settings.
+    menuSystem->setTopTargets({{"Home", 0}, {"Rom Sites", 1}, {"Search", 2}, {"Downloads", 3}, {"Library", 4}, {"Artwork", 5}},
+                              Platform::OwnTitleBar() ? std::vector<int>{6} : std::vector<int>{6, 7}, 3);
     menuSystem->setMenuStatus([this]() {
         const Downloads::Summary sm = downloads_->summary();
         if (sm.active <= 0) return std::string();

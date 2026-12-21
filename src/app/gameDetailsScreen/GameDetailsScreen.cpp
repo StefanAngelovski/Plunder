@@ -376,7 +376,7 @@ void GameDetailsScreen::passHostCheck() {
     if (hostCheckOpen_) return;
     if (!Platform::CanVerifyInBrowser()) {
         showDownloadPopup = true;
-        downloadPopupMessage = "This download needs a check that only works in the Android app.";
+        downloadPopupMessage = "This download needs a browser check that only the Android and Linux apps can do.";
         return;
     }
     hostCheckOpen_ = true;

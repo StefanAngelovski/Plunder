@@ -4,6 +4,7 @@
 #include "../ui/Prefs.h"
 
 struct SDL_Window;
+struct SDL_Rect;
 union SDL_Event;
 
 // Everything that differs between the operating systems Plunder ships for.
@@ -69,6 +70,18 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
 void AttachWindow(SDL_Window* window);
 void PumpWeb();
 bool WebTakesEvent(const SDL_Event& e);
+
+// Windows (WinTitleBar.cpp): the window has no system title bar, and the desktop top bar takes its
+// place (it drags the window, and draws minimise, maximise and close). AttachTitleBar after creating
+// the window; SetTitleBar each frame the top bar draws, with its height and its clickable parts in
+// window coordinates (height 0 = no top bar: the system frame comes back). Elsewhere
+// OwnTitleBar() is false and the rest do nothing.
+enum class TitleButton { Minimise, Maximise, Close };
+bool OwnTitleBar();
+void AttachTitleBar(SDL_Window* window);
+void SetTitleBar(int height, const std::vector<SDL_Rect>& buttons);
+void TitleBarButton(TitleButton button);
+bool TitleBarMaximised();
 
 // Game trailers (PlatformTrailer.cpp). Android plays them over the app (YouTube's
 // embed player, or a video file); other systems can't play video.

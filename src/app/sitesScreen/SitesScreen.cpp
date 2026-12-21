@@ -6,6 +6,7 @@
 #include "../../ui/Layout.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
+#include "../../scraper/Sites.h"
 #include "../../utils/include/ImageLoader.h"
 #include "../../utils/include/Theme.h"
 
@@ -120,10 +121,15 @@ void SitesScreen::render(SDL_Renderer* r, TTF_Font*) {
     hero_.render(r, [&](int, SDL_Rect box, bool f) { drawHero(r, box, f && !inGrid_); });
 
     const int gridTop = heroTop + sm.heroH + 2 * lift;
-    const int bottom = H - L.footerH;
+    // A site this build lacks (Windows: FitGirl) is named under the cards, with why.
+    static const std::string missing = Sites::MissingSitesNote();
+    TTF_Font* nf = ui::Font(ui::Style::Caption);
+    const int noteH = missing.empty() || !nf ? 0 : TextHeight(nf) + L.gap / 2;
+    const int bottom = H - L.footerH - noteH;
     grid_.layout(SDL_Rect{M - lift, gridTop, W - 2 * M + 2 * lift, std::max(sm.grid.cardH, bottom - gridTop)}, sm.grid,
                  (int)info_.sites.size());
     grid_.render(r, [&](int i, SDL_Rect box, bool f) { drawSite(r, i, box, f && inGrid_); });
+    if (noteH) DrawText(r, nf, Ellipsize(nf, missing, W - 2 * M), M, bottom + L.gap / 4, lo());
 
     ui::HintBar(r, {{"A", "Open"}, {"B", "Back"}});
 }

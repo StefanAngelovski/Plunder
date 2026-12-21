@@ -38,4 +38,12 @@ std::string LogoPath(const std::string& id) {
     return "";
 }
 
+std::string MissingSitesNote() {
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    return "FitGirl isn't in the Windows app yet: its downloads need a browser check that only the Linux and Android apps can do.";
+#else
+    return "";
+#endif
+}
+
 }  // namespace Sites

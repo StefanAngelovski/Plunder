@@ -6,6 +6,7 @@
 #include "../downloadsScreen/DownloadsOverlay.h"
 #include "../globalSearch/include/GlobalSearchController.h"
 #include "../../ui/Layout.h"
+#include "../../platform/Platform.h"
 #include "../../ui/Tokens.h"
 #include "../../utils/include/Theme.h"
 #include "../../utils/include/UiUtils.h"
@@ -15,7 +16,7 @@
 // every screen's range and below the keyboard's (see ui::kChromeTapBase; ListScreen.cpp checks its own).
 static_assert(GlobalSearchController::kTapBase + 1000000 <= ui::kChromeTapBase, "touch id ranges meet");
 static_assert(ui::TabBar::kTouchTab + 100 <= KeyboardMath::kTapKeys, "touch id ranges meet");
-static_assert(ui::TopBar::kTouchStatus < ui::TabBar::kTouchTab + 100, "the top bar's ids stay in the chrome's range");
+static_assert(ui::TopBar::kTouchClose < ui::TabBar::kTouchTab + 100, "the top bar's ids stay in the chrome's range");
 static_assert(ui::GuideMenu::kTouchScrim - 1 >= ui::kChromeTapBase, "the Guide menu's panel id is in the chrome's range");
 
 MenuSystem::MenuSystem(SDL_Renderer* r, TTF_Font* f) : renderer(r), font(f) {}
@@ -74,6 +75,10 @@ void MenuSystem::render() {
         UiUtils::SetScreenSize(screenW, screenH + bar);
         top_.draw(renderer, guide_.items(), activeItem());
     }
+    // Windows: no top bar, the system frame moves the window; the menu open over the bar, nothing in
+    // it moves the window (its items take the clicks).
+    if (bar <= 0) Platform::SetTitleBar(0, {});
+    else if (guide_.isOpen()) Platform::SetTitleBar(1 << 20, {SDL_Rect{0, 0, 1 << 20, 1 << 20}});
     tabs_.draw(renderer, guide_.items(), activeTab());   // draws nothing unless portrait without a controller
     if (guide_.isOpen()) guide_.draw(renderer);
     if (bar > 0) UiUtils::SetScreenSize(screenW, screenH);
@@ -139,6 +144,7 @@ void MenuSystem::handleTap(int id) {
     if (guide_.isOpen()) { openMenuItem(guide_.handleTap(id)); return; }
     const int tab = tabs_.handleTap(id);
     if (tab >= 0) { openMenuItem(tab); return; }
+    if (top_.handleWindowTap(id)) return;   // Windows: minimise, maximise, close
     const int top = top_.handleTap(id);
     if (top >= 0) { openMenuItem(top); return; }
     if (!screenStack.empty()) screenStack.back()->handleTap(id, *this);

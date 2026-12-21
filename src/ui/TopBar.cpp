@@ -10,6 +10,7 @@
 #include "Type.h"
 #include "../utils/include/Theme.h"
 #include "../utils/include/Touch.h"
+#include "../platform/Platform.h"
 
 namespace ui {
 using namespace UiUtils;
@@ -60,6 +61,7 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
     const SDL_Color idle = Mix(T.textSecondary, T.textPrimary, 0.45f);
     const int W = SCREEN_W, M = Layout().marginX, cy = h / 2;
     const SDL_Point mouse = mouseAt(r);
+    std::vector<SDL_Rect> clickable;   // what takes clicks (Windows: the rest drags the window)
     auto hovered = [&](const SDL_Rect& b) { return SDL_PointInRect(&mouse, &b); };
 
     // The bar: the page colour, darker, with a hairline under it (the desktop Home mockup).
@@ -129,11 +131,41 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
         }
         if (focus_ == (int)i) DrawFocusRing(r, b, pillH / 2, accent, 2, 2);
         Touch::AddItem(SDL_Rect{b.x, 0, b.w, h}, kTouchTab + (int)i);
+        clickable.push_back(SDL_Rect{b.x, 0, b.w, h});
         x += w + tabGap;
     }
 
-    // Right, from the edge: the round buttons (Settings, Exit), the status pill, the clock.
+    // Right, from the edge: Windows' window buttons, the round buttons (Settings, Exit), the status
+    // pill, the clock.
     int right = W - M;
+    SDL_Window* window = SDL_RenderGetWindow(r);
+    const bool windowButtons = Platform::OwnTitleBar() && window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+    if (windowButtons) {
+        const int bw = h * 3 / 4, s = std::max(8, h / 6), t = std::max(1, h / 40);
+        const SDL_Color ink = T.textPrimary;
+        const int ids[3] = {kTouchMinimise, kTouchMaximise, kTouchClose};
+        for (int k = 0; k < 3; ++k) {
+            const SDL_Rect b{W - (3 - k) * bw, 0, bw, h - 1};
+            const int bx = b.x + bw / 2;
+            const bool over = hovered(b);
+            if (over) FillRoundedRect(r, b, 0, k == 2 ? SDL_Color{196, 43, 28, 255} : WithAlpha(T.textPrimary, 22));
+            if (k == 0) {
+                FillRoundedRect(r, SDL_Rect{bx - s / 2, cy, s, t}, 0, ink);
+            } else if (k == 1 && Platform::TitleBarMaximised()) {   // restore: two squares, one behind
+                const int f = s * 4 / 5, o = s - f;
+                StrokeRoundedRect(r, SDL_Rect{bx - s / 2, cy - s / 2 + o, f, f}, 1, t, ink);
+                FillRoundedRect(r, SDL_Rect{bx - s / 2 + o, cy - s / 2, f, t}, 0, ink);
+                FillRoundedRect(r, SDL_Rect{bx - s / 2 + s - t, cy - s / 2, t, f}, 0, ink);
+            } else if (k == 1) {
+                StrokeRoundedRect(r, SDL_Rect{bx - s / 2, cy - s / 2, s, s}, 1, t, ink);
+            } else {
+                DrawIcon(r, Icon::Close, bx, cy, s * 3 / 2, over ? SDL_Color{255, 255, 255, 255} : ink);
+            }
+            Touch::AddItem(b, ids[k]);
+            clickable.push_back(b);
+        }
+        right = W - 3 * bw - space::s3;
+    }
     for (int k = (int)buttons_.size() - 1; k >= 0; --k) {
         const int mi = buttons_[k];
         if (mi < 0 || mi >= (int)items.size()) continue;
@@ -143,16 +175,43 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
         DrawIcon(r, items[mi].icon, b.x + btnD / 2, cy, iconSz, on ? accent : T.textPrimary);
         if (focus_ == (int)tabs_.size() + k) DrawFocusRing(r, b, btnD / 2, accent, 2, 2);
         Touch::AddItem(SDL_Rect{b.x - 4, 0, btnD + 8, h}, kTouchTab + (int)tabs_.size() + k);
+        clickable.push_back(SDL_Rect{b.x - 4, 0, btnD + 8, h});
         right = b.x - space::s2;
     }
     if (statusW) {
         const SDL_Rect pr = Pill(r, right - statusW, cy - Kit().pillH / 2, status, accent);
         Touch::AddItem(SDL_Rect{pr.x - 4, 0, pr.w + 8, h}, kTouchStatus);
+        clickable.push_back(SDL_Rect{pr.x - 4, 0, pr.w + 8, h});
         right = pr.x - space::s3;
     } else {
         right -= space::s2;
     }
     DrawText(r, cf, clock, right - TextWidth(cf, clock), cy - TextHeight(cf) / 2, Mix(T.textSecondary, T.textPrimary, 0.3f));
+
+    // Windows: the rest of the bar moves the window (in window coordinates, as the mouse has them).
+    if (Platform::OwnTitleBar()) {
+        float sx = 1, sy = 1;
+        SDL_Rect vp{0, 0, 0, 0};
+        SDL_RenderGetScale(r, &sx, &sy);
+        SDL_RenderGetViewport(r, &vp);
+        auto toWindow = [&](const SDL_Rect& a) {
+            const int x0 = (int)((a.x + vp.x) * sx), y0 = (int)((a.y + vp.y) * sy);
+            const int x1 = (int)((a.x + a.w + vp.x) * sx + 0.999f), y1 = (int)((a.y + a.h + vp.y) * sy + 0.999f);
+            return SDL_Rect{x0, y0, x1 - x0, y1 - y0};
+        };
+        std::vector<SDL_Rect> buttons;
+        for (const SDL_Rect& a : clickable) buttons.push_back(toWindow(a));
+        const SDL_Rect bar = toWindow(SDL_Rect{0, 0, W, h});
+        Platform::SetTitleBar(bar.y + bar.h, buttons);
+    }
+}
+
+bool TopBar::handleWindowTap(int id) const {
+    if (id == kTouchMinimise) Platform::TitleBarButton(Platform::TitleButton::Minimise);
+    else if (id == kTouchMaximise) Platform::TitleBarButton(Platform::TitleButton::Maximise);
+    else if (id == kTouchClose) Platform::TitleBarButton(Platform::TitleButton::Close);
+    else return false;
+    return true;
 }
 
 int TopBar::handleTap(int id) const {

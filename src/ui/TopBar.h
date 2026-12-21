@@ -22,6 +22,10 @@ public:
     static constexpr int kMaxTabs = 40;
     // The downloads status pill (opens Downloads).
     static constexpr int kTouchStatus = kTouchTab + kMaxTabs;
+    // Windows' minimise, maximise / restore and close, at the right end (Platform::OwnTitleBar).
+    static constexpr int kTouchMinimise = kTouchStatus + 1;
+    static constexpr int kTouchMaximise = kTouchStatus + 2;
+    static constexpr int kTouchClose = kTouchStatus + 3;
 
     // The tabs on the left, then the round buttons on the right (each a menu item by index).
     void setTabs(std::vector<TabSpec> tabs, std::vector<int> buttons) { tabs_ = std::move(tabs); buttons_ = std::move(buttons); }
@@ -33,6 +37,8 @@ public:
     void draw(SDL_Renderer* renderer, const std::vector<MenuItem>& items, int active);
     // A tap on an id registered by draw(): the Guide menu item to open, or -1.
     int handleTap(int id) const;
+    // A tap on the window buttons (Windows): minimises, maximises / restores or closes; true = it was one.
+    bool handleWindowTap(int id) const;
 
     // Keyboard / D-pad focus (Up from the top of a screen, MenuSystem): one of the tabs, then the
     // round buttons, ringed. focus() starts on `menuItem`'s slot (the first if it has none).
