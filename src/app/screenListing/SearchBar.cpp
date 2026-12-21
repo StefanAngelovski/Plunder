@@ -64,8 +64,8 @@ void SearchBar::renderField(SDL_Renderer* r, SDL_Rect f, bool focusRing) {
     const int tx = f.x + pad + f.h * 18 / 46 + 10, maxW = f.x + f.w - pad - tx;
     const bool empty = text_.empty();
     const int ty = f.y + (f.h - TextHeight(tf)) / 2;
-    if (empty) DrawText(r, tf, Ellipsize(tf, placeholder_, maxW), tx, ty, lo);
-    if (!empty || typing_) keyboard_.drawText(r, tf, text_, SDL_Rect{tx, f.y, maxW, f.h}, t.textPrimary, typing_);
+    if (empty && !OnscreenKeyboard::NativeHint(typing_)) DrawText(r, tf, Ellipsize(tf, placeholder_, maxW), tx, ty, lo);   // Android's box shows it
+    if (!empty || typing_) keyboard_.drawText(r, tf, text_, SDL_Rect{tx, f.y, maxW, f.h}, t.textPrimary, typing_, placeholder_, lo);
 }
 
 int SearchBar::keyboardTop() const { return OnscreenKeyboard::Docked().y; }

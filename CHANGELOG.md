@@ -17,7 +17,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ### Fixes in this update
 
-- **Android: typing in search works again.** Letters typed in the new text box now reach the search: it searches as you type, and the "Search every site" hint no longer shows under your text.
+- **Android: typing in search works again.** Letters typed in the new text box now reach the search: it searches as you type, and the "Search every site" hint goes the moment you type instead of lingering under your text.
 
 ## v4.1.2
 

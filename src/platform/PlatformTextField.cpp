@@ -68,7 +68,7 @@ std::string TakeNativeText() {
 bool HasNativeTextField() { return true; }
 
 void ShowNativeTextField(int x, int y, int w, int h, const std::string& text, bool setText, int textPx, unsigned textArgb,
-                         unsigned accentArgb) {
+                         unsigned accentArgb, const std::string& hint, unsigned hintArgb) {
     // Two reserved, the second used: the first registration returns SDL_USEREVENT itself, which
     // MenuApplication already uses for its own messages (codes 1, 2 = consoles / games loaded),
     // so the box's edits were taken for those and dropped.
@@ -76,11 +76,12 @@ void ShowNativeTextField(int x, int y, int w, int h, const std::string& text, bo
         const Uint32 base = SDL_RegisterEvents(2);
         if (base != (Uint32)-1) g_event = base + 1;
     }
-    callStatic("showTextField", "(IIIILjava/lang/String;ZIII)V", [&](JNIEnv* env, jclass cls, jmethodID id) {
-        jstring t = javaString(env, text);
+    callStatic("showTextField", "(IIIILjava/lang/String;ZIIILjava/lang/String;I)V", [&](JNIEnv* env, jclass cls, jmethodID id) {
+        jstring t = javaString(env, text), hs = javaString(env, hint);
         env->CallStaticVoidMethod(cls, id, (jint)x, (jint)y, (jint)w, (jint)h, t, (jboolean)setText, (jint)textPx,
-                                  (jint)textArgb, (jint)accentArgb);
+                                  (jint)textArgb, (jint)accentArgb, hs, (jint)hintArgb);
         env->DeleteLocalRef(t);
+        env->DeleteLocalRef(hs);
     });
 }
 
@@ -93,7 +94,7 @@ void HideNativeTextField() {
 }
 #else
 bool HasNativeTextField() { return false; }
-void ShowNativeTextField(int, int, int, int, const std::string&, bool, int, unsigned, unsigned) {}
+void ShowNativeTextField(int, int, int, int, const std::string&, bool, int, unsigned, unsigned, const std::string&, unsigned) {}
 void FocusNativeTextField() {}
 void HideNativeTextField() {}
 #endif

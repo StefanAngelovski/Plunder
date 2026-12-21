@@ -87,8 +87,10 @@ void HideInlineTrailer();
 // Each edit comes back as an SDL event of type NativeTextEvent() with code kNativeTextChanged (the
 // text: TakeNativeText) or kNativeTextDone (Enter / Search / Back).
 bool HasNativeTextField();
+// `hint` shows while the box is empty (in hintArgb), drawn by Android so it goes the moment a
+// letter is typed.
 void ShowNativeTextField(int x, int y, int w, int h, const std::string& text, bool setText, int textPx, unsigned textArgb,
-                         unsigned accentArgb);
+                         unsigned accentArgb, const std::string& hint, unsigned hintArgb);
 void FocusNativeTextField();   // brings the keyboard back
 void HideNativeTextField();
 unsigned NativeTextEvent();     // 0 until a field was shown

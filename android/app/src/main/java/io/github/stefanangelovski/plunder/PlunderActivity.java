@@ -480,10 +480,11 @@ public class PlunderActivity extends SDLActivity {
             || KeyEvent.isGamepadButton(event.getKeyCode());
     }
 
-    public static void showTextField(int x, int y, int w, int h, String text, boolean setText, int textPx, int color, int accent) {
+    public static void showTextField(int x, int y, int w, int h, String text, boolean setText, int textPx, int color, int accent,
+                                     String hint, int hintColor) {
         final PlunderActivity activity = (PlunderActivity) mSingleton;
         if (activity == null) return;
-        activity.runOnUiThread(() -> activity.openTextField(x, y, w, h, text, setText, textPx, color, accent));
+        activity.runOnUiThread(() -> activity.openTextField(x, y, w, h, text, setText, textPx, color, accent, hint, hintColor));
     }
 
     public static void focusTextField() {
@@ -505,7 +506,8 @@ public class PlunderActivity extends SDLActivity {
         if (imm != null) v.post(() -> imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT));
     }
 
-    private void openTextField(int x, int y, int w, int h, String text, boolean setText, int textPx, int color, int accent) {
+    private void openTextField(int x, int y, int w, int h, String text, boolean setText, int textPx, int color, int accent,
+                               String hint, int hintColor) {
         if (w <= 0 || h <= 0) return;
         boolean opening = textField == null;
         if (opening) {
@@ -552,6 +554,8 @@ public class PlunderActivity extends SDLActivity {
         }
         textField.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx);
         textField.setTextColor(color);
+        textField.setHint(hint);                 // Plunder's own hint isn't drawn under the box
+        textField.setHintTextColor(hintColor);
         textField.setHighlightColor((accent & 0x00FFFFFF) | 0x66000000);   // the selection: the accent, see-through
         if (Build.VERSION.SDK_INT >= 29) {
             android.graphics.drawable.GradientDrawable caret = new android.graphics.drawable.GradientDrawable();

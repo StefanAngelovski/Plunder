@@ -284,9 +284,9 @@ void OnscreenKeyboard::moveCaret(const std::string& text, SDL_Keycode key) {
 }
 
 int OnscreenKeyboard::drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color,
-                               bool editing) {
+                               bool editing, const std::string& hint, SDL_Color hintColor) {
     using namespace UiUtils;
-    if (editing && Platform::HasNativeTextField() && drawNativeField(r, font, text, area, color))
+    if (editing && Platform::HasNativeTextField() && drawNativeField(r, font, text, area, color, hint, hintColor))
         return std::min(TextWidth(font, text), area.w);
     caretMoves_ = true;
     caret_ = KeyboardMath::ClampCaret(text, caret_);
@@ -323,7 +323,10 @@ int OnscreenKeyboard::drawText(SDL_Renderer* r, TTF_Font* font, const std::strin
     return std::min(textW, area.w);
 }
 
-bool OnscreenKeyboard::drawNativeField(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color) {
+bool OnscreenKeyboard::NativeHint(bool editing) { return editing && Platform::HasNativeTextField(); }
+
+bool OnscreenKeyboard::drawNativeField(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color,
+                                       const std::string& hint, SDL_Color hintColor) {
     int outW = 0, outH = 0, logW = 0, logH = 0;
     if (SDL_GetRendererOutputSize(r, &outW, &outH) != 0) return false;
     SDL_RenderGetLogicalSize(r, &logW, &logH);
@@ -341,7 +344,7 @@ bool OnscreenKeyboard::drawNativeField(SDL_Renderer* r, TTF_Font* font, const st
         if (opening && SDL_IsTextInputActive()) SDL_StopTextInput();   // the box brings its own keyboard
         g_started = false;
         Platform::ShowNativeTextField(px.x, px.y, px.w, px.h, text, setText, textPx, argb(color),
-                                      argb(Theme::getInstance().colors().accentPrimary));
+                                      argb(Theme::getInstance().colors().accentPrimary), hint, argb(hintColor));
         g_nativeAt = at;
         if (setText) nativeText_ = text;
     }

@@ -546,8 +546,9 @@ void GlobalSearchController::renderBar(SDL_Renderer* r, int y) {
         right -= ui::space::s3;
     }
     const bool empty = text_.empty();
-    if (empty) DrawText(r, tf, Ellipsize(tf, "Search every site", right - tx), tx, f.y + (h - TextHeight(tf)) / 2, lo);
-    if (!empty || typing) keyboard_.drawText(r, tf, text_, SDL_Rect{tx, f.y, right - tx, h}, t.textPrimary, typing);
+    const bool nativeHint = OnscreenKeyboard::NativeHint(typing);   // Android's box shows it, and drops it at once
+    if (empty && !nativeHint) DrawText(r, tf, Ellipsize(tf, "Search every site", right - tx), tx, f.y + (h - TextHeight(tf)) / 2, lo);
+    if (!empty || typing) keyboard_.drawText(r, tf, text_, SDL_Rect{tx, f.y, right - tx, h}, t.textPrimary, typing, "Search every site", lo);
 }
 
 // The console chips in one line, scrolled sideways to keep the cursor (or the chosen chip) in

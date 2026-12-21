@@ -53,7 +53,10 @@ public:
     // sideways to keep the caret in view with the caret drawn where it is, and a tap on it moves
     // the caret there; otherwise ellipsized. A field drawn this way also lets Left / Right (and
     // Home / End, and swipes on Android) move the caret; others type at the end. Its drawn width.
-    int drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color, bool editing);
+    int drawText(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color, bool editing,
+                 const std::string& hint = "", SDL_Color hintColor = SDL_Color{0, 0, 0, 0});
+    // Android types in its own text box, which shows the field's hint itself: the field draws none.
+    static bool NativeHint(bool editing);
     // End of a frame (MenuSystem::render): hides the system keyboard if no
     // keyboard was drawn this frame (its screen closed it some other way).
     static void EndFrame();
@@ -75,7 +78,8 @@ private:
     std::vector<int> edges_;          // drawText: each caret position's x in the text...
     std::vector<size_t> offsets_;     // ...and its byte offset
     // Android: the native text box over the field (Platform::ShowNativeTextField) while this one types.
-    bool drawNativeField(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color);
+    bool drawNativeField(SDL_Renderer* r, TTF_Font* font, const std::string& text, SDL_Rect area, SDL_Color color,
+                         const std::string& hint, SDL_Color hintColor);
     std::string nativeText_;          // the text the box has (its own edits, or what we last set)
     void moveAcross(int delta);   // Left / Right, over a run of spaces (one wide key) in one step
     Mode mode;
