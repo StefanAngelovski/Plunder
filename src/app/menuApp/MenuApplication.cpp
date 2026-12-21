@@ -41,6 +41,7 @@
 #include "../../art/ArtPacks.h"
 #include "../../art/MediaStore.h"
 #include "../../art/SteamMedia.h"
+#include "../../stores/StoreLibrary.h"
 
 // All Sites' "has screenshots or a trailer": the art's media indexes (one per console, cached a
 // week). Missing ones are fetched first, for a few seconds at most (one still loading counts as
@@ -182,7 +183,7 @@ bool MenuApplication::initialize() {
     const std::string start = startEnv ? startEnv : "";
     // "downloads" has a longer queue (every state), "downloads-empty" and "library-empty" none, "library"
     // games installed on several consoles.
-    const bool libraryStart = start == "library" || start == "library-remove" || start == "library-removing";
+    const bool libraryStart = start == "library" || start == "library-remove" || start == "library-removing" || start == "library-pc";
     if (fixtures_ && start != "home-new" && start != "home-recent" && start != "downloads-empty" && start != "library-empty")
         downloads_->loadFixture(Platform::AppPath(start == "downloads" ? "fixtures/ui/queue-downloads.json"
                                                   : libraryStart     ? "fixtures/ui/queue-library.json"
@@ -1168,6 +1169,9 @@ void MenuApplication::setupScreens() {
             openGameFromHome(item, cover);
         };
         if (fixtures_) actions.sizeOf = fixtureLibrarySizes();   // the fixture's files don't exist
+        // Sample store games instead of the computer's launchers ("library-empty": none).
+        if (fixtures_ && SDL_getenv("PLUNDER_START") && std::string(SDL_getenv("PLUNDER_START")) != "library-empty")
+            Stores::LoadFixture(Platform::AppPath("fixtures/ui/stores.json"), Platform::AppPath("fixtures/ui"));
         menuSystem->pushScreen(std::make_shared<LibraryScreen>(actions));
     };
     auto openSettings = [this, openArtwork, openPatchNotes]() {
@@ -1232,7 +1236,7 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     if (start == "downloads-empty") start = "downloads";   // the same screen, an empty queue (initialize)
     if (start == "library-empty") start = "library";       // likewise: nothing installed
     // The Library with its Remove confirmation open, or a game's row while it is being removed.
-    if (start == "library-remove" || start == "library-removing") {
+    if (start == "library-remove" || start == "library-removing" || start == "library-pc") {
         destinations.at("library")();
         if (auto lib = std::dynamic_pointer_cast<LibraryScreen>(menuSystem->getCurrentScreen()))
             lib->showForScreenshot(start.substr(8));

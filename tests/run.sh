@@ -30,6 +30,11 @@ g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/app/libraryScreen/LibraryMo
     -o "$out/download_tests" -lcurl -larchive -ljson-c -lpthread
 "$out/download_tests"
 
+g++ -O1 -std=c++17 -Isrc -DPLUNDER_HAVE_SQLITE tests/StoresTests.cpp src/stores/*.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp \
+    src/scraper/engine/Url.cpp src/utils/Archive.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp \
+    -o "$out/stores_tests" -lsqlite3 -lcurl -larchive -ljson-c -lpthread
+"$out/stores_tests"
+
 g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp src/art/CoverShape.cpp src/art/ArtworkState.cpp src/art/MediaStore.cpp src/art/SteamMedia.cpp src/downloads/Installer.cpp \
     src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread -lz
 "$out/art_tests"

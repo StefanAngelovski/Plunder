@@ -14,6 +14,12 @@ finish-args:
   - --socket=pulseaudio
   - --device=all            # game controllers
   - --filesystem=home       # ~/Emulation/roms and any ROM folder chosen in Settings
+  # The store launchers' own files for the Library's store games (read only). "home" leaves
+  # out other Flatpaks' folders, so the Flatpak Steam, Heroic and Lutris are named.
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam:ro
+  - --filesystem=~/.var/app/com.heroicgameslauncher.hgl/config/heroic:ro
+  - --filesystem=~/.var/app/net.lutris.Lutris/data/lutris:ro
+  - --filesystem=~/.var/app/net.lutris.Lutris/cache/lutris:ro
 # H.264 for trailers (Steam's are H.264): the runtime's full FFmpeg, as GStreamer's codec.
 add-extensions:
   org.freedesktop.Platform.ffmpeg-full:

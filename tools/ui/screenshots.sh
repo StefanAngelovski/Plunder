@@ -6,7 +6,7 @@
 #       bash /src/tools/ui/screenshots.sh [screen...]
 #
 # Screens: home sites consoles grid game downloads library settings menu (default: all); also
-#          grid-controls (the game grid, focus on its controls row), game-installed game-remove game-sources game-popup game-media game-viewer game-touch (the game page's states and overlays), grid-filtered (a long filter search), home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch, downloads-empty (an empty queue), library-empty (nothing installed), library-remove (the Library's Remove confirmation), library-removing (a row while its game is removed), game-removing (the game page while it is removed);
+#          grid-controls (the game grid, focus on its controls row), game-installed game-remove game-sources game-popup game-media game-viewer game-touch (the game page's states and overlays), grid-filtered (a long filter search), home-recent (nothing downloading), home-new (first run: no downloads, nothing opened), home-touch, downloads-empty (an empty queue), library-empty (nothing installed), library-remove (the Library's Remove confirmation), library-removing (a row while its game is removed), library-pc (the Library's PC tab with sample store games), game-removing (the game page while it is removed);
 #          settings-scrolled (Settings, About in view), settings-clear (its Clear cache dialog), settings-effects
 #          (the middle rows: accent, effects, intro), settings-themes,
 #          settings-folders, settings-archive, settings-vimm (its sub-screens; settings-folders-edit,
