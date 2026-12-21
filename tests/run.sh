@@ -40,7 +40,7 @@ else
     echo "torrent tests skipped (no libtorrent-rasterbar)"
 fi
 
-g++ -O1 -std=c++17 -Isrc -DPLUNDER_HAVE_SQLITE tests/StoresTests.cpp src/stores/*.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp \
+g++ -O1 -std=c++17 -Isrc -DPLUNDER_HAVE_SQLITE tests/StoresTests.cpp src/stores/*.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp src/torrent/TorrentNames.cpp \
     src/scraper/engine/Url.cpp src/utils/Archive.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp \
     -o "$out/stores_tests" -lsqlite3 -lcurl -larchive -ljson-c -lpthread
 "$out/stores_tests"

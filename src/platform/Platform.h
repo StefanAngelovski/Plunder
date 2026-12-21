@@ -48,7 +48,7 @@ bool CanPickFolder();
 void PickFolder(const std::string& key);
 bool TakePickedFolder(std::string& key, std::string& path, bool& canceled);
 
-// Opening a .torrent file with the OS's file chooser (Linux). PickTorrentFile opens it; the
+// Opening a .torrent file with the OS's file chooser (Linux, Windows). PickTorrentFile opens it; the
 // result arrives later through TakePickedFile (poll it every frame): true once, with the path
 // ("" if canceled) and whether the user canceled.
 bool CanPickFile();

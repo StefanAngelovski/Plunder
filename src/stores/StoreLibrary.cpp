@@ -13,12 +13,16 @@
 #if defined(PLUNDER_PLATFORM_LINUX)
 #include <sys/wait.h>
 #include <unistd.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#include <shellapi.h>
 #endif
 
 #include "HeroicStore.h"
 #include "LutrisStore.h"
 #include "SteamStore.h"
 #include "Vdf.h"
+#include "WindowsStores.h"
 
 namespace Stores {
 
@@ -37,7 +41,7 @@ int StoreOrder(const std::string& store) {
 }
 
 bool Supported() {
-#if defined(PLUNDER_PLATFORM_LINUX)
+#if defined(PLUNDER_PLATFORM_LINUX) || defined(_WIN32)
     return true;
 #else
     return false;
@@ -116,8 +120,17 @@ void Refresh() {
     bool expected = false;
     if (!s.loading.compare_exchange_strong(expected, true)) return;   // a read is running
     std::thread([&s]() {
+#if defined(_WIN32)
+        auto env = [](const char* name) { const char* v = std::getenv(name); return std::string(v ? v : ""); };
+        WindowsDirs dirs;
+        dirs.programData = env("ProgramData");
+        dirs.appData = env("APPDATA");
+        dirs.programFilesX86 = env("ProgramFiles(x86)");
+        std::vector<StoreGame> games = Merge(ReadWindowsSources(dirs, ReadWindowsRegistry()));
+#else
         const char* home = std::getenv("HOME");
         std::vector<StoreGame> games = ReadAll(home ? home : "", std::getenv("XDG_CONFIG_HOME"), std::getenv("XDG_DATA_HOME"));
+#endif
         {
             std::lock_guard<std::mutex> l(s.m);
             s.games = std::move(games);
@@ -175,7 +188,17 @@ bool LoadFixture(const std::string& path, const std::string& dir) {
 }
 
 bool LaunchableUri(const std::string& uri) {
-    for (const char* scheme : {"steam://", "heroic://", "lutris:", "https://", "http://"})
+#if defined(_WIN32)
+    if (uri.rfind("run:", 0) == 0) {
+        std::string exe, args, dir;
+        return ParseRunUri(uri, exe, args, dir);
+    }
+    static const char* schemes[] = {"steam://", "heroic://", "https://", "http://", "com.epicgames.launcher://",
+                                    "itch://", "uplay://", "origin2://"};
+#else
+    static const char* schemes[] = {"steam://", "heroic://", "lutris:", "https://", "http://"};
+#endif
+    for (const char* scheme : schemes)
         if (uri.rfind(scheme, 0) == 0 && uri.size() > std::string(scheme).size()) {
             // One argument to xdg-open, nothing a shell or a handler could read as an option.
             for (unsigned char c : uri) if (c < 0x20 || c == 0x7f) return false;
@@ -202,9 +225,28 @@ bool Launch(const std::string& uri, std::string& error) {
     int status = 0;
     waitpid(pid, &status, 0);
     return true;
+#elif defined(_WIN32)
+    auto wide = [](const std::string& t) {
+        if (t.empty()) return std::wstring();
+        const int n = MultiByteToWideChar(CP_UTF8, 0, t.c_str(), (int)t.size(), nullptr, 0);
+        std::wstring w(n, L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, t.c_str(), (int)t.size(), &w[0], n);
+        return w;
+    };
+    std::string file = uri, args, dir;
+    if (uri.rfind("run:", 0) == 0) ParseRunUri(uri, file, args, dir);
+    // ShellExecute hands a URI to its registered launcher, or starts a launcher's program.
+    const std::wstring wfile = wide(file), wargs = wide(args), wdir = wide(dir);
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", wfile.c_str(), wargs.empty() ? nullptr : wargs.c_str(),
+                                      wdir.empty() ? nullptr : wdir.c_str(), SW_SHOWNORMAL);
+    if ((INT_PTR)r <= 32) {
+        error = (INT_PTR)r == SE_ERR_NOASSOC ? "The launcher for this game isn't installed." : "Couldn't start the launcher.";
+        return false;
+    }
+    return true;
 #else
     (void)uri;
-    error = "Starting store games works on Linux desktops for now.";
+    error = "Starting store games works on Linux and Windows for now.";
     return false;
 #endif
 }

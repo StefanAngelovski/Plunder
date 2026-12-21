@@ -536,9 +536,12 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
         RenderTextCentered(r, hf, looking ? "Looking for your games" + kEllipsis : "No games yet", W / 2, cy - TextHeight(hf) / 2,
                            Color(t.textPrimary));
         int ly = cy + TextHeight(bf);   // wrapped: Portrait is narrow
-        const std::string help = Stores::Supported()
-                                     ? "Games you download with Plunder show up here, and so do your Steam, Heroic and Lutris games."
-                                     : "Games you download with Plunder show up here.";
+#if defined(_WIN32)
+        const char* storesHelp = "Games you download with Plunder show up here, and so do your Steam, Epic, GOG, EA, Ubisoft and itch.io games.";
+#else
+        const char* storesHelp = "Games you download with Plunder show up here, and so do your Steam, Heroic and Lutris games.";
+#endif
+        const std::string help = Stores::Supported() ? storesHelp : "Games you download with Plunder show up here.";
         for (const auto& line : WrapText(bf, help, W - 2 * M)) {
             RenderTextCentered(r, bf, line, W / 2, ly, Color(t.textSecondary));
             ly += TextHeight(bf);

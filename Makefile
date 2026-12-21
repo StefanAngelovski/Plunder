@@ -26,7 +26,7 @@ BUILD_ROOT = build/linux
 PLATFORM_FLAGS = -DPLUNDER_PLATFORM_LINUX -DPLUNDER_HAVE_SQLITE
 else ifeq ($(PLATFORM),windows)
 BUILD_ROOT = build/windows
-PLATFORM_FLAGS = -DPLUNDER_PLATFORM_WINDOWS
+PLATFORM_FLAGS = -DPLUNDER_PLATFORM_WINDOWS -DPLUNDER_HAVE_SQLITE
 else
 $(error Unknown PLATFORM '$(PLATFORM)' (use trimui, knulli, linux or windows))
 endif
@@ -94,8 +94,19 @@ LIBS = $(WIN_DEPS)/lib/libwebpdecoder.a $(WIN_DEPS)/lib/libarchive.a $(WIN_DEPS)
        $(WIN_DEPS)/lib/libssl.a $(WIN_DEPS)/lib/libcrypto.a $(WIN_DEPS)/lib/liblzma.a $(WIN_DEPS)/lib/libbz2.a \
        $(WIN_DEPS)/lib/libz.a $(WIN_DEPS)/lib/libjson-c.a \
        -L$(WIN_DEPS)/lib -lmingw32 -lSDL2main -lSDL2 -lSDL2_ttf -lSDL2_image -lSDL2_mixer \
-       -lws2_32 -liphlpapi -lcrypt32 -lgdi32 -lbcrypt -ladvapi32 -lshell32 -lole32 -luuid \
+       $(WIN_DEPS)/lib/libsqlite3.a \
+       -lws2_32 -liphlpapi -lcrypt32 -lgdi32 -lbcrypt -ladvapi32 -lshell32 -lole32 -luuid -lcomdlg32 \
        -Wl,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,-Bdynamic
+# Torrents: libtorrent-rasterbar, static, with the defines it was built with (its .pc file);
+# TORRENT=0 builds without them.
+TORRENT ?= 1
+ifeq ($(TORRENT),1)
+WIN_PKG = PKG_CONFIG_LIBDIR=$(WIN_DEPS)/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR= pkg-config --static
+CXXFLAGS += -DPLUNDER_TORRENT
+# Only the engine includes libtorrent's headers (its WIN32_LEAN_AND_MEAN stays out of the rest).
+TORRENT_CXXFLAGS := $(shell $(WIN_PKG) --cflags libtorrent-rasterbar)
+LIBS := $(WIN_DEPS)/lib/libtorrent-rasterbar.a $(LIBS) -lmswsock -ldbghelp
+endif
 CA_BUNDLE ?= /etc/ssl/certs/ca-certificates.crt
 PLUNDER_VERSION := $(shell sed -n 's/^.define PLUNDER_VERSION "\(.*\)"/\1/p' src/Version.h)
 OUT = $(BUILD_DIR)/$(APP_LABEL_SLUG).exe
@@ -134,6 +145,10 @@ $(OUT): $(OBJ) $(WIN_RES)
 $(WIN_RES): packaging/windows/plunder.rc packaging/windows/plunder.manifest packaging/windows/plunder.ico src/Version.h
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I. $< -O coff -o $@
+
+ifneq ($(TORRENT_CXXFLAGS),)
+$(OBJ_DIR)/src/torrent/LibtorrentEngine.o: CXXFLAGS += $(TORRENT_CXXFLAGS)
+endif
 
 $(OBJ_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
@@ -215,6 +230,7 @@ windows_resources: $(OUT)
 	cp $(WIN_DEPS)/bin/*.dll $(BUILD_DIR)/
 	$(WIN_HOST)-strip $(BUILD_DIR)/*.dll
 	cp LICENSE $(BUILD_DIR)/LICENSE.txt
+	if [ -d $(WIN_DEPS)/share/licenses/plunder ]; then mkdir -p $(BUILD_DIR)/licenses && cp $(WIN_DEPS)/share/licenses/plunder/* $(BUILD_DIR)/licenses/; fi
 	echo "$(PLUNDER_VERSION) $$(date -u +%Y%m%dT%H%M%SZ)" > $(BUILD_DIR)/build-id
 
 # -FS keeps the zip in step with the folder (drops files no longer built).

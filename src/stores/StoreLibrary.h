@@ -2,7 +2,8 @@
 // The PC stores' games for the Library: Steam (its own files), Epic / GOG / Amazon (Heroic),
 // EA / Ubisoft / itch.io and the rest (Lutris). Read from the launchers' files on the user's
 // computer, never from the stores themselves: the user signs in to each in its launcher.
-// The Linux desktop build only (Supported()); elsewhere the list stays empty.
+// The Linux desktop build, and on Windows the native launchers (WindowsStores.h); elsewhere the
+// list stays empty.
 #include <string>
 #include <vector>
 
@@ -30,7 +31,8 @@ bool Loading();
 bool LoadFixture(const std::string& path, const std::string& dir);
 
 // Opens a launcher URI (steam://, heroic://, lutris:) or a store page (https://) with the
-// desktop's handler (xdg-open; in the Flatpak, through the portal). False with `error` when it
+// desktop's handler (xdg-open, in the Flatpak through the portal; ShellExecute on Windows, which
+// also takes Epic, itch, Ubisoft and EA links and run: programs). False with `error` when it
 // can't even be handed over. Other schemes are refused.
 bool Launch(const std::string& uri, std::string& error);
 bool LaunchableUri(const std::string& uri);

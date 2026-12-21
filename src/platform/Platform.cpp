@@ -26,6 +26,9 @@
 
 #if defined(PLUNDER_PLATFORM_WINDOWS)
 #include <windows.h>
+#include <commdlg.h>
+#include <mutex>
+#include <thread>
 #include <dirent.h>
 #include <fstream>
 #include "../net/Http.h"
@@ -867,6 +870,53 @@ void PickTorrentFile() {
         g_pickPath = path;
         g_pickCanceled = path.empty();
     });
+}
+bool TakePickedFile(std::string& path, bool& canceled) {
+    std::lock_guard<std::mutex> l(g_pickMutex);
+    if (!g_pickReady) return false;
+    g_pickReady = false;
+    path = g_pickPath;
+    canceled = g_pickCanceled;
+    return true;
+}
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+// The Windows file dialog, on a worker so the app keeps drawing while it is open.
+namespace {
+std::mutex g_pickMutex;
+bool g_picking = false, g_pickReady = false, g_pickCanceled = false;
+std::string g_pickPath;
+}  // namespace
+
+bool CanPickFile() { return true; }
+void PickTorrentFile() {
+    {
+        std::lock_guard<std::mutex> l(g_pickMutex);
+        if (g_picking) return;
+        g_picking = true;
+    }
+    std::thread([]() {
+        wchar_t file[32768] = L"";
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof ofn;
+        ofn.lpstrFilter = L"Torrent files (*.torrent)\0*.torrent\0All files\0*.*\0";
+        ofn.lpstrFile = file;
+        ofn.nMaxFile = 32768;
+        ofn.lpstrTitle = L"Open a .torrent file";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+        std::string path;
+        if (GetOpenFileNameW(&ofn)) {
+            const int n = WideCharToMultiByte(CP_UTF8, 0, file, -1, nullptr, 0, nullptr, nullptr);
+            if (n > 1) {
+                path.assign(n - 1, '\0');
+                WideCharToMultiByte(CP_UTF8, 0, file, -1, &path[0], n, nullptr, nullptr);
+            }
+        }
+        std::lock_guard<std::mutex> l(g_pickMutex);
+        g_picking = false;
+        g_pickReady = true;
+        g_pickPath = path;
+        g_pickCanceled = path.empty();
+    }).detach();
 }
 bool TakePickedFile(std::string& path, bool& canceled) {
     std::lock_guard<std::mutex> l(g_pickMutex);

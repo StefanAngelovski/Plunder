@@ -16,6 +16,7 @@
 #include "../src/stores/SteamStore.h"
 #include "../src/stores/StoreLibrary.h"
 #include "../src/stores/Vdf.h"
+#include "../src/stores/WindowsStores.h"
 #include "../src/app/libraryScreen/LibraryModel.h"
 
 static int failures = 0;
@@ -326,6 +327,113 @@ static void testTabs() {
     CHECK(LibraryTabs({}).size() == 1);
 }
 
+// The Windows launchers' files (WindowsStores.cpp), laid out as on a Windows PC.
+static void testWindows(const std::string& tmp) {
+    const std::string pd = tmp + "/ProgramData", ad = tmp + "/AppData/Roaming", pf = tmp + "/ProgramFiles86";
+    // Epic: a game, a DLC (MainGameAppName is another app), an unfinished install, Unreal Engine.
+    const std::string man = pd + "/Epic/EpicGamesLauncher/Data/Manifests";
+    write(man + "/A1.item", "{\"FormatVersion\":0,\"bIsIncompleteInstall\":false,\"DisplayName\":\"Hades\",\"AppName\":\"Min\","
+                            "\"InstallLocation\":\"C:\\\\Games\\\\Hades\",\"LaunchExecutable\":\"x64\\\\Hades.exe\",\"InstallSize\":15000000000,"
+                            "\"MainGameAppName\":\"Min\",\"AppCategories\":[\"public\",\"games\",\"applications\"]}");
+    write(man + "/A2.item", "{\"DisplayName\":\"Hades Soundtrack\",\"AppName\":\"MinOST\",\"MainGameAppName\":\"Min\",\"AppCategories\":[\"addons\"]}");
+    write(man + "/A3.item", "{\"DisplayName\":\"Half Done\",\"AppName\":\"Half\",\"bIsIncompleteInstall\":true}");
+    write(man + "/A4.item", "{\"DisplayName\":\"Unreal Engine\",\"AppName\":\"UE_5.4\"}");
+    write(man + "/notes.txt", "x");
+    const auto epic = ReadEpicManifests(man);
+    CHECK(epic.size() == 1);
+    const StoreGame* hades = find(epic, "epic", "Min");
+    CHECK(hades && hades->installed && hades->title == "Hades" && hades->sizeBytes == 15000000000LL);
+    CHECK(hades && hades->playUri == "com.epicgames.launcher://apps/Min?action=launch&silent=true");
+
+    // GOG: Galaxy's database (one owned, one installed) and a registry-only install.
+    const std::string gdb = pd + "/GOG.com/Galaxy/storage/galaxy-2.0.db";
+    mkdirs(gdb.substr(0, gdb.find_last_of('/')));
+    sqlite3* db = nullptr;
+    sqlite3_open(gdb.c_str(), &db);
+    exec(db, "CREATE TABLE LibraryReleases (id INTEGER PRIMARY KEY, releaseKey TEXT, userId INTEGER, acquisitionDate TEXT)");
+    exec(db, "CREATE TABLE LimitedDetails (id INTEGER PRIMARY KEY, productId INTEGER, languageId INTEGER, title TEXT, links TEXT, images TEXT)");
+    exec(db, "CREATE TABLE InstalledBaseProducts (productId INTEGER, installationPath TEXT, installationDate TEXT)");
+    exec(db, "INSERT INTO LibraryReleases (releaseKey) VALUES ('gog_1207658924'), ('gog_1495134320'), ('steam_620')");
+    exec(db, "INSERT INTO LimitedDetails (productId, title) VALUES (1207658924, 'Unreal Gold'), (1495134320, 'The Witcher 3')");
+    exec(db, "INSERT INTO InstalledBaseProducts VALUES (1495134320, 'C:\\GOG Games\\The Witcher 3', '')");
+    sqlite3_close(db);
+    GogInstall reg;
+    reg.id = "1440426004"; reg.title = "Disco Elysium"; reg.path = "D:\\GOG\\Disco"; reg.exe = "D:\\GOG\\Disco\\disco.exe";
+    const auto gog = ReadGog(gdb, {reg}, "C:\\Program Files (x86)\\GOG Galaxy\\GalaxyClient.exe");
+    CHECK(gog.size() == 3);
+    const StoreGame* w3 = find(gog, "gog", "1495134320");
+    std::string exe, args, dir;
+    CHECK(w3 && w3->installed && w3->title == "The Witcher 3" && ParseRunUri(w3->playUri, exe, args, dir));
+    CHECK(exe == "C:\\Program Files (x86)\\GOG Galaxy\\GalaxyClient.exe");
+    CHECK(args == "/command=runGame /gameId=1495134320 /path=\"C:\\GOG Games\\The Witcher 3\"" && dir.empty());
+    const StoreGame* ug = find(gog, "gog", "1207658924");
+    CHECK(ug && !ug->installed && ParseRunUri(ug->installUri, exe, args, dir) && args == "/command=installGame /gameId=1207658924");
+    CHECK(!find(gog, "gog", "steam_620") && !find(gog, "gog", "620"));
+    // Without Galaxy a registry install starts from its own exe.
+    const auto gogNoGalaxy = ReadGog("", {reg}, "");
+    CHECK(gogNoGalaxy.size() == 1 && ParseRunUri(gogNoGalaxy[0].playUri, exe, args, dir) && exe == reg.exe && dir == reg.path);
+
+    // itch app: an owned game, an installed one, an owned tool (left out).
+    const std::string idb = ad + "/itch/db/butler.db";
+    mkdirs(idb.substr(0, idb.find_last_of('/')));
+    sqlite3_open(idb.c_str(), &db);
+    exec(db, "CREATE TABLE games (id INTEGER PRIMARY KEY, url TEXT, user_id INTEGER, title TEXT, short_text TEXT, type TEXT,"
+             " classification TEXT, cover_url TEXT, still_cover_url TEXT)");
+    exec(db, "CREATE TABLE download_keys (id INTEGER PRIMARY KEY, game_id INTEGER, created_at DATETIME, owner_id INTEGER)");
+    exec(db, "CREATE TABLE caves (id TEXT PRIMARY KEY, game_id INTEGER, upload_id INTEGER, installed_size INTEGER,"
+             " install_location_id TEXT, install_folder_name TEXT)");
+    exec(db, "INSERT INTO games (id, url, title, classification, cover_url) VALUES"
+             " (10, 'https://a.itch.io/owned', 'Owned Game', 'game', 'https://img.itch.zone/a.png'),"
+             " (11, 'https://b.itch.io/inst', 'Installed Game', 'game', ''),"
+             " (12, 'https://c.itch.io/tool', 'A Tool', 'tool', '')");
+    exec(db, "INSERT INTO download_keys (id, game_id, owner_id) VALUES (1, 10, 5), (2, 12, 5)");
+    exec(db, "INSERT INTO caves VALUES ('c1', 11, 3, 123456, 'loc', 'inst')");
+    sqlite3_close(db);
+    const auto itch = ReadItchApp(idb);
+    CHECK(itch.size() == 2 && !find(itch, "itch", "12"));
+    const StoreGame* og = find(itch, "itch", "10");
+    CHECK(og && !og->installed && og->installUri == "itch://install?game_id=10" && og->storeUri == "https://a.itch.io/owned");
+    CHECK(og && og->coverUrl == "https://img.itch.zone/a.png");
+    const StoreGame* ig = find(itch, "itch", "11");
+    CHECK(ig && ig->installed && ig->sizeBytes == 123456 && ig->playUri == "itch://install?game_id=11&launch");
+
+    // Ubisoft and EA from what the registry gives.
+    const auto ubi = UbisoftGames({{"720", "Assassin's Creed Origins", "C:\\Ubisoft\\ACO"}, {"46", "", "D:\\Games\\Far Cry 3\\"},
+                                   {"bad id", "x", "C:\\x"}});
+    CHECK(ubi.size() == 2 && find(ubi, "ubisoft", "720") && find(ubi, "ubisoft", "720")->playUri == "uplay://launch/720/0");
+    CHECK(find(ubi, "ubisoft", "46") && find(ubi, "ubisoft", "46")->title == "Far Cry 3");
+    const std::string xml = "<?xml version=\"1.0\"?><DiPManifest><contentIDs>\n  <contentID>Origin.OFR.50.0002694</contentID>\n"
+                            "  <contentID>Origin.OFR.50.0002695</contentID></contentIDs></DiPManifest>";
+    CHECK(EaOfferId(xml) == "Origin.OFR.50.0002694" && EaOfferId("<x/>").empty());
+    const auto ea = EaGames({{"Mass Effect Legendary Edition", "C:\\EA\\MELE", xml}, {"No Manifest", "C:\\EA\\x", ""}});
+    CHECK(ea.size() == 1 && ea[0].playUri == "origin2://game/launch?offerIds=Origin.OFR.50.0002694&autoDownload=1");
+
+    // run: URIs keep spaces, quotes and backslashes; control characters are refused.
+    const std::string ru = RunUri("C:\\A B\\g.exe", "/x \"y\"", "C:\\A B");
+    CHECK(ParseRunUri(ru, exe, args, dir) && exe == "C:\\A B\\g.exe" && args == "/x \"y\"" && dir == "C:\\A B");
+    CHECK(!ParseRunUri("run:%0Aevil", exe, args, dir) && !ParseRunUri("steam://x", exe, args, dir));
+
+    // All of them: Steam from the registry's path (and Program Files, once), Heroic's Windows build.
+    write(pf + "/Steam/steamapps/appmanifest_620.acf", "\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" \"StateFlags\" \"4\" \"SizeOnDisk\" \"100\" }");
+    write(ad + "/heroic/store_cache/legendary_library.json", "{\"library\":[{\"app_name\":\"Min\",\"title\":\"Hades\",\"is_game\":true}]}");
+    WindowsDirs wd;
+    wd.programData = pd; wd.appData = ad; wd.programFilesX86 = pf;
+    WindowsRegistry wr;
+    wr.steamPath = pf + "/Steam/";   // the same folder, spelled with a slash at the end
+    wr.galaxyExe = "C:\\GalaxyClient.exe";
+    wr.ubisoft = {{"720", "Assassin's Creed Origins", "C:\\Ubisoft\\ACO"}};
+    const auto sources = ReadWindowsSources(wd, wr);
+    const auto all = Merge(sources);
+    CHECK(find(all, "steam", "620") && find(all, "steam", "620")->installed);
+    int steamCopies = 0;
+    for (const auto& src : sources) for (const auto& g : src) if (g.store == "steam" && g.id == "620") ++steamCopies;
+    CHECK(steamCopies == 1);
+    const StoreGame* mh = find(all, "epic", "Min");
+    CHECK(mh && mh->installed && mh->playUri.rfind("com.epicgames.launcher://", 0) == 0);
+    CHECK(find(all, "gog", "1495134320") && find(all, "itch", "11") && find(all, "ubisoft", "720"));
+    CHECK(ReadWindowsRegistry().steamPath.empty());   // not Windows: no registry
+}
+
 int main() {
     char tmpl[] = "/tmp/plunder-stores-XXXXXX";
     const char* tmp = mkdtemp(tmpl);
@@ -335,10 +443,11 @@ int main() {
     testSteam(tmp);
     testHeroic(tmp);
     testLutris(tmp);
+    testWindows(tmp);
     testMerge();
     testUris();
     testTabs();
-    std::system((std::string("rm -rf '") + tmp + "'").c_str());
+    if (std::system((std::string("rm -rf '") + tmp + "'").c_str())) {}
     if (failures == 0) std::printf("stores tests passed\n");
     return failures == 0 ? 0 : 1;
 }
