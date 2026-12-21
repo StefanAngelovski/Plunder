@@ -14,6 +14,20 @@ struct LibraryGroup {
 // Consoles A-Z, games A-Z within each (case aside). Games without a console go last, as "Other".
 std::vector<LibraryGroup> GroupLibrary(std::vector<Downloads::InstalledGame> games);
 
+// Library tabs. A group the tabs sort: a console's downloads (its Plunder console id: "PC",
+// "GBA", ...) or a PC store's games (`store`).
+struct LibraryTabGroup {
+    std::string name;
+    std::string consoleId;
+    bool store = false;
+};
+// "All", then "PC" when there are store games or downloaded PC games, then each other group's
+// name in the order given.
+std::vector<std::string> LibraryTabs(const std::vector<LibraryTabGroup>& groups);
+bool LibraryGroupInTab(const LibraryTabGroup& group, const std::string& tab);
+extern const char* const kLibraryTabAll;
+extern const char* const kLibraryTabPc;
+
 // Bytes the files take: folders are walked, missing files count 0. Never throws. Can be slow
 // on an SD card: call it off the UI thread.
 long long SizeOnDisk(const std::vector<std::string>& files);

@@ -1,0 +1,16 @@
+[
+  {"store": "steam", "id": "1001", "title": "Starfall Tactics", "via": "Steam", "installed": true, "size": 23622320128,
+   "cover": "@DIR@/covers/cover3.png", "play": "steam://rungameid/1001", "install": "steam://install/1001", "storePage": "steam://store/1001"},
+  {"store": "steam", "id": "1002", "title": "Harbor Lights", "via": "Steam", "installed": false,
+   "cover": "@DIR@/covers/cover5.png", "play": "steam://rungameid/1002", "install": "steam://install/1002", "storePage": "steam://store/1002"},
+  {"store": "steam", "id": "1003", "title": "Iron Orchard", "via": "Steam", "installed": true, "size": 4294967296,
+   "cover": "@DIR@/covers/cover6.png", "play": "steam://rungameid/1003", "install": "steam://install/1003", "storePage": "steam://store/1003"},
+  {"store": "epic", "id": "Lantern", "title": "Lantern Road", "via": "Heroic", "installed": true, "size": 9663676416,
+   "cover": "@DIR@/covers/cover8.png", "play": "heroic://launch?appName=Lantern&runner=legendary", "storePage": "https://store.example/lantern-road"},
+  {"store": "gog", "id": "2001", "title": "Copper Skies", "via": "Heroic", "installed": false,
+   "cover": "@DIR@/covers/cover4.png", "play": "heroic://launch?appName=2001&runner=gog", "storePage": "https://store.example/copper-skies"},
+  {"store": "ea", "id": "ea-1", "title": "Velocity Circuit", "via": "Lutris", "installed": true,
+   "play": "lutris:rungameid/5"},
+  {"store": "ubisoft", "id": "720", "title": "Northwind Saga", "via": "Lutris", "installed": false},
+  {"store": "itch", "id": "3001", "title": "Tiny Lighthouse", "via": "Lutris", "installed": false, "storePage": "https://example.itch.io/tiny-lighthouse"}
+]

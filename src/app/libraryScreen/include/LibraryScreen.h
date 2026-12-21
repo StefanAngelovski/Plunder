@@ -11,10 +11,15 @@
 
 #include "../../Screen.h"
 #include "../../../downloads/DownloadQueue.h"
+#include "../../../stores/StoreGame.h"
 
-// The Library: every game Plunder installed, grouped by console, with its size on disk.
-// A opens the game page, X (or a row's Remove button) removes it after a confirmation;
-// the files are deleted on the queue's worker (Queue::uninstallAsync), so the screen never waits.
+// The Library: every game Plunder installed, grouped by console, with its size on disk, and
+// (Linux desktop) the games of the PC stores' launchers (src/stores: Steam, Heroic, Lutris).
+// Tabs: All, PC (store games and downloaded PC games), then each console; L / R switch.
+// A downloaded game: A opens the game page, X (or a row's Remove button) removes it after a
+// confirmation; the files are deleted on the queue's worker (Queue::uninstallAsync), so the
+// screen never waits. A store game: A plays it (installed), else installs it through its
+// launcher where it can (Steam), else opens its store page; Y opens the store page.
 class LibraryScreen : public Screen {
 public:
     struct Actions {
@@ -35,20 +40,39 @@ public:
     void tick() override;
 
     // Screenshots: "remove" opens the confirmation for the first game, "removing" shows its row
-    // as while it is being removed.
+    // as while it is being removed; "pc" shows the PC tab.
     void showForScreenshot(const std::string& what);
 
 private:
+    // A listed game: one of Plunder's downloads or a store game (exactly one is set).
+    struct Item {
+        const Downloads::InstalledGame* dl = nullptr;
+        const Stores::StoreGame* st = nullptr;
+        std::string key() const { return dl ? dl->gameUrl : st->key(); }
+        const std::string& title() const { return dl ? dl->title : st->title; }
+    };
+    struct Group {
+        std::string name, consoleId;
+        bool store = false;
+        std::vector<Downloads::InstalledGame> dl;
+        std::vector<Stores::StoreGame> st;
+        size_t size() const { return dl.size() + st.size(); }
+    };
+    // A store game's actions, as its row's buttons: Play; or Install and / or Store page.
+    enum class StoreAction { Play, Install, StorePage };
+    static std::vector<StoreAction> storeActions(const Stores::StoreGame& g);
+    void runStoreAction(const Stores::StoreGame& g, StoreAction a);
+    void switchTab(int delta);
+    void selectTab(const std::string& tab);
     // Installed games as listed: the queue's, plus the ones being removed (the queue has already
     // forgotten them), art packs left out, grouped and sorted (GroupLibrary). Every kRebuildMs
     // (removals asked elsewhere), and at once with `force` (a removal asked or reported here).
     void rebuild(bool force = false);
     Uint32 builtAt_ = 0;
     bool built_ = false;
-    const Downloads::InstalledGame* focusedGame() const;
+    const Item* focusedItem() const;
     int focusIndex() const;                      // into games_ (-1: none)
     void moveFocus(int delta);
-    void jumpGroup(int delta);
     void askRemove(const Downloads::InstalledGame& game);
     void confirmRemove();
     void open(const Downloads::InstalledGame& game);
@@ -56,12 +80,21 @@ private:
     bool isRemoving(const std::string& gameUrl) const;
     long long sizeOf(const Downloads::InstalledGame& game);   // -1 while it's being worked out
     SDL_Texture* coverFor(SDL_Renderer* renderer, const Downloads::InstalledGame& game, std::string& key);
+    SDL_Texture* storeCover(SDL_Renderer* renderer, const Stores::StoreGame& game, std::string& key);
+    SDL_Texture* coverFor(SDL_Renderer* renderer, const Item& item, std::string& key);
+    SDL_Texture* texture(SDL_Renderer* renderer, const std::string& path);
 
     Actions actions_;
-    std::vector<std::pair<std::string, std::vector<Downloads::InstalledGame>>> groups_;   // console, games
-    std::vector<const Downloads::InstalledGame*> games_;   // every listed game, in order
-    std::vector<long long> sizes_;                          // games_' sizes on disk, -1 = not known yet
-    std::string focusUrl_;
+    std::vector<Group> downloads_;                 // Plunder's downloads, by console
+    std::vector<Group> stores_;                    // the store games, by store (rebuilt when Stores::Version changes)
+    unsigned storesVersion_ = 0;
+    bool storesBuilt_ = false;
+    std::vector<std::string> tabs_;
+    std::string tab_ = "All";
+    std::vector<const Group*> groups_;             // the tab's groups, in order
+    std::vector<Item> games_;                      // the tab's games, in order
+    std::vector<long long> sizes_;                 // games_' sizes on disk, -1 = not known yet, -2 = none (a store game)
+    std::string focusUrl_;                         // the focused game's Item::key()
     int lastFocus_ = 0;      // games_ index of the focus last frame: where it goes when its game leaves
     float scroll_ = 0, maxScroll_ = 0;
     bool reveal_ = true;     // bring the focused row into view at the next render
@@ -73,10 +106,16 @@ private:
     struct Results { std::mutex m; std::vector<Done> done; };
     std::shared_ptr<Results> results_ = std::make_shared<Results>();   // the worker holds a weak_ptr
     std::string confirmUrl_;     // "Remove <game>?" is open for this game
-    std::string notice_;         // a removal that failed: its message, until OK
+    std::string notice_;         // a removal or launch that failed: its message, until OK
+    std::string noticeTitle_;
+    std::string status_;         // "Starting Portal 2 in Steam…": shown a few seconds
+    Uint32 statusAt_ = 0;
     std::map<std::string, SDL_Texture*> covers_;   // by path; nullptr = none
     // The cover path each game resolved to (by gameUrl): its cached cover for good; the site's
     // logo (no cover yet) is checked again after a while, so a cover that arrives shows.
     struct CoverPath { std::string path; bool cover = false; Uint32 at = 0; };
     std::map<std::string, CoverPath> coverPaths_;
+    // Store covers being downloaded (by URL), on a worker; done ones are found in the cache.
+    struct CoverDownloads { std::mutex m; std::map<std::string, bool> running; };
+    std::shared_ptr<CoverDownloads> coverDownloads_ = std::make_shared<CoverDownloads>();
 };

@@ -19,6 +19,29 @@ bool before(const std::string& a, const std::string& b) {
 const char* const kOther = "Other";
 }  // namespace
 
+const char* const kLibraryTabAll = "All";
+const char* const kLibraryTabPc = "PC";
+
+namespace {
+bool pcGroup(const LibraryTabGroup& g) { return g.store || g.consoleId == "PC"; }
+}  // namespace
+
+std::vector<std::string> LibraryTabs(const std::vector<LibraryTabGroup>& groups) {
+    std::vector<std::string> tabs{kLibraryTabAll};
+    bool pc = false;
+    for (const auto& g : groups) pc = pc || pcGroup(g);
+    if (pc) tabs.push_back(kLibraryTabPc);
+    for (const auto& g : groups)
+        if (!pcGroup(g) && std::find(tabs.begin(), tabs.end(), g.name) == tabs.end()) tabs.push_back(g.name);
+    return tabs;
+}
+
+bool LibraryGroupInTab(const LibraryTabGroup& group, const std::string& tab) {
+    if (tab == kLibraryTabAll) return true;
+    if (tab == kLibraryTabPc) return pcGroup(group);
+    return !pcGroup(group) && group.name == tab;
+}
+
 std::vector<LibraryGroup> GroupLibrary(std::vector<Downloads::InstalledGame> games) {
     std::vector<LibraryGroup> groups;
     for (auto& g : games) {

@@ -8,5 +8,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config dpkg-dev ca-certificates \
         libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsdl2-mixer-dev \
         libjson-c-dev libcurl4-openssl-dev libarchive-dev libwebp-dev zlib1g-dev \
-        libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev libtorrent-rasterbar-dev \
+        libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev libtorrent-rasterbar-dev libsqlite3-dev \
     && apt-get clean && rm -rf /var/lib/apt/lists/*

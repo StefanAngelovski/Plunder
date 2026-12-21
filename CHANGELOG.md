@@ -19,6 +19,8 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 - **Torrents (Linux).** Downloads has a new **Add torrent** button (or L): paste a magnet link or open a .torrent file, pick the files you want and the console they're for, and the torrent downloads alongside your other games, with pause, resume and cancel. Plunder stops sharing a torrent as soon as it finishes.
 - **Internet Archive torrents (Linux).** Internet Archive games and ROM pack files now have a torrent button next to Download. It gets the same file over BitTorrent, from other people and from the Archive's own servers. The usual download links are still there.
+- **Your PC store games in the Library (Linux).** Games you own on Steam, Epic Games, GOG, EA, Ubisoft and itch.io show up in the Library, marked installed or not. Installed games have a **Play** button; Steam games that aren't installed have **Install** (Steam downloads them in the background), and the others a **Store page** button. Steam is read from its own files, Epic and GOG from Heroic, and EA, Ubisoft and itch.io from Lutris, so you sign in once in those launchers and they keep running your games with their Proton or Wine set-up.
+- **Library tabs.** All, PC, then a tab per console. L and R switch tabs.
 
 ## v4.1.3
 

@@ -1,0 +1,344 @@
+// PC store libraries (src/stores): Steam's files, Heroic's caches, Lutris's database, merging
+// and the launch URIs. Builds its fixtures in a temporary folder (no real launcher needed).
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <sys/stat.h>
+#include <vector>
+
+#include <sqlite3.h>
+
+#include "../src/stores/HeroicStore.h"
+#include "../src/stores/LutrisStore.h"
+#include "../src/stores/SteamAppInfo.h"
+#include "../src/stores/SteamStore.h"
+#include "../src/stores/StoreLibrary.h"
+#include "../src/stores/Vdf.h"
+#include "../src/app/libraryScreen/LibraryModel.h"
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
+
+using namespace Stores;
+
+static void mkdirs(const std::string& path) {
+    std::string cur;
+    for (size_t i = 0; i < path.size(); ++i) {
+        cur += path[i];
+        if (path[i] == '/' && i > 0) mkdir(cur.c_str(), 0755);
+    }
+    mkdir(path.c_str(), 0755);
+}
+static void write(const std::string& path, const std::string& text) {
+    mkdirs(path.substr(0, path.find_last_of('/')));
+    FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::fclose(f);
+}
+static const StoreGame* find(const std::vector<StoreGame>& games, const std::string& store, const std::string& id) {
+    for (const auto& g : games) if (g.store == store && g.id == id) return &g;
+    return nullptr;
+}
+
+// ---- A binary appinfo.vdf (format 0x28 inline keys, or 0x29 with a string table) ----
+struct AppInfoWriter {
+    bool table;
+    std::vector<std::string> strings;
+    std::string body;
+    explicit AppInfoWriter(bool t) : table(t) {}
+    void u32(std::string& o, uint32_t v) { for (int i = 0; i < 4; ++i) o += (char)((v >> (8 * i)) & 0xff); }
+    void key(std::string& o, const std::string& k) {
+        if (!table) { o += k; o += '\0'; return; }
+        size_t i = 0;
+        while (i < strings.size() && strings[i] != k) ++i;
+        if (i == strings.size()) strings.push_back(k);
+        u32(o, (uint32_t)i);
+    }
+    // appinfo { appid <int>, common { name, type }, extended { developer } }
+    void app(uint32_t id, const std::string& name, const std::string& type) {
+        std::string kv;
+        kv += '\x00'; key(kv, "appinfo");
+        kv += '\x02'; key(kv, "appid"); u32(kv, id);
+        kv += '\x00'; key(kv, "common");
+        kv += '\x01'; key(kv, "name"); kv += name; kv += '\0';
+        kv += '\x01'; key(kv, "type"); kv += type; kv += '\0';
+        kv += '\x07'; key(kv, "gameid"); kv += std::string(8, '\x01');
+        kv += '\x08';
+        kv += '\x00'; key(kv, "extended");
+        kv += '\x01'; key(kv, "developer"); kv += "Someone"; kv += '\0';
+        kv += '\x08';
+        kv += '\x08';
+        kv += '\x08';
+        std::string head(4 + 4 + 8 + 20 + 4 + 20, '\x02');   // info state .. binary SHA-1
+        u32(body, id);
+        u32(body, (uint32_t)(head.size() + kv.size()));
+        body += head + kv;
+    }
+    std::string file() {
+        std::string out;
+        u32(out, table ? 0x07564429 : 0x07564428);
+        u32(out, 1);
+        std::string end;
+        u32(end, 0);   // the last app id
+        if (!table) return out + body + end;
+        const uint64_t off = out.size() + 8 + body.size() + end.size();
+        for (int i = 0; i < 8; ++i) out += (char)((off >> (8 * i)) & 0xff);
+        out += body + end;
+        u32(out, (uint32_t)strings.size());
+        for (const auto& s : strings) { out += s; out += '\0'; }
+        return out;
+    }
+};
+
+static void testVdf() {
+    const VdfNode n = ParseVdf(
+        "// comment\n\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/u/.local/share/Steam\"\n"
+        "\t\t\"apps\" { \"620\" \"123\" }\n\t}\n\t\"1\" { \"path\" \"/mnt/Games \\\"SSD\\\"\" }\n}\n");
+    const VdfNode* lf = n.get("LibraryFolders");   // keys compare case-insensitively
+    CHECK(lf && lf->children.size() == 2);
+    CHECK(lf && lf->get("0") && lf->get("0")->str("path") == "/home/u/.local/share/Steam");
+    CHECK(lf && lf->get("1") && lf->get("1")->str("PATH") == "/mnt/Games \"SSD\"");
+    CHECK(lf && lf->get("0")->get("apps") && lf->get("0")->get("apps")->str("620") == "123");
+    // A cut file keeps what came before.
+    const VdfNode cut = ParseVdf("\"AppState\" { \"appid\" \"10\" \"name\" \"Counter");
+    CHECK(cut.get("AppState") && cut.get("AppState")->str("appid") == "10");
+    CHECK(ParseVdf("").children.empty());
+}
+
+static void testAppInfo(const std::string& tmp) {
+    for (bool table : {false, true}) {
+        AppInfoWriter w(table);
+        w.app(620, "Portal 2", "Game");
+        w.app(1493710, "Proton Experimental", "Tool");
+        w.app(323170, "Portal 2 - The Final Hours", "Video");
+        const std::string path = tmp + (table ? "/appinfo29.vdf" : "/appinfo28.vdf");
+        write(path, w.file());
+        const auto all = ReadSteamAppInfo(path);
+        CHECK(all.size() == 3);
+        CHECK(all.count(620) && all.at(620).name == "Portal 2" && all.at(620).type == "game");
+        CHECK(all.count(1493710) && all.at(1493710).type == "tool");
+        std::map<uint32_t, bool> wanted{{620, true}};
+        const auto some = ReadSteamAppInfo(path, &wanted);
+        CHECK(some.size() == 1 && some.count(620));
+    }
+    write(tmp + "/appinfo-bad.vdf", "not an appinfo file at all");
+    CHECK(ReadSteamAppInfo(tmp + "/appinfo-bad.vdf").empty());
+    CHECK(ReadSteamAppInfo(tmp + "/missing.vdf").empty());
+}
+
+static void testSteam(const std::string& tmp) {
+    const std::string home = tmp + "/home";
+    const std::string root = home + "/.local/share/Steam";
+    const std::string lib2 = tmp + "/ssd/SteamLibrary";
+    write(root + "/steamapps/libraryfolders.vdf",
+          "\"libraryfolders\" { \"0\" { \"path\" \"" + root + "\" } \"1\" { \"path\" \"" + lib2 + "\" } }");
+    write(root + "/steamapps/appmanifest_620.acf",
+          "\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" \"StateFlags\" \"4\" \"SizeOnDisk\" \"12884901888\" }");
+    write(lib2 + "/steamapps/appmanifest_1493710.acf",
+          "\"AppState\" { \"appid\" \"1493710\" \"name\" \"Proton Experimental\" \"StateFlags\" \"4\" }");
+    write(lib2 + "/steamapps/appmanifest_400.acf",   // still downloading: not installed yet
+          "\"AppState\" { \"appid\" \"400\" \"name\" \"Portal\" \"StateFlags\" \"1026\" }");
+    write(lib2 + "/steamapps/appmanifest_70.acf",    // not in appinfo: kept by its manifest's name
+          "\"AppState\" { \"appid\" \"70\" \"name\" \"Half-Life\" \"StateFlags\" \"4\" }");
+    write(root + "/config/loginusers.vdf",
+          "\"users\" { \"76561197960265729\" { \"AccountName\" \"old\" \"MostRecent\" \"0\" }"
+          " \"76561198000000000\" { \"AccountName\" \"me\" \"MostRecent\" \"1\" } }");
+    // 76561198000000000 - 76561197960265728 = 39734272
+    write(root + "/userdata/39734272/config/localconfig.vdf",
+          "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"220\" { \"LastPlayed\" \"1\" }"
+          " \"323170\" { } } } } } }");
+    write(root + "/userdata/1/config/localconfig.vdf",   // another user's games: not listed
+          "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"8930\" { } } } } } }");
+    write(root + "/appcache/librarycache/620/abc123/library_600x900.jpg", "jpg");
+    write(root + "/appcache/librarycache/105600_library_600x900.jpg", "jpg");
+    AppInfoWriter w(true);
+    w.app(620, "Portal 2", "Game");
+    w.app(220, "Half-Life 2", "game");
+    w.app(105600, "Terraria", "Game");
+    w.app(400, "Portal", "Game");
+    w.app(323170, "Portal 2 - The Final Hours", "Video");
+    w.app(1493710, "Proton Experimental", "Tool");
+    w.app(8930, "Civilization V", "Game");
+    write(root + "/appcache/appinfo.vdf", w.file());
+
+    const auto roots = SteamRoots(home);
+    CHECK(roots.size() == 1 && roots[0] == root);
+    const auto games = ReadSteam(root);
+    const StoreGame* portal2 = find(games, "steam", "620");
+    CHECK(portal2 && portal2->installed && portal2->title == "Portal 2" && portal2->sizeBytes == 12884901888LL);
+    CHECK(portal2 && portal2->playUri == "steam://rungameid/620" && portal2->installUri == "steam://install/620");
+    CHECK(portal2 && portal2->storeUri == "steam://store/620");
+    CHECK(portal2 && portal2->coverPath == root + "/appcache/librarycache/620/abc123/library_600x900.jpg");
+    const StoreGame* hl2 = find(games, "steam", "220");
+    CHECK(hl2 && !hl2->installed && hl2->title == "Half-Life 2" && hl2->coverPath.empty());
+    CHECK(hl2 && hl2->coverUrl.find("/220/library_600x900.jpg") != std::string::npos);
+    const StoreGame* terraria = find(games, "steam", "105600");
+    CHECK(terraria && !terraria->installed && terraria->coverPath == root + "/appcache/librarycache/105600_library_600x900.jpg");
+    const StoreGame* portal = find(games, "steam", "400");
+    CHECK(portal && !portal->installed);
+    const StoreGame* hl = find(games, "steam", "70");
+    CHECK(hl && hl->installed && hl->title == "Half-Life");
+    CHECK(!find(games, "steam", "1493710"));   // Proton: a tool
+    CHECK(!find(games, "steam", "323170"));    // a video
+    CHECK(!find(games, "steam", "8930"));      // another account's
+    CHECK(games.size() == 5);
+}
+
+static void testHeroic(const std::string& tmp) {
+    const std::string home = tmp + "/hhome";
+    const std::string dir = home + "/.var/app/com.heroicgameslauncher.hgl/config/heroic";
+    write(dir + "/store_cache/legendary_library.json",
+          "{\"library\":[{\"app_name\":\"Fortnite\",\"title\":\"Fortnite\",\"runner\":\"legendary\","
+          "\"art_square\":\"https://cdn1.epicgames.com/fn.jpg\",\"store_url\":\"https://store.epicgames.com/p/fortnite\"},"
+          "{\"app_name\":\"Sugar\",\"title\":\"Hades\",\"art_cover\":\"https://cdn1.epicgames.com/hades.jpg\"},"
+          "{\"app_name\":\"dlc1\",\"title\":\"A DLC\",\"install\":{\"is_dlc\":true}},"
+          "{\"app_name\":\"bad\",\"title\":\"Bad link\",\"store_url\":\"javascript:alert(1)\"}]}");
+    write(dir + "/legendaryConfig/legendary/installed.json",
+          "{\"Sugar\":{\"app_name\":\"Sugar\",\"title\":\"Hades\",\"install_path\":\"/g/Hades\",\"install_size\":15000000000}}");
+    write(dir + "/store_cache/gog_library.json",
+          "{\"games\":[{\"app_name\":\"1207658924\",\"title\":\"The Witcher 3\",\"art_square\":\"https://images.gog.com/w3.jpg\"},"
+          "{\"app_name\":\"1207664663\",\"title\":\"Stardew Valley\"}]}");
+    write(dir + "/gog_store/installed.json",
+          "{\"installed\":[{\"appName\":\"1207664663\",\"install_path\":\"/g/Stardew\",\"platform\":\"linux\"}]}");
+    write(dir + "/store_cache/nile_library.json", "{\"library\":[{\"app_name\":\"amzn1.x\",\"title\":\"Amazon Game\"}]}");
+
+    const auto dirs = HeroicConfigDirs(home, nullptr);
+    CHECK(dirs.size() == 1 && dirs[0] == dir);
+    const auto games = ReadHeroic(dir);
+    const StoreGame* hades = find(games, "epic", "Sugar");
+    CHECK(hades && hades->installed && hades->title == "Hades" && hades->sizeBytes == 15000000000LL);
+    CHECK(hades && hades->playUri == "heroic://launch?appName=Sugar&runner=legendary");
+    CHECK(hades && hades->coverUrl == "https://cdn1.epicgames.com/hades.jpg" && hades->installUri.empty());
+    const StoreGame* fn = find(games, "epic", "Fortnite");
+    CHECK(fn && !fn->installed && fn->storeUri == "https://store.epicgames.com/p/fortnite");
+    CHECK(!find(games, "epic", "dlc1"));
+    const StoreGame* bad = find(games, "epic", "bad");
+    CHECK(bad && bad->storeUri.empty());
+    const StoreGame* sdv = find(games, "gog", "1207664663");
+    CHECK(sdv && sdv->installed && sdv->playUri == "heroic://launch?appName=1207664663&runner=gog");
+    const StoreGame* w3 = find(games, "gog", "1207658924");
+    CHECK(w3 && !w3->installed);
+    const StoreGame* amzn = find(games, "amazon", "amzn1.x");
+    CHECK(amzn && amzn->playUri == "heroic://launch?appName=amzn1.x&runner=nile");
+    CHECK(UriEscape("a b&c") == "a%20b%26c");
+}
+
+static void exec(sqlite3* db, const char* sql) {
+    char* err = nullptr;
+    if (sqlite3_exec(db, sql, nullptr, nullptr, &err) != SQLITE_OK) { std::printf("  sqlite: %s\n", err ? err : "?"); ++failures; }
+    sqlite3_free(err);
+}
+
+static void testLutris(const std::string& tmp) {
+    const std::string home = tmp + "/lhome";
+    const std::string dir = home + "/.local/share/lutris";
+    mkdirs(dir);
+    sqlite3* db = nullptr;
+    sqlite3_open((dir + "/pga.db").c_str(), &db);
+    // Lutris's columns (0.5.x), more than Plunder reads.
+    exec(db, "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, installer_slug TEXT, parent_slug TEXT,"
+             " platform TEXT, runner TEXT, executable TEXT, directory TEXT, updated DATETIME, lastplayed INTEGER,"
+             " installed INTEGER, installed_at INTEGER, year INTEGER, configpath TEXT, has_custom_banner INTEGER,"
+             " has_custom_icon INTEGER, playtime REAL, service TEXT, service_id TEXT, discord_id TEXT)");
+    exec(db, "CREATE TABLE service_games (id INTEGER PRIMARY KEY, service TEXT, appid TEXT, name TEXT, slug TEXT,"
+             " icon TEXT, logo TEXT, url TEXT, details TEXT, lutris_slug TEXT)");
+    exec(db, "INSERT INTO service_games (service, appid, name, slug, url, details, lutris_slug) VALUES"
+             " ('ea_app', 'Origin.OFR.50.0002694', 'Mass Effect Legendary Edition', 'mass-effect-le', '', '{}', 'mass-effect-legendary-edition'),"
+             " ('ubisoft', '720', 'Assassin''s Creed Origins', 'ac-origins', '', '', ''),"
+             " ('itchio', '1234', 'Celeste Classic', 'celeste-classic', '', '{\"url\":\"https://mattmakesgames.itch.io/celesteclassic\"}', ''),"
+             " ('steam', '620', 'Portal 2', 'portal-2', '', '', ''),"
+             " ('xdg', 'firefox', 'Firefox', 'firefox', '', '', '')");
+    exec(db, "INSERT INTO games (id, name, slug, runner, installed, service, service_id) VALUES"
+             " (5, 'Mass Effect Legendary Edition', 'mass-effect-legendary-edition', 'wine', 1, 'ea_app', 'Origin.OFR.50.0002694'),"
+             " (6, 'Assassin''s Creed Origins', 'ac-origins', 'wine', 0, 'ubisoft', '720'),"
+             " (7, 'Some Setup Game', 'some-setup-game', 'wine', 1, '', ''),"
+             " (8, 'Super Metroid', 'super-metroid', 'snes9x', 1, '', ''),"
+             " (9, 'Portal 2', 'portal-2', 'steam', 1, 'steam', '620')");
+    sqlite3_close(db);
+    write(dir + "/coverart/mass-effect-legendary-edition.jpg", "jpg");
+
+    const auto dirs = LutrisDataDirs(home, nullptr);
+    CHECK(dirs.size() == 1 && dirs[0] == dir);
+    const auto games = ReadLutris(dir, {dir + "/coverart"});
+    const StoreGame* me = find(games, "ea", "Origin.OFR.50.0002694");
+    CHECK(me && me->installed && me->playUri == "lutris:rungameid/5" && me->via == "Lutris");
+    CHECK(me && me->coverPath == dir + "/coverart/mass-effect-legendary-edition.jpg");
+    const StoreGame* ac = find(games, "ubisoft", "720");
+    CHECK(ac && !ac->installed && ac->title == "Assassin's Creed Origins");
+    const StoreGame* cc = find(games, "itch", "1234");
+    CHECK(cc && !cc->installed && cc->storeUri == "https://mattmakesgames.itch.io/celesteclassic" && cc->playUri.empty());
+    const StoreGame* setup = find(games, "lutris", "7");
+    CHECK(setup && setup->installed && setup->playUri == "lutris:rungameid/7");
+    CHECK(!find(games, "lutris", "8"));   // an emulated console game: Plunder's own Library has those
+    CHECK(!find(games, "", "firefox"));
+    const StoreGame* p2 = find(games, "steam", "620");
+    CHECK(p2 && p2->installed && p2->playUri == "lutris:rungameid/9");
+    CHECK(LutrisStoreOf("egs") == "epic" && LutrisStoreOf("xdg").empty());
+}
+
+static void testMerge() {
+    StoreGame steamP2;
+    steamP2.store = "steam"; steamP2.id = "620"; steamP2.title = "Portal 2"; steamP2.via = "Steam";
+    steamP2.playUri = "steam://rungameid/620"; steamP2.installUri = "steam://install/620"; steamP2.coverPath = "/c.jpg";
+    StoreGame lutrisP2 = steamP2;
+    lutrisP2.via = "Lutris"; lutrisP2.installed = true; lutrisP2.playUri = "lutris:rungameid/9"; lutrisP2.installUri = ""; lutrisP2.coverPath = "";
+    StoreGame ea;
+    ea.store = "ea"; ea.id = "x"; ea.title = "alpha";
+    StoreGame epicB;
+    epicB.store = "epic"; epicB.id = "b"; epicB.title = "Bravo";
+    StoreGame epicA = epicB;
+    epicA.id = "a"; epicA.title = "alpha";
+    const auto merged = Merge({{steamP2, epicB}, {lutrisP2, ea, epicA}});
+    CHECK(merged.size() == 4);
+    CHECK(merged.size() == 4 && merged[0].store == "steam" && merged[1].id == "a" && merged[2].id == "b" && merged[3].store == "ea");
+    CHECK(merged[0].installed && merged[0].playUri == "lutris:rungameid/9" && merged[0].via == "Lutris");
+    CHECK(merged[0].installUri == "steam://install/620" && merged[0].coverPath == "/c.jpg");
+    CHECK(StoreName("itch") == "itch.io" && StoreName("epic") == "Epic Games");
+}
+
+static void testUris() {
+    CHECK(LaunchableUri("steam://rungameid/620"));
+    CHECK(LaunchableUri("heroic://launch?appName=Sugar&runner=legendary"));
+    CHECK(LaunchableUri("lutris:rungameid/5"));
+    CHECK(LaunchableUri("https://store.epicgames.com/p/fortnite"));
+    CHECK(!LaunchableUri("file:///etc/passwd"));
+    CHECK(!LaunchableUri("javascript:alert(1)"));
+    CHECK(!LaunchableUri("steam://"));
+    CHECK(!LaunchableUri("steam://x\nrm"));
+    CHECK(!LaunchableUri(""));
+}
+
+// Library tabs: All, PC (store games and downloaded PC games), then each console.
+static void testTabs() {
+    std::vector<LibraryTabGroup> groups = {{"Game Boy Advance", "GBA", false}, {"PC (Windows)", "PC", false},
+                                           {"PlayStation", "PS", false}, {"Steam", "", true}, {"Other", "", false}};
+    const auto tabs = LibraryTabs(groups);
+    CHECK(tabs.size() == 5);
+    CHECK(tabs.size() == 5 && tabs[0] == "All" && tabs[1] == "PC" && tabs[2] == "Game Boy Advance" && tabs[3] == "PlayStation" && tabs[4] == "Other");
+    CHECK(LibraryGroupInTab(groups[0], "All") && LibraryGroupInTab(groups[3], "All"));
+    CHECK(LibraryGroupInTab(groups[1], "PC") && LibraryGroupInTab(groups[3], "PC") && !LibraryGroupInTab(groups[0], "PC"));
+    CHECK(LibraryGroupInTab(groups[2], "PlayStation") && !LibraryGroupInTab(groups[3], "PlayStation"));
+    // Nothing for PC: no PC tab.
+    const auto few = LibraryTabs({{"Game Boy Advance", "GBA", false}});
+    CHECK(few.size() == 2 && few[1] == "Game Boy Advance");
+    CHECK(LibraryTabs({}).size() == 1);
+}
+
+int main() {
+    char tmpl[] = "/tmp/plunder-stores-XXXXXX";
+    const char* tmp = mkdtemp(tmpl);
+    if (!tmp) { std::printf("  FAIL no temp dir\n"); return 1; }
+    testVdf();
+    testAppInfo(tmp);
+    testSteam(tmp);
+    testHeroic(tmp);
+    testLutris(tmp);
+    testMerge();
+    testUris();
+    testTabs();
+    std::system((std::string("rm -rf '") + tmp + "'").c_str());
+    if (failures == 0) std::printf("stores tests passed\n");
+    return failures == 0 ? 0 : 1;
+}
