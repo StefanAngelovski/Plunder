@@ -303,6 +303,10 @@ int main() {
         checkEq(d.fileSize, "16 MB", "size");
         checkEq(d.releaseDate, "2004", "year");
         check(d.downloadNote.empty(), "free item: nothing blocks the download");
+        check(item.hasTorrent, "the item lists its torrent");
+        checkEq(d.torrentUrl, ia + "/download/pokemon-fire-red-version_202308/pokemon-fire-red-version_202308_archive.torrent",
+                "torrent beside the download");
+        checkEq(d.torrentFile, "PokemonFireRedVersion.gba", "the ROM's path in the torrent");
         checkPrefix(d.about, "Pok\xC3\xA9mon FireRed takes the player into the world of Kanto on a mission to catch all of the 350",
                     "HTML description: line breaks inside a paragraph become spaces");
     });
@@ -353,6 +357,8 @@ int main() {
         GameDetails d = ArchiveScraper::FileDetails(item, "kof2003.zip", 85700000, ia + "/download/neo-geo-aes-romset/kof2003.zip", false);
         checkEq(d.mappedFolder, "NEOGEO", "console from the pack title");
         checkEq(d.downloadUrl, ia + "/download/neo-geo-aes-romset/kof2003.zip", "download url");
+        checkEq(d.torrentUrl, ia + "/download/neo-geo-aes-romset/neo-geo-aes-romset_archive.torrent", "pack file: the pack's torrent");
+        checkEq(d.torrentFile, "kof2003.zip", "pack file: its path in the torrent");
     });
     test("archive: rom pack (login-only, one zip per console)", [&] {
         ArchiveScraper::Item item;
@@ -373,10 +379,12 @@ int main() {
         check(out.downloadUrl.empty() && out.downloadNote.find("Log in") == 0, "logged out: login needed", out.downloadNote);
         GameDetails in = ArchiveScraper::FileDetails(item, zip, 1, ia + "/download/x", true);
         checkEq(in.downloadUrl, ia + "/download/x", "logged in: downloadable");
+        check(in.torrentUrl.empty(), "login-only: no torrent");
         checkEq(in.mappedFolder, "GBA", "console from the zip name");
         GameDetails member = ArchiveScraper::FileDetails(item, zip + "/Metroid Fusion (USA).zip", 1, ia + "/download/y", true);
         checkEq(member.mappedFolder, "GBA", "file inside the GBA zip");
         checkEq(member.title, "Metroid Fusion (USA)", "title from the file name");
+        check(member.torrentUrl.empty(), "a file inside a zip: no torrent");
         GameDetails zeebo = ArchiveScraper::FileDetails(item, "hearto_1g1r_collection/Zeebo - Zeebo.zip", 1, ia + "/download/z", true);
         check(zeebo.mappedFolder.empty() && !zeebo.downloadNote.empty(), "unknown console: no folder, says so", zeebo.downloadNote);
         checkEq(zeebo.downloadUrl, ia + "/download/z", "unknown console: still downloadable once a console is picked");

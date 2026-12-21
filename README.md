@@ -21,7 +21,7 @@ Download the latest release from [Releases](https://github.com/StefanAngelovski/
 
 **Windows 10 / 11 (x64, preview):** not in the releases yet: take the **Plunder_Windows** artifact from the latest *Windows build* run under Actions, unzip it anywhere and run **Plunder.exe** (keep the DLLs beside it). Settings and the cache live in `%LOCALAPPDATA%\Plunder`; games go to `%USERPROFILE%\Emulation\roms\<console>` (EmuDeck's folders), or pick other folders under **Settings → ROM Folders** (e.g. `D:/ROMs/gba`). F11 toggles fullscreen. Not there yet on Windows: the built-in browser (so no trailers, no Vimm or FitGirl checks) and in-app updates (Plunder tells you about a new release; replace the folder yourself).
 
-To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`). Linux: `make PLATFORM=linux` with the SDL2, json-c, curl, libarchive and libwebp development packages (runs from `build/linux/Plunder/`); packages: `packaging/linux/build-deb.sh` and `packaging/linux/build-flatpak.sh` (see their headers). Windows: cross-compiled on Linux with MinGW-w64 — `packaging/windows/build-deps.sh` once (builds the libraries into `/opt/plunder-win64`; see its header), then `make PLATFORM=windows` (runs from `build/windows/Plunder/`) or `make PLATFORM=windows windows_zip`.
+To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`). Linux: `make PLATFORM=linux` with the SDL2, json-c, curl, libarchive, libwebp and libtorrent-rasterbar development packages (runs from `build/linux/Plunder/`; `TORRENT=0` builds without torrents); packages: `packaging/linux/build-deb.sh` and `packaging/linux/build-flatpak.sh` (see their headers). Windows: cross-compiled on Linux with MinGW-w64 — `packaging/windows/build-deps.sh` once (builds the libraries into `/opt/plunder-win64`; see its header), then `make PLATFORM=windows` (runs from `build/windows/Plunder/`) or `make PLATFORM=windows windows_zip`.
 
 ---
 
@@ -52,13 +52,14 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 - Direct console ↔ folder mapping
 - Auto updating straight from Github releases
 - Themes, you can modify your app's appearance
+- Torrents on Linux: add a magnet link or .torrent file from Downloads, or get Internet Archive games by torrent (Plunder never seeds)
 
 ---
 
 ## 🔮 Roadmap / Known Issues  
 - [ ] Windows Support
 - [ ] Better Readme, new advertising material
-- [ ] Torrent sources
+- [x] Torrent downloads (Linux; Windows and Android next)
 - [ ] Retroachievements support
 - [ ] Steam, Epic, GOG, Uplay support and other
 - [ ] More sources

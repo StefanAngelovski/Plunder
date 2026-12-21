@@ -54,6 +54,11 @@ std::string UserAgent();
 void ShowInline(int x, int y, int w, int h, int radius, const std::string& html);
 void HideInline();
 
+// The desktop's own file chooser (through the XDG portal in the Flatpak), for one file matching
+// `pattern` ("*.torrent"). `done` runs on the main thread with the chosen path, "" if canceled.
+void PickFile(const std::string& title, const std::string& filterName, const std::string& pattern,
+              std::function<void(const std::string&)> done);
+
 // For tests: put the pointer somewhere; run a script and wait for its result.
 void PointerTo(int x, int y);
 int PointerX();

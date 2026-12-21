@@ -62,6 +62,12 @@ CFLAGS = -O2
 CXXFLAGS = -O2 -std=gnu++17 -I. $(shell pkg-config --cflags $(LINUX_PKGS))
 LDFLAGS =
 LIBS = $(shell pkg-config --libs $(LINUX_PKGS)) -lpthread -lm
+# Torrents (libtorrent-rasterbar 2.0); TORRENT=0 builds without them.
+TORRENT ?= 1
+ifeq ($(TORRENT),1)
+CXXFLAGS += -DPLUNDER_TORRENT $(shell pkg-config --cflags libtorrent-rasterbar)
+LIBS += $(shell pkg-config --libs libtorrent-rasterbar)
+endif
 PREFIX ?= /usr
 DESTDIR ?=
 APP_ID = io.github.stefanangelovski.Plunder

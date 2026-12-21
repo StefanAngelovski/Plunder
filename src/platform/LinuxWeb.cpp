@@ -653,6 +653,36 @@ void HideInline() {
     });
 }
 
+namespace {
+struct FilePick { std::function<void(const std::string&)> done; };
+void onFilePicked(GtkNativeDialog* dialog, gint response, gpointer data) {
+    std::unique_ptr<FilePick> pick(static_cast<FilePick*>(data));
+    std::string path;
+    if (response == GTK_RESPONSE_ACCEPT) {
+        if (char* file = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog))) { path = file; g_free(file); }
+    }
+    g_object_unref(dialog);
+    if (pick->done) pick->done(path);
+}
+}  // namespace
+
+void PickFile(const std::string& title, const std::string& filterName, const std::string& pattern,
+              std::function<void(const std::string&)> done) {
+    runOnMain([title, filterName, pattern, done]() {
+        if (!S().ok) { if (done) done(""); return; }
+        GtkFileChooserNative* dialog = gtk_file_chooser_native_new(title.c_str(), nullptr, GTK_FILE_CHOOSER_ACTION_OPEN,
+                                                                   "_Open", "_Cancel");
+        GtkFileFilter* filter = gtk_file_filter_new();
+        gtk_file_filter_set_name(filter, filterName.c_str());
+        gtk_file_filter_add_pattern(filter, pattern.c_str());
+        gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
+        if (const char* home = std::getenv("HOME")) gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dialog), home);
+        g_signal_connect(dialog, "response", G_CALLBACK(onFilePicked), new FilePick{done});
+        gtk_native_dialog_set_modal(GTK_NATIVE_DIALOG(dialog), TRUE);
+        gtk_native_dialog_show(GTK_NATIVE_DIALOG(dialog));
+    });
+}
+
 void PointerTo(int x, int y) {
     S().ptr = {(float)x, (float)y};
     S().pointerShown = true;
@@ -693,6 +723,9 @@ void Cookies(std::function<void(const std::string&)> done) { if (done) done("");
 std::string UserAgent() { return ""; }
 void ShowInline(int, int, int, int, int, const std::string&) {}
 void HideInline() {}
+void PickFile(const std::string&, const std::string&, const std::string&, std::function<void(const std::string&)> done) {
+    if (done) done("");
+}
 void PointerTo(int, int) {}
 int PointerX() { return 0; }
 std::string RunJsSync(const std::string&) { return ""; }

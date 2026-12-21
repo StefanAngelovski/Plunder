@@ -239,7 +239,8 @@ class GameDetailsScreen : public Screen {
         int triedSession_ = 0;          // VimmAccount::Generation() the details were last fetched with
         bool browserOpen_ = false;      // waiting for the check in the browser (Android)
         bool hostCheckOpen_ = false;    // waiting for FuckingFast's check in the web view (FitGirl)
-        void startDownloadNow();        // details.downloadUrl -> the download queue
+        void startDownloadNow(bool asTorrent = false);   // details.downloadUrl (or its torrent) -> the download queue
+        void startTorrentDownload() { startDownloadNow(true); }
         void passHostCheck();           // FitGirl: open FuckingFast's check in the web view
         void downloadNeedsCheck();      // Download pressed while the site wants the check
         void openCheck();               // the browser (Android) or how to do it (elsewhere)

@@ -1,4 +1,5 @@
 #include "include/DownloadsScreen.h"
+#include "include/AddTorrentScreen.h"
 #include "../../downloads/GameParts.h"
 
 #include <algorithm>
@@ -27,7 +28,7 @@ using namespace UiUtils;
 using Downloads::State;
 
 namespace {
-constexpr int kTapBulk = 100000, kTapClear = 100001, kTapBack = 100002;   // above any row's id (row * 10 + 0..2)
+constexpr int kTapBulk = 100000, kTapClear = 100001, kTapBack = 100002, kTapAddTorrent = 100003;   // above any row's id (row * 10 + 0..2)
 constexpr Uint32 kProbeEveryMs = 5000;   // how often the free space is read again
 
 // A clip that is the intersection of `want` and the band the content may use.
@@ -200,6 +201,7 @@ bool DownloadsScreen::scrollToFraction(float fraction) {
 void DownloadsScreen::handleTap(int id, MenuSystem& menuSystem) {
     auto list = entries();
     if (id == kTapBack) { menuSystem.popScreen(); return; }
+    if (id == kTapAddTorrent) { if (Downloads::TorrentsAvailable()) menuSystem.pushScreen(std::make_shared<AddTorrentScreen>()); return; }
     if (id == kTapBulk || id == kTapClear) {
         if (id == kTapClear) { if (Downloads::Queue* q = Downloads::App()) q->clearFinished(); }
         else if (Downloads::BulkFor(list) != Downloads::BulkAction::None) bulk(list);
@@ -243,6 +245,9 @@ void DownloadsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         case BUTTON_Y:
             if (q) q->clearFinished();
             break;
+        case BUTTON_LEFTSHOULDER:   // Add torrent (builds with torrents)
+            if (Downloads::TorrentsAvailable()) menuSystem.pushScreen(std::make_shared<AddTorrentScreen>());
+            return;
         default: return;
     }
     reveal_ = true;
@@ -283,15 +288,18 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
     // (under the downloads pill), on Portrait on a line of their own.
     const std::string bulkLabel = bulkAction == Downloads::BulkAction::PauseAll ? "Pause all" : "Resume all";
     const bool showBulk = bulkAction != Downloads::BulkAction::None, showClear = anyFinal;
+    const bool showAdd = Downloads::TorrentsAvailable();
     const int bulkW = showBulk ? ui::ButtonWidth(ui::ButtonKind::Secondary, 0, bulkLabel) : 0;
     const int clearW = showClear ? ui::ButtonWidth(ui::ButtonKind::Secondary, 0, "Clear finished") : 0;
+    const int addW = showAdd ? ui::ButtonWidth(ui::ButtonKind::Secondary, 0, "Add torrent") : 0;
     const int gap = ui::space::s3;
-    const int buttonsW = bulkW + clearW + (bulkW && clearW ? gap : 0);
+    const int buttonsW = addW + bulkW + clearW + gap * (std::max(0, (addW > 0) + (bulkW > 0) + (clearW > 0) - 1));
     const SDL_Rect hr = ui::Header(r, Downloads::SummaryLine(list, freeBytes(list)), "Downloads", portrait ? 0 : buttonsW + ui::space::s4, kTapBack);
     int top = hr.y + hr.h;
     if (buttonsW > 0) {
         int by = portrait ? top + gap : std::max(hr.y + hr.h - ui::Kit().buttonH, ui::kOverlayPillBottom + ui::space::s1);
         int bx = portrait ? M : W - M - buttonsW;
+        if (showAdd) { ui::Button(r, bx, by, ui::ButtonKind::Secondary, 0, "Add torrent", false, kTapAddTorrent); bx += addW + gap; }
         if (showBulk) { ui::Button(r, bx, by, ui::ButtonKind::Secondary, 0, bulkLabel, false, kTapBulk); bx += bulkW + gap; }
         if (showClear) ui::Button(r, bx, by, ui::ButtonKind::Secondary, 0, "Clear finished", false, kTapClear);
         top = std::max(top, by + ui::Kit().buttonH);
@@ -305,7 +313,8 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
         const int cy = band.y + band.h / 2;
         RenderTextCentered(r, hf, "Nothing downloading", W / 2, cy - TextHeight(hf) / 2, Color(t.textPrimary));
         RenderTextCentered(r, bf, "Games you download show up here.", W / 2, cy + TextHeight(bf), Color(t.textSecondary));
-        ui::HintBar(r, {{"B", "Back"}});
+        if (showAdd) ui::HintBar(r, {{"L", "Add torrent"}, {"B", "Back"}});
+        else ui::HintBar(r, {{"B", "Back"}});
         return;
     }
     int focusIdx = indexOf(list, focusId_);
@@ -416,6 +425,7 @@ void DownloadsScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
     if (showBulk) hints.push_back({"X", bulkLabel});
     if (showClear) hints.push_back({"Y", "Clear finished"});
+    if (showAdd) hints.push_back({"L", "Add torrent"});
     hints.push_back({"B", "Back"});
     ui::HintBar(r, hints);
 }
