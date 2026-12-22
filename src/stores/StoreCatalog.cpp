@@ -404,8 +404,9 @@ std::vector<StoreGame> WithLibrary(const std::vector<StoreGame>& results, const 
     std::vector<StoreGame> matched;
     for (const auto& r : results) {
         auto it = byId.find(r.store + ":" + r.id);
-        if (it == byId.end()) it = byTitle.find(r.store + ":" + TitleKey(r.title));
-        if (it == byTitle.end() || used[it->second]) { matched.push_back(r); continue; }
+        bool found = it != byId.end();
+        if (!found) { it = byTitle.find(r.store + ":" + TitleKey(r.title)); found = it != byTitle.end(); }
+        if (!found || used[it->second]) { matched.push_back(r); continue; }
         used[it->second] = true;
         StoreGame g = lib[it->second];
         g.owned = true;
