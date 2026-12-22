@@ -659,6 +659,8 @@ int main() {
         CHECK(SiteLine("Hexrom", 41, 0) == "41 consoles");
         CHECK(SiteLine("FitGirl", 0, 0) == "Windows game repacks");   // the site's id, not its name
         CHECK(!SiteLine("Vimm's Lair", 0, 0).empty());
+        CHECK(SiteLine("Steam", 0, 0) == "PC store \xC2\xB7 your games and the whole store");   // a middle dot, once encoded
+        CHECK(SiteLine("EA", 0, 0) == "PC store \xC2\xB7 your games");
         CHECK(SitesEyebrow(6, 97684) == "6 sites \xC2\xB7 97,684 games" && SitesEyebrow(1, 0) == "1 site");
         CHECK(ConsoleTileLine("2431") == "2,431 games" && ConsoleTileLine("") == "" && ConsoleTileLine("1") == "1 game");
         CHECK(ConsolesEyebrow("Hexrom", 41) == "Hexrom \xC2\xB7 41 consoles" && ConsolesEyebrow("Hexrom", 0) == "Hexrom");

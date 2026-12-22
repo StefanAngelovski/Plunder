@@ -60,8 +60,8 @@ std::string GamesText(size_t n) { return FormatCount(n) + (n == 1 ? " game" : " 
 
 std::string SiteLine(const std::string& siteId, size_t consoles, size_t games) {
     // The PC stores (Sites::IsStore): your games, and the store's whole catalog where it can be searched.
-    if (siteId == "Steam" || siteId == "Epic Games" || siteId == "GOG" || siteId == "itch.io") return "PC store Â· your games and the whole store";
-    if (siteId == "EA" || siteId == "Ubisoft") return "PC store Â· your games";
+    if (siteId == "Steam" || siteId == "Epic Games" || siteId == "GOG" || siteId == "itch.io") return "PC store \xC2\xB7 your games and the whole store";
+    if (siteId == "EA" || siteId == "Ubisoft") return "PC store \xC2\xB7 your games";
     if (consoles > 0) return ConsolesText(consoles) + (games > 0 ? " \xC2\xB7 " + GamesText(games) : "");
     if (siteId == "FitGirl") return "Windows game repacks";   // FitGirlScraper::kId
     if (siteId == "Internet Archive") return "Archive.org collections";
