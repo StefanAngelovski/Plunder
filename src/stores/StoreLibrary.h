@@ -36,5 +36,9 @@ bool LoadFixture(const std::string& path, const std::string& dir);
 // can't even be handed over. Other schemes are refused.
 bool Launch(const std::string& uri, std::string& error);
 bool LaunchableUri(const std::string& uri);
+// The launcher's scheme a link needs ("steam", "heroic", "lutris"; "" for a web page), and the
+// message when nothing on the computer opens it (Linux: no handler for the scheme).
+std::string LauncherScheme(const std::string& uri);
+std::string MissingLauncherError(const std::string& uri);
 
 }  // namespace Stores

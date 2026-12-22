@@ -350,6 +350,12 @@ static void testUris() {
     CHECK(LaunchableUri("steam://rungameid/620"));
     CHECK(LaunchableUri("heroic://launch?appName=Sugar&runner=legendary"));
     CHECK(LaunchableUri("lutris:rungameid/5"));
+    // The launcher a link needs, and what Plunder says when nothing on the computer opens it.
+    CHECK(LauncherScheme("lutris:rungameid/5") == "lutris" && LauncherScheme("steam://install/620") == "steam");
+    CHECK(LauncherScheme("heroic://launch?appName=x&runner=gog") == "heroic" && LauncherScheme("https://store.steampowered.com/").empty());
+    CHECK(MissingLauncherError("lutris:rungameid/5") == "Lutris isn't installed, so it can't start this game.");
+    CHECK(MissingLauncherError("steam://install/620") == "Steam isn't installed, so it can't start this game.");
+    CHECK(MissingLauncherError("heroic://launch?appName=x") == "Heroic isn't installed, so it can't start this game.");
     CHECK(LaunchableUri("https://store.epicgames.com/p/fortnite"));
     CHECK(!LaunchableUri("file:///etc/passwd"));
     CHECK(!LaunchableUri("javascript:alert(1)"));

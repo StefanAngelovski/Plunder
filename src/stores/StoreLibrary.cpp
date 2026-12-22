@@ -11,6 +11,7 @@
 #include <json-c/json.h>
 
 #if defined(PLUNDER_PLATFORM_LINUX)
+#include <gio/gio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #elif defined(_WIN32)
@@ -212,9 +213,32 @@ bool LaunchableUri(const std::string& uri) {
     return false;
 }
 
+std::string LauncherScheme(const std::string& uri) {
+    for (const char* scheme : {"steam", "heroic", "lutris"}) {
+        const std::string s = scheme;
+        if (uri.compare(0, s.size() + 1, s + ":") == 0) return s;
+    }
+    return "";
+}
+
+std::string MissingLauncherError(const std::string& uri) {
+    const std::string s = LauncherScheme(uri);
+    const std::string name = s == "steam" ? "Steam" : s == "heroic" ? "Heroic" : s == "lutris" ? "Lutris" : "The launcher";
+    return name + " isn't installed, so it can't start this game.";
+}
+
 bool Launch(const std::string& uri, std::string& error) {
     if (!LaunchableUri(uri)) { error = "Plunder can't open that link."; return false; }
 #if defined(PLUNDER_PLATFORM_LINUX)
+    // Nothing opens the launcher's links (it isn't installed, or was removed and left its files):
+    // say so, as xdg-open would fail without a word. In the Flatpak the portal decides, with the
+    // host's handlers, which the sandbox can't see.
+    const std::string scheme = LauncherScheme(uri);
+    if (!scheme.empty() && access("/.flatpak-info", F_OK) != 0) {
+        GAppInfo* handler = g_app_info_get_default_for_uri_scheme(scheme.c_str());
+        if (!handler) { error = MissingLauncherError(uri); return false; }
+        g_object_unref(handler);
+    }
     // xdg-open, detached: a child that starts it in its own session and leaves at once, so the
     // launcher outlives nothing of Plunder's and leaves no zombie.
     const pid_t pid = fork();
