@@ -119,8 +119,17 @@ std::string FoldTitle(const std::string& title) {
     return out;
 }
 
+namespace {
+// "pokemonemeraldversion" -> "pokemonemerald": sites often leave the word out.
+std::string withoutVersion(const std::string& folded) {
+    const std::string v = "version";
+    return folded.size() > v.size() && folded.compare(folded.size() - v.size(), v.size(), v) == 0
+               ? folded.substr(0, folded.size() - v.size()) : folded;
+}
+}  // namespace
+
 std::optional<GameRef> MatchByName(const std::string& title, const std::vector<GameRef>& games) {
-    const std::string want = FoldTitle(title);
+    const std::string want = withoutVersion(FoldTitle(title));
     if (want.empty()) return std::nullopt;
     const bool special = !title.empty() && title[0] == '~';
     for (const GameRef& g : games) {
@@ -130,7 +139,7 @@ std::optional<GameRef> MatchByName(const std::string& title, const std::vector<G
         while (start <= g.title.size()) {
             size_t bar = g.title.find(" | ", start);
             const std::string name = g.title.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
-            if (FoldTitle(name) == want) return g;
+            if (withoutVersion(FoldTitle(name)) == want) return g;
             if (bar == std::string::npos) break;
             start = bar + 3;
         }

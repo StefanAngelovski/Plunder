@@ -156,6 +156,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     const ThemeColors& t = Theme::getInstance().colors();
     pollMedia(renderer);
     syncViewerRotation();
+    updateRetro();
     const ui::LayoutInfo& L = ui::Layout();
     const GamePage::PageLayout P = pageLayout();
     const int W = SCREEN_W, H = SCREEN_H, M = P.margin;
@@ -578,6 +579,9 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
     if (portrait) detailsCard();
 
+    // Achievements (RetroAchievements): GameDetailsRetro.cpp.
+    renderAchievements(renderer, py, off, band);
+
     // About: the whole description, plain text on the page.
     aboutTop_ = py;
     const bool aboutHasText = std::any_of(details.about.begin(), details.about.end(), [](unsigned char c) { return !std::isspace(c); });
@@ -644,8 +648,10 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
 
     // ---- Footer ---------------------------------------------------------------------------------
-    if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_) {
-        // the popup / confirmation / Sources list / screenshot viewer draws its own hints
+    if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_ || achSheet_ >= 0) {
+        // the popup / confirmation / Sources list / screenshot viewer / achievement sheet draws its own hints
+    } else if (focusRow_ == 3) {
+        ui::HintBar(renderer, {{"DPAD", "Move"}, {"A", "Details"}, {"B", "Back"}});
     } else if (focusRow_ == 1 && !stripTiles_.empty()) {
         ui::HintBar(renderer, {{"DPAD", "Move"}, {"A", stripTiles_[galleryIdx_] < 0 ? "Play trailer" : "View"}, {"B", "Back"}});
     } else if (focusRow_ == 2) {
@@ -665,6 +671,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
 
     if (pickerOpen_ && !showDownloadPopup) renderPicker(renderer);
     if (viewerOpen_ && !showDownloadPopup) renderViewer(renderer);
+    if (achSheet_ >= 0 && !showDownloadPopup && !viewerOpen_ && !pickerOpen_) renderAchievementSheet(renderer);
     if (showDownloadPopup) {
         renderPopup(renderer);
     } else if (confirmRemove_ && installed) {

@@ -59,6 +59,10 @@ bool TakePickedFile(std::string& path, bool& canceled);
 // (Android: a web view over the app). VerifyInBrowser opens the page; when it
 // closes, TakeVerifyResult returns true once with the site's session cookie
 // (PHPSESSID) if the page opened past the check, or "" if it was closed first.
+// Opening a web page in the device's browser (Android, Linux, Windows; the handhelds have none).
+bool CanOpenUrl();
+bool OpenUrl(const std::string& url);
+
 bool CanVerifyInBrowser();
 void VerifyInBrowser(const std::string& url);
 bool TakeVerifyResult(std::string& session);

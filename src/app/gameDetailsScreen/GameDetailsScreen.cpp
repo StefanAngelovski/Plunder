@@ -58,6 +58,7 @@ GameDetailsScreen::~GameDetailsScreen() {
     if (placeholder_) SDL_DestroyTexture(placeholder_);
     for (auto* t : shots_) if (t) SDL_DestroyTexture(t);
     for (SDL_Texture* t : {heroTex_, logoTex_, trailerThumb_}) if (t) SDL_DestroyTexture(t);
+    for (auto& [path, tex] : badgeTex_) if (tex) SDL_DestroyTexture(tex);
     if (cancelSound) {
         Mix_FreeChunk(cancelSound);
         cancelSound = nullptr;
@@ -125,6 +126,10 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == 30 || id == 31) { stepViewer(id == 31 ? 1 : -1); return; }   // viewer arrows
     if (id == 32) { viewerOpen_ = false; return; }
     if (id == kTapArt) { openViewer(kViewerArt); return; }
+    if (id == kTapAchClose) { achSheet_ = -1; return; }
+    if (id == kTapAchPanel) return;
+    if (id == kTapAchOpen) { openAchievementPage(); return; }
+    if (id >= kTapAch && id < kTapAch + achCount_) { achIdx_ = id - kTapAch; achSheet_ = achIdx_; return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
     activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 9 Pause, 10 Cancel, 29 Trailer, 35 Console
 }
@@ -185,6 +190,7 @@ void GameDetailsScreen::focusRow(int row) {
     focusRow_ = row;
     if (row == 0) pageScrollTarget_ = 0.0f;
     else if (row == 1) galleryFollow_ = true;   // render scrolls the Media row into view (galleryScrollTarget)
+    else if (row == 3) {}   // renderAchievements scrolls the focused row into view
     else pageScrollTarget_ = std::max(pageScrollTarget_, (float)std::max(0, aboutTop_ - ui::Layout().headerH));
 }
 
@@ -224,6 +230,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         }
         return;
     }
+    if (achievementInput(e)) return;
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
     const auto b = e.cbutton.button;
     if (b == BUTTON_B) { menuSystem.popScreen(); return; }
@@ -234,7 +241,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         if (b == BUTTON_DPAD_LEFT) actionIdx_ = std::max(0, actionIdx_ - 1);
         else if (b == BUTTON_DPAD_RIGHT) actionIdx_ = std::min(std::max(0, nActions - 1), actionIdx_ + 1);
         else if (b == BUTTON_A) activate(nActions ? actionIds_[std::min(actionIdx_, nActions - 1)] : 0, menuSystem);
-        else if (b == BUTTON_DPAD_DOWN) focusRow(nTiles ? 1 : 2);
+        else if (b == BUTTON_DPAD_DOWN) focusRow(nTiles ? 1 : achCount_ ? 3 : 2);
     } else if (focusRow_ == 1) {
         if (b == BUTTON_DPAD_LEFT || b == BUTTON_DPAD_RIGHT) { galleryFree_ = false; galleryVel_ = 0.0f; }
         if (b == BUTTON_DPAD_LEFT) galleryIdx_ = std::max(0, galleryIdx_ - 1);
@@ -244,14 +251,18 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
             if (tile < 0) playTrailer(); else openViewer(tile);
         }
         else if (b == BUTTON_DPAD_UP) focusRow(0);
-        else if (b == BUTTON_DPAD_DOWN) focusRow(2);
+        else if (b == BUTTON_DPAD_DOWN) focusRow(achCount_ ? 3 : 2);
     } else {
         // Reading: Down / Up scroll the page; back at the top, Up returns to the gallery or the buttons.
-        const float anchor = nTiles ? galleryScrollTarget() : 0.0f;
+        // With achievements, Up gets back to their last row once it would show.
+        const float achAnchor = achCount_ ? (float)(achFirstY_ + (achCount_ - 1) * achRowStep_ - ui::Layout().headerH) : 0.0f;
+        const float anchor = achCount_ ? std::max(0.0f, achAnchor) : nTiles ? galleryScrollTarget() : 0.0f;
         if (b == BUTTON_DPAD_DOWN) pageScrollTarget_ = std::min(pageMaxScroll_, pageScrollTarget_ + 220.0f);
         else if (b == BUTTON_DPAD_UP) {
-            if (pageScrollTarget_ - 220.0f <= anchor) focusRow(nTiles ? 1 : 0);
-            else pageScrollTarget_ -= 220.0f;
+            if (pageScrollTarget_ - 220.0f <= anchor) {
+                if (achCount_) { achIdx_ = achCount_ - 1; focusRow(3); }
+                else focusRow(nTiles ? 1 : 0);
+            } else pageScrollTarget_ -= 220.0f;
         }
     }
 }
@@ -259,6 +270,7 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
 // A finger drag scrolls the page with the finger.
 bool GameDetailsScreen::scrollBy(int dyPixels) {
     if (viewerOpen_) return true;   // nothing scrolls up / down under the viewer
+    if (achSheet_ >= 0) return true;   // nor under an achievement's sheet
     if (pickerOpen_) {   // the Sources list (renderPicker clamps it)
         pickerScrollPx_ = std::max(0.0f, pickerScrollPx_ - (float)dyPixels);
         return true;

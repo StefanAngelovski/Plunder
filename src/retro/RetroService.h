@@ -42,6 +42,7 @@ public:
     // download's files (empty when not downloaded).
     void Start(const std::string& title, const std::string& console, const std::vector<std::string>& installed);
     PageResult Result() const;
+    unsigned Version() const;   // Result().version, without copying it
     // Where a badge is cached (it may not be downloaded yet); see ImageLoader::CachePath.
     static std::string BadgePath(const std::string& badge, bool locked);
 private:

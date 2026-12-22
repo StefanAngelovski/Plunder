@@ -55,7 +55,9 @@ static void testSystemGamesAndMatch() {
     m = MatchByName("The Legend of Zelda - A Link to the Past (Europe)", games);
     CHECK(m && m->id == 9);
     CHECK(!MatchByName("Empty Game (USA)", games));            // no achievements: nothing to show
-    CHECK(!MatchByName("Pokemon Emerald", games));             // not the same name
+    m = MatchByName("Pokemon Emerald (Japan)", games);         // sites leave out "Version"
+    CHECK(m && m->id == 515);
+    CHECK(!MatchByName("Pokemon", games));                     // not the same name
     m = MatchByName("~Hack~ Pokemon Emerald Version", games);   // a hack's own page finds the hack
     CHECK(m && m->id == 24905);
     CHECK(ParseSystemGames("not json").empty());

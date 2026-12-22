@@ -25,7 +25,8 @@ std::vector<GameRef> ParseSystemGames(const std::string& json);
 // "Legend of Zelda, The - A Link to the Past (USA)" -> "legendofzeldaalinktothepast".
 std::string FoldTitle(const std::string& title);
 
-// The game with this name (folded, see FoldTitle; any of a "A | B" title's names) that has
+// The game with this name (folded, see FoldTitle, and a trailing "Version" left out on both
+// sides, as sites drop it: "Pokemon Emerald"; any of a "A | B" title's names) that has
 // achievements. RetroAchievements' hacks, homebrew and the like ("~Hack~ ...") only match a
 // title that is one too. nullopt: none.
 std::optional<GameRef> MatchByName(const std::string& title, const std::vector<GameRef>& games);

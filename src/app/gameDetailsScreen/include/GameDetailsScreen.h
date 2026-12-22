@@ -44,6 +44,8 @@
 #include "../../../downloads/DownloadQueue.h"
 #include "../../../sources/Sources.h"
 #include "../../../art/MediaStore.h"
+#include "../../../retro/RetroService.h"
+#include <map>
 
 /// ========================================================== ///
 class MenuSystem;
@@ -151,6 +153,23 @@ class GameDetailsScreen : public Screen {
         bool canPlayTrailer() const;
         void playTrailer();
         void openViewer(int shot);              // a screenshot; kViewerArt: the page's picture
+        // RetroAchievements (src/retro): the Achievements section under Media (focus row 3) and an
+        // achievement's sheet. GameDetailsRetro.cpp.
+        Retro::PageLookup retro_;
+        Retro::PageResult retroRes_;
+        std::map<std::string, SDL_Texture*> badgeTex_;   // badge file -> texture
+        std::map<std::string, Uint32> badgeChecked_;     // badge file -> when last looked for
+        int achIdx_ = 0;              // the focused achievement
+        int achSheet_ = -1;           // the achievement in the sheet; -1: none
+        int achCount_ = 0;            // rows drawn last frame
+        int achFirstY_ = 0, achRowStep_ = 0, achRowH_ = 0;   // page y of the first row, row pitch, row height
+        static constexpr int kTapAch = 2000, kTapAchClose = 1990, kTapAchPanel = 1991, kTapAchOpen = 1992;
+        void updateRetro();
+        void renderAchievements(SDL_Renderer* renderer, int& py, int off, const SDL_Rect& band);
+        void renderAchievementSheet(SDL_Renderer* renderer);
+        SDL_Texture* badgeTexture(SDL_Renderer* renderer, const Retro::Achievement& a, bool earned);
+        bool achievementInput(const SDL_Event& e);   // true: used (the sheet, or focus row 3)
+        void openAchievementPage();
         // A screenshot open on a portrait screen turns it landscape; closing it turns it back.
         void syncViewerRotation();
         bool viewerTurned_ = false;

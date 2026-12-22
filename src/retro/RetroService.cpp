@@ -141,6 +141,11 @@ PageResult PageLookup::Result() const {
     return shared_->result;
 }
 
+unsigned PageLookup::Version() const {
+    std::lock_guard<std::mutex> l(shared_->m);
+    return shared_->result.version;
+}
+
 std::string PageLookup::BadgePath(const std::string& badge, bool locked) {
     return ImageLoader::CachePath(BadgeUrl(badge, locked));
 }
