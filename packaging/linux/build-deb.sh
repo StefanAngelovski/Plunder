@@ -9,9 +9,11 @@ arch=$(dpkg --print-architecture)
 root=build/deb
 pkg="$root/pkg"
 rm -rf "$pkg"
-# Its own build folder: objects from other images (the demo build) are not reused.
-make PLATFORM=linux BUILD_ROOT="$root" -j"${JOBS:-4}"
-make PLATFORM=linux BUILD_ROOT="$root" install PREFIX=/usr DESTDIR="$pkg"
+# Its own build folder: objects from other images (the demo build) are not reused. libtorrent: the
+# image's static one (Dockerfile.deb), so the package doesn't depend on the distro's.
+torrent_pc="env PKG_CONFIG_PATH=/opt/libtorrent/lib/pkgconfig pkg-config --static"
+make PLATFORM=linux BUILD_ROOT="$root" TORRENT_PKG_CONFIG="$torrent_pc" -j"${JOBS:-4}"
+make PLATFORM=linux BUILD_ROOT="$root" TORRENT_PKG_CONFIG="$torrent_pc" install PREFIX=/usr DESTDIR="$pkg"
 
 mkdir -p "$pkg/DEBIAN" "$root/shlibs/debian"
 # dpkg-shlibdeps wants a debian/control beside it; a minimal one in a scratch folder.

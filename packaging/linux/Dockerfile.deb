@@ -8,5 +8,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config dpkg-dev ca-certificates \
         libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libsdl2-mixer-dev \
         libjson-c-dev libcurl4-openssl-dev libarchive-dev libwebp-dev zlib1g-dev \
-        libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev libtorrent-rasterbar-dev libsqlite3-dev \
+        libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev libsqlite3-dev \
+        cmake ninja-build libboost-dev libssl-dev curl \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+# libtorrent, built here and linked in statically: the distros' libtorrent-rasterbar2.0 packages
+# share one soname across 2.0.x releases that aren't binary compatible (a .deb built against
+# 22.04's 2.0.5 crashed on 24.04's 2.0.10 when a torrent was added). The Flatpak's version.
+RUN curl -fsSL -o /tmp/lt.tar.gz https://github.com/arvidn/libtorrent/releases/download/v2.0.11/libtorrent-rasterbar-2.0.11.tar.gz \
+    && echo "f0db58580f4f29ade6cc40fa4ba80e2c9a70c90265cd77332d3cdec37ecf1e6d  /tmp/lt.tar.gz" | sha256sum -c - \
+    && tar -xf /tmp/lt.tar.gz -C /tmp \
+    && cmake -S /tmp/libtorrent-rasterbar-2.0.11 -B /tmp/lt-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 \
+        -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX=/opt/libtorrent \
+        -Dpython-bindings=OFF -Dbuild_examples=OFF -Dbuild_tests=OFF -Dbuild_tools=OFF \
+    && cmake --build /tmp/lt-build -j4 && cmake --install /tmp/lt-build \
+    && rm -rf /tmp/lt.tar.gz /tmp/libtorrent-rasterbar-2.0.11 /tmp/lt-build

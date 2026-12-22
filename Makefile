@@ -62,11 +62,13 @@ CFLAGS = -O2
 CXXFLAGS = -O2 -std=gnu++17 -I. $(shell pkg-config --cflags $(LINUX_PKGS))
 LDFLAGS =
 LIBS = $(shell pkg-config --libs $(LINUX_PKGS)) -lpthread -lm
-# Torrents (libtorrent-rasterbar 2.0); TORRENT=0 builds without them.
+# Torrents (libtorrent-rasterbar 2.0); TORRENT=0 builds without them. TORRENT_PKG_CONFIG: how its
+# flags are found (the .deb: a static libtorrent of its own, see packaging/linux/Dockerfile.deb).
 TORRENT ?= 1
+TORRENT_PKG_CONFIG ?= pkg-config
 ifeq ($(TORRENT),1)
-CXXFLAGS += -DPLUNDER_TORRENT $(shell pkg-config --cflags libtorrent-rasterbar)
-LIBS += $(shell pkg-config --libs libtorrent-rasterbar)
+CXXFLAGS += -DPLUNDER_TORRENT $(shell $(TORRENT_PKG_CONFIG) --cflags libtorrent-rasterbar)
+LIBS += $(shell $(TORRENT_PKG_CONFIG) --libs libtorrent-rasterbar)
 endif
 PREFIX ?= /usr
 DESTDIR ?=
