@@ -4,6 +4,7 @@
 
 #include "GamePageLayout.h"
 #include "../../platform/Platform.h"
+#include "../../retro/RetroAccount.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Sheet.h"
@@ -143,7 +144,10 @@ void GameDetailsScreen::renderAchievements(SDL_Renderer* r, int& py, int off, co
     std::string message;
     SDL_Color messageColor = lo;
     if (!R.error.empty()) { message = R.error; messageColor = ui::Danger(); }
-    else if (!R.signedIn) message = "Sign in to RetroAchievements in Settings to see them and which ones you have.";
+    else if (!R.signedIn && Retro::SignInHasExpired()) {
+        message = "Your RetroAchievements sign-in ran out. Sign in again in Settings to see them.";
+        messageColor = warningColor();
+    } else if (!R.signedIn) message = "Sign in to RetroAchievements in Settings to see them and which ones you have.";
     if (!message.empty()) {
         for (const auto& line : WrapText(body, message, colW)) {
             if (visible(py, TextHeight(body))) DrawText(r, body, line, M, py + off, messageColor);
@@ -223,7 +227,10 @@ void GameDetailsScreen::renderAchievementSheet(SDL_Renderer* r) {
     if (a.rarity > 0 || a.rarityHardcore > 0)
         facts.push_back({"Earned by " + percent(a.rarity) + " of players (" + percent(a.rarityHardcore) + " in hardcore)", lo});
     facts.push_back({canOpen ? "Players' tips are on its RetroAchievements page" : "Players' tips: " + url.substr(8), lo});
-    const int textH = (int)lines.size() * TextHeight(body) + ui::space::s3 + (int)facts.size() * TextHeight(caption);
+    std::vector<std::pair<std::string, SDL_Color>> factLines;   // wrapped: a phone's sheet is narrow
+    for (const auto& [text, color] : facts)
+        for (const auto& line : WrapText(caption, text, textW)) factLines.push_back({line, color});
+    const int textH = (int)lines.size() * TextHeight(body) + ui::space::s3 + (int)factLines.size() * TextHeight(caption);
     const int buttonH = canOpen ? ui::Kit().buttonH + ui::space::s5 : 0;
     const int contentH = std::max(badge, textH) + buttonH;
 
@@ -235,8 +242,8 @@ void GameDetailsScreen::renderAchievementSheet(SDL_Renderer* r) {
     int y = c.y;
     for (const auto& line : lines) { DrawText(r, body, line, c.x + textX, y, hi); y += TextHeight(body); }
     y += ui::space::s3;
-    for (const auto& [text, color] : facts) {
-        DrawText(r, caption, Ellipsize(caption, text, textW), c.x + textX, y, color);
+    for (const auto& [text, color] : factLines) {
+        DrawText(r, caption, text, c.x + textX, y, color);
         y += TextHeight(caption);
     }
     if (canOpen) {
