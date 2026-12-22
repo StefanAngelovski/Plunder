@@ -1,6 +1,6 @@
 // Torrent engine tests, fully offline: a tiny torrent made from a test file moves
 // between a seeding libtorrent session and Plunder's engine on 127.0.0.1, with no
-// trackers, DHT or internet. Run by tests/run.sh when libtorrent-rasterbar is installed.
+// DHT or internet (one test runs a tiny tracker on 127.0.0.1). Run by tests/run.sh when libtorrent-rasterbar is installed.
 #include "../src/torrent/Engine.h"
 
 #include <chrono>
@@ -10,6 +10,11 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <atomic>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -206,11 +211,93 @@ static void testMagnet() {
     CHECK(sizeOf(dst + "/Solo/Game (Europe).sfc") < 0);   // deleteFiles
 }
 
+// A tracker on 127.0.0.1:`port` that answers every announce with one peer, 127.0.0.1:`peerPort`,
+// until `stop`. Counts the announces it answered.
+// The computer's first IPv4 address that isn't loopback ("127.0.0.1" if none).
+static std::string lanAddress() {
+    std::string out = "127.0.0.1";
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return out;
+    for (ifaddrs* i = list; i; i = i->ifa_next) {
+        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+        char buf[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &((sockaddr_in*)i->ifa_addr)->sin_addr, buf, sizeof buf);
+        if (std::string(buf).rfind("127.", 0) != 0) { out = buf; break; }
+    }
+    freeifaddrs(list);
+    return out;
+}
+
+static void runTracker(int port, int peerPort, std::atomic<bool>& stop, std::atomic<int>& announces) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons((uint16_t)port);
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(fd, (sockaddr*)&a, sizeof a) != 0 || listen(fd, 8) != 0) { close(fd); return; }
+    timeval tv{0, 200 * 1000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    while (!stop) {
+        const int c = accept(fd, nullptr, nullptr);
+        if (c < 0) continue;
+        char req[2048];
+        const ssize_t n = recv(c, req, sizeof req, 0);
+        if (n > 0 && std::string(req, (size_t)n).find("GET /announce") == 0) {
+            const unsigned char peer[6] = {127, 0, 0, 1, (unsigned char)(peerPort >> 8), (unsigned char)(peerPort & 0xff)};
+            const std::string body = "d8:intervali60e5:peers6:" + std::string((const char*)peer, 6) + "e";
+            const std::string resp = "HTTP/1.0 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+            send(c, resp.data(), resp.size(), 0);
+            ++announces;
+        }
+        close(c);
+    }
+    close(fd);
+}
+
+// A magnet whose only way to its peers is its tracker: the engine has to announce (no
+// connectPeer here). (Internet trackers and DHT failed in a way a LAN tracker doesn't show:
+// see the auto-managed note in LibtorrentEngine::add.)
+static void testMagnetThroughTracker() {
+    const std::string src = tempDir(), dst = tempDir();
+    mkdir((src + "/Duo").c_str(), 0755);
+    writeRandom(src + "/Duo/Game (USA).gba", 64 * 1024, 5);
+    auto ti = makeTorrent(src, "Duo", src + "/duo.torrent");
+    auto seed = seeder(src, ti, 47031);
+    std::atomic<bool> stop{false};
+    std::atomic<int> announces{0};
+    std::thread tracker(runTracker, 47033, 47031, std::ref(stop), std::ref(announces));
+    // The tracker by a LAN address, as a real one is reached (a loopback one always is).
+    const std::string magnet = lt::make_magnet_uri(*ti) + "&tr=http%3A%2F%2F" + lanAddress() + "%3A47033%2Fannounce";
+
+    // Every interface, as the app listens; the torrent added the moment the session exists (the
+    // app makes its engine for the first torrent), before its listen sockets are all up.
+    Torrent::Settings s = localSettings(47032);
+    s.listenAddress = "0.0.0.0";
+    auto e = Torrent::MakeLibtorrentEngine(s);
+    std::string error;
+    const std::string id = e->add(magnet, dst, "", true, &error);   // as Add torrent's preview does
+    CHECK(!id.empty());
+    bool gotInfo = false;
+    for (int i = 0; i < 300 && !gotInfo; ++i) {
+        auto st = e->status(id);
+        gotInfo = st && st->total > 0;
+        if (!gotInfo) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    CHECK(announces > 0);
+    CHECK(gotInfo);
+    e->remove(id, true);
+    stop = true;
+    tracker.join();
+}
+
 int main() {
     testNames();
     testBadInput();
     testTorrentFile();
     testMagnet();
+    testMagnetThroughTracker();
     if (failures) { std::printf("torrent tests: %d failed\n", failures); return 1; }
     std::printf("torrent tests: all passed\n");
     return 0;

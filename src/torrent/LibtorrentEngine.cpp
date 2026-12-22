@@ -141,8 +141,10 @@ public:
             atp.flags |= lt::torrent_flags::paused;
             atp.flags &= ~lt::torrent_flags::auto_managed;
         } else {
-            atp.flags &= ~lt::torrent_flags::paused;
-            atp.flags |= lt::torrent_flags::auto_managed;
+            // Paused and auto-managed: libtorrent's queue starts it. Started directly (paused
+            // cleared), a torrent added as the session opens never announced to the internet's
+            // trackers or DHT (0 peers for minutes; libtorrent's own add finds them in seconds).
+            atp.flags |= lt::torrent_flags::paused | lt::torrent_flags::auto_managed;
         }
         lt::torrent_handle h = session_->add_torrent(std::move(atp), ec);
         if (ec || !h.is_valid()) { if (error) *error = "Couldn't add the torrent (" + ec.message() + ")."; return ""; }
@@ -249,7 +251,7 @@ public:
     }
 
     std::optional<Status> status(const std::string& id) const override {
-        bool finished = false, userPaused = false;
+        bool finished = false, userPaused = false, pauseOnInfo = false;
         lt::torrent_handle h;
         {
             std::lock_guard<std::mutex> l(m_);
@@ -258,6 +260,7 @@ public:
             h = it->second.handle;
             finished = it->second.finished;
             userPaused = it->second.userPaused;
+            pauseOnInfo = it->second.pauseOnInfo;
         }
         if (!h.is_valid()) return std::nullopt;
         lt::torrent_status st = h.status();
@@ -273,7 +276,8 @@ public:
         if (st.errc) { s.phase = Phase::Error; s.error = st.errc.message(); }
         else if (finished || st.state == lt::torrent_status::finished || st.state == lt::torrent_status::seeding)
             s.phase = Phase::Finished;
-        else if (paused && userPaused) s.phase = Phase::Paused;
+        // A paused magnet still fetching its file list (queued, or running until the list is in).
+        else if (paused && userPaused && !pauseOnInfo) s.phase = Phase::Paused;
         else if (!st.has_metadata) s.phase = Phase::FetchingInfo;
         else if (st.state == lt::torrent_status::checking_files || st.state == lt::torrent_status::checking_resume_data)
             s.phase = Phase::Checking;
