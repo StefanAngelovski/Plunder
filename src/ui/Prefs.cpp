@@ -89,4 +89,10 @@ Rotation RequestedRotation(Rotation pref, bool builtInGamepad) {
     return pref == Rotation::Auto && builtInGamepad ? Rotation::Landscape : pref;
 }
 
+ViewerTurn ViewerRotation(bool wantLandscape, bool turned, bool portraitNow) {
+    if (wantLandscape && !turned && portraitNow) return ViewerTurn::ToLandscape;
+    if (!wantLandscape && turned) return ViewerTurn::Restore;
+    return ViewerTurn::None;
+}
+
 }  // namespace ui

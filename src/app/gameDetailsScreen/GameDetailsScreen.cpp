@@ -23,6 +23,7 @@
 #include "../../ui/Effects.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
+#include "../../ui/Prefs.h"
 #include "../sitesScreen/ConsolesScreen.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "GamePageLayout.h"
@@ -47,6 +48,8 @@ GameDetailsScreen::GameDetailsScreen(const GameDetails& details, SDL_Texture* ic
 }
 
 GameDetailsScreen::~GameDetailsScreen() {
+    if (viewerTurned_)   // left the page with a screenshot open: the chosen rotation again
+        Platform::SetRotation(ui::RequestedRotation(ui::Prefs::Instance().rotation(), Platform::HasBuiltInGamepad()));
     if (hostCheckOpen_) {   // left the page with the check open: keep a passed result, drop the rest
         std::string cookies, userAgent;
         bool passed = false;
@@ -845,6 +848,21 @@ void GameDetailsScreen::openViewer(int shot) {
     viewerIndex_ = shot;
     viewerOpen_ = true;
     viewerSlidePx_ = 0.0f;
+}
+
+void GameDetailsScreen::syncViewerRotation() {
+    const bool want = viewerOpen_ && viewerIndex_ != kViewerArt;   // the cover art is often tall: left as is
+    switch (ui::ViewerRotation(want, viewerTurned_, ui::Layout().cls == ui::SizeClass::Portrait)) {
+        case ui::ViewerTurn::ToLandscape:
+            Platform::SetRotation(ui::Rotation::Landscape);
+            viewerTurned_ = true;
+            break;
+        case ui::ViewerTurn::Restore:
+            Platform::SetRotation(ui::RequestedRotation(ui::Prefs::Instance().rotation(), Platform::HasBuiltInGamepad()));
+            viewerTurned_ = false;
+            break;
+        case ui::ViewerTurn::None: break;
+    }
 }
 
 SDL_Texture* GameDetailsScreen::artTexture() const { return shownHero() ? shownHero() : iconTexture; }

@@ -510,6 +510,12 @@ int main() {
         CHECK(RequestedRotation(Rotation::Auto, false) == Rotation::Auto);        // a phone follows the device
         CHECK(RequestedRotation(Rotation::Portrait, true) == Rotation::Portrait); // an explicit choice wins
         CHECK(RequestedRotation(Rotation::Landscape, false) == Rotation::Landscape);
+        // The screenshot viewer turns a portrait screen landscape, and turns it back when it closes.
+        CHECK(ViewerRotation(true, false, true) == ViewerTurn::ToLandscape);
+        CHECK(ViewerRotation(true, false, false) == ViewerTurn::None);      // already landscape
+        CHECK(ViewerRotation(true, true, false) == ViewerTurn::None);       // turned already
+        CHECK(ViewerRotation(false, true, false) == ViewerTurn::Restore);   // closed
+        CHECK(ViewerRotation(false, false, true) == ViewerTurn::None);
         CHECK(TabBarVisible(SizeClass::Portrait, false));
         CHECK(!TabBarVisible(SizeClass::Portrait, true));                         // hidden with a controller
         CHECK(!TabBarVisible(SizeClass::Handheld, false) && !TabBarVisible(SizeClass::Compact, false) && !TabBarVisible(SizeClass::TV, false));

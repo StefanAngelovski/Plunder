@@ -151,6 +151,9 @@ class GameDetailsScreen : public Screen {
         bool canPlayTrailer() const;
         void playTrailer();
         void openViewer(int shot);              // a screenshot; kViewerArt: the page's picture
+        // A screenshot open on a portrait screen turns it landscape; closing it turns it back.
+        void syncViewerRotation();
+        bool viewerTurned_ = false;
         static constexpr int kViewerArt = -1;
         SDL_Texture* viewerTexture(int shot) const;
         SDL_Texture* artTexture() const;        // the picture at the top of the page (none: nullptr)

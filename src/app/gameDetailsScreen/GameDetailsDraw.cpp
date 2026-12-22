@@ -155,6 +155,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     (void)font;
     const ThemeColors& t = Theme::getInstance().colors();
     pollMedia(renderer);
+    syncViewerRotation();
     const ui::LayoutInfo& L = ui::Layout();
     const GamePage::PageLayout P = pageLayout();
     const int W = SCREEN_W, H = SCREEN_H, M = P.margin;

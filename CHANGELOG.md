@@ -26,6 +26,7 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Store game pages.** A store game opens on its own page: **Play** when it's installed, **Install** when you own it and the launcher can install it, else **Store page**, where you buy it in the store itself (Plunder never buys anything).
 - **Linux: the stores' libraries Lutris syncs have covers.** Epic Games, GOG and Ubisoft games that come from Lutris show their box art (from Lutris's own art, else the store's), and GOG's open their store page.
 - **Linux: Play says when a launcher is missing.** If Steam, Heroic or Lutris isn't installed (or was removed and left its files behind), Play tells you so instead of nothing happening.
+- **Android: screenshots open in landscape.** Tapping a screenshot on a game page while the phone is upright turns the screen sideways so the picture fills it; closing the viewer turns it back.
 
 ## v4.1.3
 

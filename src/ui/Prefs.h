@@ -46,4 +46,10 @@ private:
 // Landscape; on a phone or tablet Auto stays Auto (follow the device); an explicit choice wins.
 Rotation RequestedRotation(Rotation pref, bool builtInGamepad);
 
+// The screenshot viewer on a portrait screen: turns it landscape while open, back when closed.
+// wantLandscape: a screenshot is open; turned: the viewer turned the screen already;
+// portraitNow: the screen is taller than wide.
+enum class ViewerTurn { None, ToLandscape, Restore };
+ViewerTurn ViewerRotation(bool wantLandscape, bool turned, bool portraitNow);
+
 }  // namespace ui
