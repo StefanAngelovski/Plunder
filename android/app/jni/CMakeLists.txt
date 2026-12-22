@@ -80,7 +80,10 @@ file(COPY ${JSONC_HEADERS} ${CMAKE_BINARY_DIR}/json-c/json.h ${CMAKE_BINARY_DIR}
 
 # --- Plunder ---------------------------------------------------------------------------
 file(GLOB_RECURSE PLUNDER_SOURCES CONFIGURE_DEPENDS ${SRC_ROOT}/src/*.cpp)
-add_library(main SHARED ${PLUNDER_SOURCES} ${SRC_ROOT}/src/scraper/engine/htmlq.c)
+add_library(main SHARED ${PLUNDER_SOURCES} ${SRC_ROOT}/src/scraper/engine/htmlq.c ${SRC_ROOT}/src/retro/RcHash.c)
+# RetroAchievements' ROM hashing (vendored rcheevos) finds its own headers.
+set_source_files_properties(${SRC_ROOT}/src/retro/RcHash.c PROPERTIES INCLUDE_DIRECTORIES
+    "${SRC_ROOT}/third_party/rcheevos/include;${SRC_ROOT}/third_party/rcheevos/src")
 target_compile_definitions(main PRIVATE PLUNDER_PLATFORM_ANDROID)
 target_include_directories(main PRIVATE ${SRC_ROOT} ${SHIM} ${DEPS_LIB}/include ${DEPS_SRC}/libwebp/src)
 target_link_libraries(main PRIVATE

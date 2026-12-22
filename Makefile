@@ -156,6 +156,9 @@ $(OBJ_DIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(PLATFORM_FLAGS) -MMD -MP -c $< -o $@
 
+# RetroAchievements' ROM hashing (vendored rcheevos) finds its own headers.
+$(OBJ_DIR)/src/retro/RcHash.c.o: CFLAGS += -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src
+
 $(OBJ_DIR)/%.c.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
