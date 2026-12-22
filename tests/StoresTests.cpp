@@ -497,6 +497,13 @@ static void testCatalog() {
         "{\"id\":\"2\",\"title\":\"A DLC\",\"productType\":\"dlc\",\"storeLink\":\"https://www.gog.com/en/game/x\"}]}");
     CHECK(gog.size() == 1 && gog[0].title == "Unreal Gold" && gog[0].price == "$9.99");
     CHECK(gog[0].storeUri == "https://www.gog.com/en/game/unreal_gold" && gog[0].coverUrl == "https://images.gog-statics.com/a.jpg");
+    // GOG's catalog answers loosely ("hades" brings Hand of Fate 2): only titles with every word stay.
+    const std::string gogLoose =
+        "{\"products\":[{\"id\":\"1\",\"title\":\"Hand of Fate 2\",\"productType\":\"game\",\"storeLink\":\"https://www.gog.com/en/game/hof2\"},"
+        "{\"id\":\"2\",\"title\":\"The Witcher 3: Wild Hunt\",\"productType\":\"game\",\"storeLink\":\"https://www.gog.com/en/game/w3\"}]}";
+    CHECK(GogSearchResults(gogLoose, "hades").empty());
+    const auto w3 = GogSearchResults(gogLoose, "witcher 3");
+    CHECK(w3.size() == 1 && w3[0].id == "2");
 
     const auto epic = ParseEpicSearch(
         "{\"data\":{\"Catalog\":{\"searchStore\":{\"elements\":[{\"title\":\"Hades\",\"id\":\"a7b1c2\",\"namespace\":\"min\","

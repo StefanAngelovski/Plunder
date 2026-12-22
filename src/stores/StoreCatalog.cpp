@@ -330,7 +330,7 @@ std::vector<StoreGame> SearchCatalog(const std::string& store, const std::string
         return {};
     }
     if (store == "steam") return ParseSteamSearch(resp.body);
-    if (store == "gog") return ParseGogCatalog(resp.body);
+    if (store == "gog") return GogSearchResults(resp.body, query);
     if (store == "epic") return ParseEpicSearch(resp.body);
     return ParseItchSearch(resp.body);
 }
@@ -349,6 +349,10 @@ StoreDetails FetchDetails(const StoreGame& g) {
         if (resp.ok) return ParseGogDetails(resp.body);
     }
     return {};
+}
+
+std::vector<StoreGame> GogSearchResults(const std::string& json, const std::string& query) {
+    return LibraryMatches(ParseGogCatalog(json), "", query);
 }
 
 // ---- Matching with the library ----

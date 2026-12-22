@@ -22,6 +22,8 @@ bool CatalogSearchable(const std::string& store);
 // Parsers for the stores' answers (tested with saved answers).
 std::vector<StoreGame> ParseSteamSearch(const std::string& json);
 std::vector<StoreGame> ParseGogCatalog(const std::string& json);
+// GOG's answer to a search, keeping only titles with every word of `query` (its catalog matches loosely).
+std::vector<StoreGame> GogSearchResults(const std::string& json, const std::string& query);
 std::vector<StoreGame> ParseEpicSearch(const std::string& json);
 std::vector<StoreGame> ParseItchSearch(const std::string& html);
 // The Epic search request's JSON body.
