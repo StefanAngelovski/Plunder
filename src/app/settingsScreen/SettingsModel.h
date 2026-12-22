@@ -12,7 +12,7 @@ namespace SettingsModel {
 
 enum class RowId {
     InterfaceSize, Zoom, CardSize, CoverShape, Theme, Accent, ReduceEffects, Rotation, IntroVideo,   // Interface
-    InternetArchive, Vimm,                                                                     // Sources and accounts
+    InternetArchive, Vimm, RetroAchievements,                                                  // Sources and accounts
     RomFolders, Artwork, ClearCache,                                                           // Storage
     CheckUpdates, PatchNotes                                                                   // About
 };
@@ -53,6 +53,8 @@ std::string InterfaceSizeLine(ui::SizeClass autoPick);
 std::string ReduceEffectsLine(ui::Tristate value, bool slow);
 // Screen rotation's second line.
 std::string RotationLine(ui::Rotation value);
+// RetroAchievements' second line: who is signed in, or what signing in is for.
+std::string RetroLine(bool signedIn, const std::string& user, int points);
 
 // "12.4 MB", "980 KB", "0 B" (1024-based, one decimal from MB up).
 std::string FormatBytes(long long bytes);

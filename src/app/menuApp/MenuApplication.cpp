@@ -21,6 +21,7 @@
 #include "../sitesScreen/SitesScreen.h"
 #include "../../scraper/Sites.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
+#include "../settingsScreen/include/RetroLoginScreen.h"
 #include "../settingsScreen/include/VimmSessionScreen.h"
 #include "../settingsScreen/include/RomFoldersScreen.h"
 #include "../../ui/Layout.h"
@@ -1187,6 +1188,7 @@ void MenuApplication::setupScreens() {
         SettingsScreen::Actions a;
         a.openThemes = [this]() { menuSystem->pushScreen(std::make_shared<ThemesScreen>()); };
         a.openArchive = [this]() { menuSystem->pushScreen(std::make_shared<ArchiveLoginScreen>()); };
+        a.openRetro = [this]() { menuSystem->pushScreen(std::make_shared<RetroLoginScreen>()); };
         a.openVimm = [this]() { menuSystem->pushScreen(std::make_shared<VimmSessionScreen>()); };
         a.openRomFolders = [this]() { menuSystem->pushScreen(std::make_shared<RomFoldersScreen>()); };
         a.openArtwork = openArtwork;

@@ -1067,7 +1067,7 @@ int main() {
         };
         CHECK(names(Groups(false)) ==
               "[Interface]Interface size;Card size;Cover shape;Theme;Accent colour;Reduce effects;Intro video;"
-              "[Sources and accounts]Internet Archive;Vimm's Lair;"
+              "[Sources and accounts]Internet Archive;Vimm's Lair;RetroAchievements;"
               "[Storage]ROM folders;Artwork;Clear cache;"
               "[About]Check for updates;Patch notes;");
         // A PC: Zoom (a slider) instead of Interface size.
@@ -1120,6 +1120,18 @@ int main() {
         CHECK(RotationLine(Rotation::Auto) == "Follows the device");
         CHECK(RotationLine(Rotation::Landscape) == "Always landscape");
         CHECK(RotationLine(Rotation::Portrait) == "Always portrait");
+        // RetroAchievements: under Sources and accounts, after Vimm's Lair; its line says who is signed in.
+        CHECK(RetroLine(false, "", 0) == "Sign in to see your achievements on game pages");
+        CHECK(RetroLine(true, "Phys", 1200) == "Signed in as Phys \xC2\xB7 1200 points");
+        {
+            bool found = false;
+            for (const auto& g : Groups(false, false))
+                for (size_t i = 0; i < g.rows.size(); ++i)
+                    if (g.rows[i].id == RowId::RetroAchievements)
+                        found = g.name == "Sources and accounts" && i > 0 && g.rows[i - 1].id == RowId::Vimm &&
+                                g.rows[i].title == "RetroAchievements";
+            CHECK(found);
+        }
         // Sizes and the cache line.
         CHECK(FormatBytes(0) == "0 B");
         CHECK(FormatBytes(980) == "980 B");

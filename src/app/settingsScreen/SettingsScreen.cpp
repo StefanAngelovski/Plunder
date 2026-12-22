@@ -18,6 +18,7 @@
 #include "../../art/CoverShape.h"
 #include "../../platform/Platform.h"
 #include "../../scraper/Archive/include/ArchiveAccount.h"
+#include "../../retro/RetroAccount.h"
 #include "../../scraper/Vimm/include/VimmAccount.h"
 #include "../../ui/Components.h"
 #include "../../ui/Effects.h"
@@ -183,6 +184,12 @@ void SettingsScreen::refreshFacts() {
         f.archive = ArchiveAccount::IsLoggedIn();
         f.archiveName = f.archive ? ArchiveAccount::ScreenName() : "";
         f.vimm = VimmAccount::HasSession();
+        {
+            const Retro::Account acc = Retro::CurrentAccount();
+            f.retro = !acc.token.empty();
+            f.retroName = acc.user;
+            f.retroPoints = acc.score;
+        }
         f.customFolders = countCustomFolders(config);
         f.packs = Art::Packs().Installed().size();
         f.known = true;
@@ -191,6 +198,9 @@ void SettingsScreen::refreshFacts() {
             out->archive = f.archive;
             out->archiveName = f.archiveName;
             out->vimm = f.vimm;
+            out->retro = f.retro;
+            out->retroName = f.retroName;
+            out->retroPoints = f.retroPoints;
             out->customFolders = f.customFolders;
             out->packs = f.packs;
             out->known = true;
@@ -287,6 +297,9 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
         s.archive = facts_->archive;
         s.archiveName = facts_->archiveName;
         s.vimm = facts_->vimm;
+        s.retro = facts_->retro;
+        s.retroName = facts_->retroName;
+        s.retroPoints = facts_->retroPoints;
         s.customFolders = facts_->customFolders;
         s.packs = facts_->packs;
         s.known = facts_->known;
@@ -375,6 +388,9 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
                 case RowId::Vimm:
                     it.sub = s.vimm ? "Session saved" : "Pass the human check for downloads";
                     break;
+                case RowId::RetroAchievements:
+                    it.sub = SettingsModel::RetroLine(s.retro, s.retroName, s.retroPoints);
+                    break;
                 case RowId::RomFolders:
                     it.sub = s.customFolders ? std::to_string(s.customFolders) + (s.customFolders == 1 ? " custom folder" : " custom folders")
                                              : "Where each console's games are saved";
@@ -400,7 +416,8 @@ std::vector<SettingsList::Group> SettingsScreen::buildRows() {
                     break;
             }
             // The account / folder lines until the worker has read them (a moment): "…", never a wrong state.
-            const bool fact = row.id == RowId::InternetArchive || row.id == RowId::Vimm || row.id == RowId::RomFolders ||
+            const bool fact = row.id == RowId::InternetArchive || row.id == RowId::Vimm || row.id == RowId::RetroAchievements ||
+                              row.id == RowId::RomFolders ||
                               row.id == RowId::Artwork;
             if (fact && !s.known) it.sub = "\xE2\x80\xA6";
             group.items.push_back(std::move(it));
@@ -449,6 +466,7 @@ void SettingsScreen::apply(const SettingsList::Change& c) {
             savePrefs();
             break;
         case RowId::InternetArchive: if (actions_.openArchive) actions_.openArchive(); break;
+        case RowId::RetroAchievements: if (actions_.openRetro) actions_.openRetro(); break;
         case RowId::Vimm: if (actions_.openVimm) actions_.openVimm(); break;
         case RowId::RomFolders: if (actions_.openRomFolders) actions_.openRomFolders(); break;
         case RowId::Artwork: if (actions_.openArtwork) actions_.openArtwork(); break;
@@ -458,7 +476,7 @@ void SettingsScreen::apply(const SettingsList::Change& c) {
     }
     // A screen opened from here may change the account / folder lines: re-read them on return.
     switch ((RowId)c.key) {
-        case RowId::InternetArchive: case RowId::Vimm: case RowId::RomFolders: case RowId::Artwork: refreshOnReturn_ = true; break;
+        case RowId::InternetArchive: case RowId::Vimm: case RowId::RetroAchievements: case RowId::RomFolders: case RowId::Artwork: refreshOnReturn_ = true; break;
         default: break;
     }
 }

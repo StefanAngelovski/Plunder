@@ -16,7 +16,7 @@
 class SettingsScreen : public Screen {
 public:
     struct Actions {
-        std::function<void()> openThemes, openArchive, openVimm, openRomFolders, openArtwork, openPatchNotes;
+        std::function<void()> openThemes, openArchive, openVimm, openRetro, openRomFolders, openArtwork, openPatchNotes;
         // Re-picks the size class and canvas (MenuApplication::updateLayoutSize) after Interface size.
         std::function<void()> relayout;
         // The cache's size in bytes, run off the UI thread. Unset: the real cache folder.
@@ -56,8 +56,9 @@ private:
     struct Facts {
         std::mutex m;
         bool known = false;
-        bool archive = false, vimm = false;
-        std::string archiveName;
+        bool archive = false, vimm = false, retro = false;
+        std::string archiveName, retroName;
+        int retroPoints = 0;
         size_t customFolders = 0, packs = 0;
     };
     void refreshFacts();

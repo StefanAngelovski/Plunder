@@ -31,6 +31,7 @@ std::vector<Group> Groups(bool android, bool desktop) {
     out.push_back({"Sources and accounts", {
         {RowId::InternetArchive, "Internet Archive", Control::Open},
         {RowId::Vimm, "Vimm's Lair", Control::Open},
+        {RowId::RetroAchievements, "RetroAchievements", Control::Open},
     }});
     out.push_back({"Storage", {
         {RowId::RomFolders, "ROM folders", Control::Open},
@@ -85,6 +86,11 @@ std::string ReduceEffectsLine(ui::Tristate value, bool slow) {
         case ui::Tristate::Off: return "Blur and glow always on";
         default: return slow ? "Auto: on, this device is slow" : "Auto: turns on by itself on slow devices";
     }
+}
+
+std::string RetroLine(bool signedIn, const std::string& user, int points) {
+    if (!signedIn) return "Sign in to see your achievements on game pages";
+    return "Signed in as " + user + " \xC2\xB7 " + std::to_string(points) + " points";
 }
 
 std::string RotationLine(ui::Rotation value) {
