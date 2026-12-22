@@ -138,8 +138,13 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
     // Right, from the edge: Windows' window buttons, the round buttons (Settings, Exit), the status
     // pill, the clock.
     int right = W - M;
-    SDL_Window* window = SDL_RenderGetWindow(r);
-    const bool windowButtons = Platform::OwnTitleBar() && window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+    // Only the Windows build draws its own title bar; SDL_RenderGetWindow is SDL 2.0.22+, newer
+    // than Ubuntu 22.04's (the .deb's build).
+    SDL_Window* window = nullptr;
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+    if (Platform::OwnTitleBar()) window = SDL_RenderGetWindow(r);
+#endif
+    const bool windowButtons = window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
     if (windowButtons) {
         const int bw = h * 3 / 4, s = std::max(8, h / 6), t = std::max(1, h / 40);
         const SDL_Color ink = T.textPrimary;
