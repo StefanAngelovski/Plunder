@@ -280,6 +280,52 @@ static void testLutris(const std::string& tmp) {
     CHECK(LutrisStoreOf("egs") == "epic" && LutrisStoreOf("xdg").empty());
 }
 
+// A store's library synced into Lutris (Epic, GOG, Ubisoft): covers from Lutris's own cache of
+// each service's art, else the art the store's details name; GOG's page from its relative url.
+static void testLutrisServiceArt(const std::string& tmp) {
+    const std::string home = tmp + "/lshome";
+    const std::string dir = home + "/.local/share/lutris";
+    const std::string cache = home + "/.cache/lutris";
+    mkdirs(dir);
+    sqlite3* db = nullptr;
+    sqlite3_open((dir + "/pga.db").c_str(), &db);
+    exec(db, "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, runner TEXT, installed INTEGER,"
+             " service TEXT, service_id TEXT)");
+    exec(db, "CREATE TABLE service_games (id INTEGER PRIMARY KEY, service TEXT, appid TEXT, name TEXT, slug TEXT,"
+             " icon TEXT, logo TEXT, url TEXT, details TEXT, lutris_slug TEXT)");
+    exec(db, "INSERT INTO service_games (service, appid, name, slug, url, details, lutris_slug) VALUES"
+             " ('egs', 'Kinglet', 'Civilization VI', 'sid-meiers-civilization-vi', '', '{\"keyImages\":[{\"type\":\"DieselGameBox\",\"url\":\"https://cdn1.epicgames.com/wide.jpg\"},{\"type\":\"DieselGameBoxTall\",\"url\":\"https://cdn1.epicgames.com/tall.jpg\"}]}', ''),"
+             " ('egs', 'Hoki', 'Darksiders II', 'darksiders-ii', '', '{\"keyImages\":[{\"type\":\"DieselGameBox\",\"url\":\"https://cdn1.epicgames.com/ds2-wide.jpg\"}]}', ''),"
+             " ('gog', '1136126792', 'Absolute Drift', 'absolute_drift', '', '{\"image\":\"//images-3.gog-statics.com/abc\",\"url\":\"/en/game/absolute_drift\"}', ''),"
+             " ('ubisoft', 'ac-unity-space', 'Assassin''s Creed Unity', 'assassins-creed-unity', '', '{\"thumbImage\":\"b72d.jpg\"}', ''),"
+             " ('ubisoft', 'fc4-space', 'Far Cry 4 Arena Master', 'far-cry-4-arena-master', '', '{}', '')");
+    sqlite3_close(db);
+    write(cache + "/egs/game_box_tall/sid-meiers-civilization-vi.jpg", "jpg");
+    write(cache + "/ubisoft/covers/far-cry-4-arena-master.jpg", "jpg");
+
+    const auto games = ReadAll(home, nullptr, nullptr);
+    const StoreGame* civ = find(games, "epic", "Kinglet");
+    CHECK(civ && civ->coverPath == cache + "/egs/game_box_tall/sid-meiers-civilization-vi.jpg");
+    const StoreGame* ds2 = find(games, "epic", "Hoki");
+    CHECK(ds2 && ds2->coverPath.empty() && ds2->coverUrl == "https://cdn1.epicgames.com/ds2-wide.jpg");
+    const StoreGame* drift = find(games, "gog", "1136126792");
+    CHECK(drift && drift->coverUrl == "https://images-3.gog-statics.com/abc_392.jpg");
+    CHECK(drift && drift->storeUri == "https://www.gog.com/en/game/absolute_drift");
+    const StoreGame* acu = find(games, "ubisoft", "ac-unity-space");
+    CHECK(acu && acu->coverUrl == "https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/b72d.jpg");
+    const StoreGame* fc4 = find(games, "ubisoft", "fc4-space");
+    CHECK(fc4 && fc4->coverPath == cache + "/ubisoft/covers/far-cry-4-arena-master.jpg");
+
+    // The tall box art wins over the wide one when Lutris hasn't cached either.
+    sqlite3_open((dir + "/pga.db").c_str(), &db);
+    exec(db, "DELETE FROM service_games WHERE appid != 'Kinglet'");
+    sqlite3_close(db);
+    std::remove((cache + "/egs/game_box_tall/sid-meiers-civilization-vi.jpg").c_str());
+    const auto again = ReadAll(home, nullptr, nullptr);
+    const StoreGame* civ2 = find(again, "epic", "Kinglet");
+    CHECK(civ2 && civ2->coverPath.empty() && civ2->coverUrl == "https://cdn1.epicgames.com/tall.jpg");
+}
+
 static void testMerge() {
     StoreGame steamP2;
     steamP2.store = "steam"; steamP2.id = "620"; steamP2.title = "Portal 2"; steamP2.via = "Steam";
@@ -526,6 +572,7 @@ int main() {
     testSteam(tmp);
     testHeroic(tmp);
     testLutris(tmp);
+    testLutrisServiceArt(tmp);
     testWindows(tmp);
     testCatalog();
     testMerge();

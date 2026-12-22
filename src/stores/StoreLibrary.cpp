@@ -94,6 +94,11 @@ std::vector<StoreGame> ReadAll(const std::string& home, const char* xdgConfigHom
     if (!home.empty()) {
         covers.push_back(home + "/.cache/lutris/coverart");
         covers.push_back(home + "/.var/app/net.lutris.Lutris/cache/lutris/coverart");
+        // The art Lutris caches for the stores' libraries it syncs (by the store's slug): Epic's
+        // tall box art, Ubisoft's covers, GOG's banners.
+        for (const char* cache : {"/.cache/lutris", "/.var/app/net.lutris.Lutris/cache/lutris"})
+            for (const char* sub : {"/egs/game_box_tall", "/ubisoft/covers", "/gog/banners/large"})
+                covers.push_back(home + cache + sub);
     }
     for (const auto& dir : LutrisDataDirs(home, xdgDataHome)) sources.push_back(ReadLutris(dir, covers));
     return Merge(sources);

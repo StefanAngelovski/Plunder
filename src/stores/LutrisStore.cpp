@@ -66,6 +66,44 @@ std::string detailsUrl(const std::string& details) {
     return url;
 }
 
+// From a service game's details: a cover the store names (Epic's tall box art, else its wide
+// one; GOG's tile; Ubisoft's thumbnail) and, for GOG, its page (the url is relative there).
+struct DetailsArt { std::string coverUrl, storeUri; };
+DetailsArt detailsArt(const std::string& service, const std::string& details) {
+    DetailsArt out;
+    if (details.empty() || details[0] != '{') return out;
+    json_object* o = json_tokener_parse(details.c_str());
+    if (!o) return out;
+    auto str = [](json_object* obj, const char* key) {
+        json_object* v = nullptr;
+        return json_object_object_get_ex(obj, key, &v) && json_object_is_type(v, json_type_string) ? std::string(json_object_get_string(v)) : std::string();
+    };
+    if (service == "egs") {
+        json_object* imgs = nullptr;
+        if (json_object_object_get_ex(o, "keyImages", &imgs) && json_object_is_type(imgs, json_type_array)) {
+            std::string tall, wide;
+            for (size_t i = 0; i < json_object_array_length(imgs); ++i) {
+                json_object* im = json_object_array_get_idx(imgs, i);
+                const std::string type = str(im, "type"), url = httpUrl(str(im, "url"));
+                if (url.empty()) continue;
+                if (type == "DieselGameBoxTall" || (type == "OfferImageTall" && tall.empty())) tall = url;
+                else if (type == "DieselGameBox" || (type == "OfferImageWide" && wide.empty())) wide = url;
+            }
+            out.coverUrl = !tall.empty() ? tall : wide;
+        }
+    } else if (service == "gog") {
+        const std::string image = str(o, "image"), url = str(o, "url");
+        if (image.rfind("//", 0) == 0) out.coverUrl = "https:" + image + "_392.jpg";
+        if (url.rfind("/", 0) == 0 && url.rfind("//", 0) != 0) out.storeUri = "https://www.gog.com" + url;
+    } else if (service == "ubisoft") {
+        const std::string thumb = str(o, "thumbImage");
+        if (!thumb.empty() && thumb.find('/') == std::string::npos)
+            out.coverUrl = "https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/" + thumb;
+    }
+    json_object_put(o);
+    return out;
+}
+
 std::string coverFor(const std::vector<std::string>& dirs, const std::string& slug) {
     if (slug.empty() || slug.find('/') != std::string::npos) return "";
     for (const auto& d : dirs)
@@ -144,6 +182,10 @@ std::vector<StoreGame> ReadLutris(const std::string& dataDir, const std::vector<
                 std::string slug = lg ? lg->slug : col(st, 4);
                 if (slug.empty()) slug = col(st, 3);
                 g.coverPath = coverFor(coverDirs, slug);
+                if (g.coverPath.empty() && col(st, 3) != slug) g.coverPath = coverFor(coverDirs, col(st, 3));
+                const DetailsArt art = detailsArt(service, col(st, 6));
+                if (g.coverPath.empty()) g.coverUrl = art.coverUrl;
+                if (g.storeUri.empty()) g.storeUri = art.storeUri;
                 out.push_back(std::move(g));
             }
             sqlite3_finalize(st);
