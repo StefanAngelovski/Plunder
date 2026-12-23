@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
+#include "../../stores/EpicStorePage.h"
 #include "../../stores/StoreCatalog.h"
 #include "../../stores/StoreLibrary.h"
 
@@ -109,7 +110,14 @@ GameDetails StoreScraper::fetchGameDetails(const std::string& gameUrl) {
     d.consoleName = kPc;
     d.iconUrl = !g.coverPath.empty() ? g.coverPath : g.coverUrl;
     // Screenshots run offline (PLUNDER_FIXTURES): no store pages.
-    const Stores::StoreDetails more = std::getenv("PLUNDER_FIXTURES") ? Stores::StoreDetails{} : Stores::FetchDetails(g);
+    // Epic: its store page (text, and the pictures and trailer the page shows: GameDetailsScreen).
+    Stores::StoreDetails more;
+    if (std::getenv("PLUNDER_FIXTURES")) {
+    } else if (g.store == "epic") {
+        if (auto page = Stores::AppEpicPages().Find(g.title, g.id)) more = page->details;
+    } else {
+        more = Stores::FetchDetails(g);
+    }
     d.about = more.about;
     d.publisher = !more.developer.empty() ? more.developer : more.publisher;
     d.genre = more.genre;

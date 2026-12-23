@@ -84,6 +84,8 @@ class GameDetailsScreen : public Screen {
         GameDetails details;
         std::string site_, gameUrl_, listCoverUrl_;
         std::optional<Downloads::Entry> queueEntry() const;   // this game (any of its sources) in the download queue
+        mutable std::string checkedFilesFor_;   // queueEntry: the game and sources last checked for deleted files
+        mutable Uint32 checkedFilesAt_ = 0;     // and when (SDL_GetTicks)
 
         // Best source: the same game on other sites, ranked in the background; the
         // Download switches to the best one that has a download (see Sources).

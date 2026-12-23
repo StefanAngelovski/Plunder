@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "../../downloads/Downloads.h"
+#include "../../art/CoverShape.h"
 #include "../../stores/StoreLibrary.h"
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
@@ -39,13 +40,22 @@ void LibraryScreen::renderGrid(SDL_Renderer* r, const SDL_Rect& band, int focusI
     const ui::LayoutInfo& L = ui::Layout();
     const int M = L.marginX, W = band.w;
     const int gap = ui::space::s4;
-    const bool portrait = L.cls == ui::SizeClass::Portrait;
-    const int targetW = portrait ? 150 : L.cls == ui::SizeClass::TV ? 190 : 160;
     const int avail = W - 2 * M;
+    // The card width for the card size (S M L, the setting the other grids use; M is the
+    // Library's own width from before), then more columns while a whole card (a tall cover)
+    // would not fit in the band.
+    const Art::CardSize size = Art::CurrentCardSize();
+    const bool portrait = L.cls == ui::SizeClass::Portrait;
+    int targetW = size == Art::CardSize::Small ? 120 : size == Art::CardSize::Big ? 210 : 160;
+    if (portrait) targetW = size == Art::CardSize::Small ? 110 : size == Art::CardSize::Big ? 200 : 150;
+    else if (L.cls == ui::SizeClass::TV) targetW = targetW * 19 / 16;
+    const int inset = ui::space::s3;
     gridCols_ = std::max(2, (avail + gap) / (targetW + gap));
+    auto heightAt = [&](int cols) { return (avail - gap * (cols - 1)) / cols * 3 / 2 + ui::CardTextHeight(true); };
+    while (gridCols_ < 12 && heightAt(gridCols_) > band.h - 2 * inset) ++gridCols_;
     const int cardW = (avail - gap * (gridCols_ - 1)) / gridCols_;
     const int cardH = cardW * 3 / 2 + ui::CardTextHeight(true);
-    const int rowStep = cardH + gap, inset = ui::space::s3;
+    const int rowStep = cardH + gap;
     const int rows = ((int)games_.size() + gridCols_ - 1) / gridCols_;
     const int contentH = inset * 2 + rows * rowStep - gap;
     maxScroll_ = (float)std::max(0, contentH - band.h);

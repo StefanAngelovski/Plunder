@@ -7,12 +7,16 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <sys/stat.h>
 #include <thread>
 
 #include "../ControllerButtons.h"
+#include "../screenListing/GridModel.h"
+#include "../screenListing/include/SearchBar.h"
+#include "../../art/CoverShape.h"
 #include "../menuApp/include/MenuSystem.h"
 #include "../../downloads/Downloads.h"
 #include "../../downloads/GameParts.h"
@@ -34,7 +38,8 @@ using namespace UiUtils;
 
 namespace {
 // Touch ids: a game row is index * 10, its buttons index * 10 + 1 + i (ListRow's ids); a tab kTapTab + i.
-constexpr int kTapBack = 100002, kTapConfirm = 100010, kTapKeep = 100011, kTapNotice = 100020, kTapView = 100030, kTapTab = 100100;
+constexpr int kTapBack = 100002, kTapConfirm = 100010, kTapKeep = 100011, kTapNotice = 100020, kTapView = 100030, kTapSize = 100040,
+              kTapStore = 100050, kTapTab = 100100;
 
 const char* viewName(LibraryScreen::View v) {
     return v == LibraryScreen::View::Grid ? "Grid" : v == LibraryScreen::View::Carousel ? "Carousel" : "List";
@@ -46,7 +51,7 @@ Uint32 viewIcon(LibraryScreen::View v) {
 constexpr Uint32 kStatusMs = 4000;
 // The list is built again this often (removals asked elsewhere); a game without a cover looks
 // for one again this often.
-constexpr Uint32 kRebuildMs = 500, kCoverRetryMs = 5000;
+constexpr Uint32 kRebuildMs = 500, kCoverRetryMs = 5000, kFilesCheckMs = 5000;
 const std::string kDot = "  \xC2\xB7  ";
 const std::string kEllipsis = "\xE2\x80\xA6";
 
@@ -90,7 +95,7 @@ const char* actionLabel(int a) {
 }
 }  // namespace
 
-LibraryScreen::LibraryScreen(Actions actions) : actions_(std::move(actions)) {
+LibraryScreen::LibraryScreen(Actions actions) : actions_(std::move(actions)), search_(std::make_unique<SearchBar>("Search your games")) {
     Stores::Refresh();   // the launchers' games, read again on a worker (the last list shows meanwhile)
     // The view chosen last time.
     if (FILE* f = std::fopen(Platform::AppPath("library-view.txt").c_str(), "rb")) {
@@ -155,6 +160,7 @@ void LibraryScreen::runStoreAction(const Stores::StoreGame& g, StoreAction a) {
 }
 
 void LibraryScreen::selectTab(const std::string& tab) {
+    wantTab_.clear();   // chosen now
     if (tab == tab_) return;
     tab_ = tab;
     scroll_ = 0;
@@ -172,6 +178,64 @@ void LibraryScreen::switchTab(int delta) {
     selectTab(tabs_[to]);
 }
 
+bool LibraryScreen::storeFilterShown() const { return tab_ == kLibraryTabPc; }
+
+std::vector<LibraryScreen::Control> LibraryScreen::controls() const {
+    std::vector<Control> out{{Control::Search, 0}};
+    if (view_ == View::Grid)
+        for (int i = 0; i < (int)GridModel::SizeLabels().size(); ++i) out.push_back({Control::Size, i});
+    if (storeFilterShown())
+        for (int i = 0; i < (int)LibraryStoreFilters().size(); ++i) out.push_back({Control::Store, i});
+    return out;
+}
+
+void LibraryScreen::enterControls() {
+    onControls_ = true;
+    controlsCursor_ = 0;   // the search field
+}
+
+void LibraryScreen::startSearch() { search_->startTyping(); }
+
+void LibraryScreen::setStoreFilter(int option) {
+    if (option == storeFilter_) return;
+    storeFilter_ = option;
+    scroll_ = 0;
+    reveal_ = true;
+    listTab();
+}
+
+// The controls have the focus. The store filter is a row of its own (above the search line):
+// Left / Right stay in a row, Up goes to the store filter's choice, Down to the search line, then
+// the games. True if the button was used.
+bool LibraryScreen::handleControls(Uint8 b) {
+    const std::vector<Control> cs = controls();
+    controlsCursor_ = std::max(0, std::min(controlsCursor_, (int)cs.size() - 1));
+    const Control c = cs[controlsCursor_];
+    const bool storeRow = c.kind == Control::Store;
+    auto sameRow = [&](int i) { return i >= 0 && i < (int)cs.size() && (cs[i].kind == Control::Store) == storeRow; };
+    switch (b) {
+        case BUTTON_DPAD_LEFT: if (sameRow(controlsCursor_ - 1)) --controlsCursor_; return true;
+        case BUTTON_DPAD_RIGHT: if (sameRow(controlsCursor_ + 1)) ++controlsCursor_; return true;
+        case BUTTON_DPAD_UP:
+            if (!storeRow)
+                for (int i = 0; i < (int)cs.size(); ++i)
+                    if (cs[i].kind == Control::Store && cs[i].option == storeFilter_) controlsCursor_ = i;
+            return true;
+        case BUTTON_DPAD_DOWN:
+            if (storeRow) controlsCursor_ = 0;
+            else { onControls_ = false; reveal_ = true; }
+            return true;
+        case BUTTON_B: onControls_ = false; reveal_ = true; return true;
+        case BUTTON_Y: startSearch(); return true;
+        case BUTTON_A:
+            if (c.kind == Control::Search) startSearch();
+            else if (c.kind == Control::Size) { Art::SetCurrentCardSize(GridModel::SizeAt(c.option)); reveal_ = true; }
+            else setStoreFilter(c.option);
+            return true;
+        default: return false;   // the tabs, the view: as on the games
+    }
+}
+
 LibraryScreen::~LibraryScreen() {
     for (auto& c : covers_) if (c.second) SDL_DestroyTexture(c.second);
 }
@@ -186,6 +250,12 @@ void LibraryScreen::rebuild(bool force) {
     built_ = true;
     builtAt_ = now;
     Downloads::Queue* q = Downloads::App();
+    // Games deleted outside Plunder (Explorer, a file manager) leave the list; not every rebuild,
+    // a big library on an SD card has many files to look at.
+    if (q && (force || checkedFilesAt_ == 0 || now - checkedFilesAt_ >= kFilesCheckMs)) {
+        checkedFilesAt_ = std::max<Uint32>(1, now);
+        q->forgetDeleted();
+    }
     std::vector<Downloads::InstalledGame> all = q ? q->installedGames() : std::vector<Downloads::InstalledGame>{};
     std::set<std::string> listed;
     for (const auto& g : all) listed.insert(g.gameUrl);
@@ -226,15 +296,37 @@ void LibraryScreen::rebuild(bool force) {
     for (const auto& g : stores_) every.push_back(&g);
     for (const Group* g : every) tabGroups.push_back({g->name, g->consoleId, g->store});
     tabs_ = LibraryTabs(tabGroups);
-    if (std::find(tabs_.begin(), tabs_.end(), tab_) == tabs_.end()) tab_ = kLibraryTabAll;
+    // A tab that isn't there yet (the launchers are still being read) shows All, and comes back
+    // once they are.
+    if (!wantTab_.empty() && std::find(tabs_.begin(), tabs_.end(), wantTab_) != tabs_.end()) { tab_ = wantTab_; wantTab_.clear(); }
+    if (std::find(tabs_.begin(), tabs_.end(), tab_) == tabs_.end()) { if (Stores::Loading()) wantTab_ = tab_; tab_ = kLibraryTabAll; }
+    listTab();
+}
+
+void LibraryScreen::listTab() {
+    searchText_ = search_->text();
+    const bool pc = tab_ == kLibraryTabPc;   // the store filter is the PC tab's
     groups_.clear();
+    groupCounts_.clear();
     games_.clear();
-    for (size_t i = 0; i < every.size(); ++i) {
-        if (!LibraryGroupInTab(tabGroups[i], tab_)) continue;
-        groups_.push_back(every[i]);
-        for (const auto& g : every[i]->dl) { Item it; it.dl = &g; games_.push_back(it); }
-        for (const auto& g : every[i]->st) { Item it; it.st = &g; games_.push_back(it); }
-    }
+    tabTotal_ = 0;
+    auto take = [&](const Group& grp) {
+        if (!LibraryGroupInTab(LibraryTabGroup{grp.name, grp.consoleId, grp.store}, tab_)) return;
+        tabTotal_ += grp.size();
+        const size_t before = games_.size();
+        if (!pc || LibraryStoreFilterMatch("", storeFilter_))
+            for (const auto& g : grp.dl)
+                if (LibraryTitleMatch(g.title, searchText_)) { Item it; it.dl = &g; games_.push_back(it); }
+        for (const auto& g : grp.st)
+            if ((!pc || LibraryStoreFilterMatch(g.store, storeFilter_)) && LibraryTitleMatch(g.title, searchText_)) {
+                Item it;
+                it.st = &g;
+                games_.push_back(it);
+            }
+        if (games_.size() > before) { groups_.push_back(&grp); groupCounts_.push_back(games_.size() - before); }
+    };
+    for (const auto& g : downloads_) take(g);
+    for (const auto& g : stores_) take(g);
     sizes_.assign(games_.size(), -1);   // looked up again (known ones at once) at the next render
 
     // The focused game left (removed): the one now in its place, i.e. the next, else the last.
@@ -375,7 +467,12 @@ SDL_Texture* LibraryScreen::storeCover(SDL_Renderer* renderer, const Stores::Sto
     const Uint32 now = SDL_GetTicks();
     const std::string id = g.key();
     auto known = coverPaths_.find(id);
-    if (known == coverPaths_.end() || (!known->second.cover && now - known->second.at >= kCoverRetryMs)) {
+    bool arrived = false;   // its download just finished: show it now, not at the next retry
+    if (known != coverPaths_.end() && !known->second.cover && !g.coverUrl.empty()) {
+        std::lock_guard<std::mutex> l(coverDownloads_->m);
+        arrived = coverDownloads_->finished.erase(g.coverUrl) > 0;
+    }
+    if (known == coverPaths_.end() || arrived || (!known->second.cover && now - known->second.at >= kCoverRetryMs)) {
         CoverPath resolved;
         resolved.at = now;
         struct stat st{};
@@ -393,7 +490,11 @@ SDL_Texture* LibraryScreen::storeCover(SDL_Renderer* renderer, const Stores::Sto
                 if (!dl->running.count(g.coverUrl)) {   // once per URL for the screen's life
                     dl->running[g.coverUrl] = true;
                     const std::string url = g.coverUrl;
-                    std::thread([url, cached]() { HttpUtils::downloadImage(url, cached); }).detach();
+                    std::thread([dl, url, cached]() {
+                        if (!HttpUtils::downloadImage(url, cached)) return;
+                        std::lock_guard<std::mutex> done(dl->m);
+                        dl->finished.insert(url);
+                    }).detach();
                 }
             }
         }
@@ -423,10 +524,30 @@ SDL_Texture* LibraryScreen::texture(SDL_Renderer* renderer, const std::string& p
 
 void LibraryScreen::showForScreenshot(const std::string& what) {
     rebuild(true);
+    // Several states, joined by commas ("grid,pc,store=1,search=hal"): each in turn.
+    if (what.find(',') != std::string::npos) {
+        size_t at = 0;
+        while (at < what.size()) {
+            size_t end = what.find(',', at);
+            if (end == std::string::npos) end = what.size();
+            showForScreenshot(what.substr(at, end - at));
+            at = end + 1;
+        }
+        return;
+    }
     if (what == "pc") { selectTab(kLibraryTabPc); return; }
     if (what == "grid") { view_ = View::Grid; return; }   // not saved: a screenshot's choice
     if (what == "carousel") { view_ = View::Carousel; carouselAt_ = 0; return; }
     if (what == "store-game") { openStoreForShot_ = true; return; }   // once drawn (its cover loaded): tick()
+    if (what.rfind("store=", 0) == 0) { setStoreFilter(std::atoi(what.c_str() + 6)); return; }
+    if (what.rfind("search=", 0) == 0) { search_->setText(what.substr(7)); listTab(); return; }
+    if (what == "typing") { search_->startTyping(); return; }
+    if (what == "controls") { enterControls(); return; }
+    if (what == "controls-store") {   // the focus on the store filter's choice
+        enterControls();
+        handleControls(BUTTON_DPAD_UP);
+        return;
+    }
     const Downloads::InstalledGame* first = nullptr;
     for (const auto& it : games_) if (it.dl && !first) first = it.dl;
     if (!first) return;
@@ -446,6 +567,7 @@ bool LibraryScreen::scrollToFraction(float fraction) {
 }
 
 void LibraryScreen::handleTap(int id, MenuSystem& menuSystem) {
+    search_->finishTyping();   // a tap anywhere else puts the keyboard away; the search stays
     if (!notice_.empty()) { if (id == kTapNotice) notice_.clear(); return; }
     if (!confirmUrl_.empty()) {
         if (id == kTapConfirm) confirmRemove();
@@ -454,10 +576,17 @@ void LibraryScreen::handleTap(int id, MenuSystem& menuSystem) {
     }
     if (id == kTapBack) { menuSystem.popScreen(); return; }
     if (id == kTapView) { cycleView(); return; }
+    if (id >= kTapSize && id < kTapSize + (int)GridModel::SizeLabels().size()) {
+        Art::SetCurrentCardSize(GridModel::SizeAt(id - kTapSize));
+        reveal_ = true;
+        return;
+    }
+    if (id >= kTapStore && id < kTapStore + (int)LibraryStoreFilters().size()) { setStoreFilter(id - kTapStore); return; }
     if (id >= kTapTab && id < kTapTab + (int)tabs_.size()) { selectTab(tabs_[id - kTapTab]); return; }
     const int row = id / 10, button = id % 10;
     if (row < 0 || row >= (int)games_.size()) return;
     const Item item = games_[row];
+    onControls_ = false;
     if (view_ != View::List) {   // a cover: the first tap chooses it, a tap on the chosen one opens it
         const bool chosen = row == focusIndex();
         focusUrl_ = item.key();
@@ -481,6 +610,12 @@ void LibraryScreen::handleTap(int id, MenuSystem& menuSystem) {
 }
 
 void LibraryScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
+    // Typing in the search field: it gets everything; the games narrow as you type.
+    if (search_->typing()) {
+        search_->handleInput(e);
+        if (search_->changed() || search_->text() != searchText_) { scroll_ = 0; reveal_ = true; listTab(); }
+        return;
+    }
     if (e.type != SDL_CONTROLLERBUTTONDOWN) return;
     const auto b = e.cbutton.button;
     if (!notice_.empty()) {
@@ -492,11 +627,21 @@ void LibraryScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         else if (b == BUTTON_B) confirmUrl_.clear();
         return;
     }
+    if (onControls_ && handleControls(b)) return;
     switch (b) {
-        case BUTTON_B: menuSystem.popScreen(); return;
+        case BUTTON_B:
+            if (search_->hasText()) { search_->setText(""); reveal_ = true; listTab(); return; }   // the search first
+            menuSystem.popScreen();
+            return;
         case BUTTON_START: cycleView(); break;
         case BUTTON_DPAD_DOWN: moveFocus(view_ == View::Grid ? gridCols_ : view_ == View::Carousel ? 0 : 1); break;
-        case BUTTON_DPAD_UP: moveFocus(view_ == View::Grid ? -gridCols_ : view_ == View::Carousel ? 0 : -1); break;
+        case BUTTON_DPAD_UP: {
+            // From the top games (any in the Carousel): the controls above them.
+            const int i = focusIndex();
+            if (games_.empty() || view_ == View::Carousel || i < (view_ == View::Grid ? gridCols_ : 1)) { enterControls(); return; }
+            moveFocus(view_ == View::Grid ? -gridCols_ : -1);
+            break;
+        }
         case BUTTON_DPAD_RIGHT: if (view_ != View::List) moveFocus(1); break;
         case BUTTON_DPAD_LEFT: if (view_ != View::List) moveFocus(-1); break;
         case BUTTON_LEFTSHOULDER: switchTab(-1); break;
@@ -507,11 +652,7 @@ void LibraryScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) {
         case BUTTON_X:
             if (const Item* it = focusedItem()) if (it->dl) askRemove(*it->dl);
             break;
-        case BUTTON_Y:
-            if (const Item* it = focusedItem()) {
-                if (it->st && !it->st->storeUri.empty()) { const Stores::StoreGame g = *it->st; runStoreAction(g, StoreAction::StorePage); }
-            }
-            break;
+        case BUTTON_Y: startSearch(); return;   // as on the other lists (a tap on the field sends Y too)
         default: break;
     }
 }
@@ -557,45 +698,86 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     const ui::ButtonKind viewKind = L.cls == ui::SizeClass::Portrait ? ui::ButtonKind::Icon : ui::ButtonKind::Secondary;
     const int viewW = ui::ButtonWidth(viewKind, viewIcon(view_), viewName(view_));
     // Portrait: at the tabs' row's end (the header's right has the downloads pill).
-    const bool viewInTabs = L.cls == ui::SizeClass::Portrait && !games_.empty();
-    const SDL_Rect hr = ui::Header(r, eyebrow, "Library", games_.empty() || viewInTabs ? 0 : viewW + ui::space::s3, kTapBack);
-    if (!games_.empty() && !viewInTabs)
+    const bool noGames = tabTotal_ == 0 && games_.empty();   // none at all (not just none matching)
+    const bool portrait = L.cls == ui::SizeClass::Portrait;
+    const bool viewInTabs = portrait && !noGames;
+    const SDL_Rect hr = ui::Header(r, eyebrow, "Library", noGames || viewInTabs ? 0 : viewW + ui::space::s3, kTapBack);
+    if (!noGames && !viewInTabs)
         ui::Button(r, W - M - viewW, hr.y + (hr.h - kit.buttonH) / 2, viewKind, viewIcon(view_), viewName(view_), false, kTapView);
     int top = hr.y + hr.h + L.gap;
     const int tabsReserve = viewInTabs ? viewW + ui::space::s3 : 0;
     if (viewInTabs)
         ui::Button(r, W - M - viewW, top + (kit.chipH - kit.buttonH) / 2, viewKind, viewIcon(view_), viewName(view_), false, kTapView);
 
-    // Tabs: All, PC, the consoles; chips in a row, scrolled so the chosen one shows.
-    if (tabs_.size() > 1) {
+    // The control with the controller's focus (none: -1 / Search).
+    const std::vector<Control> cs = controls();
+    const bool ctlOn = onControls_ && !search_->typing() && !cs.empty();
+    const Control cur = ctlOn ? cs[std::max(0, std::min(controlsCursor_, (int)cs.size() - 1))] : Control{Control::Search, -1};
+    const int segH = kit.segmentedH;
+
+    // Chips in a row from x, w wide, scrolled so the chosen one shows; touch ids tapBase + i.
+    auto chipStrip = [&](const std::vector<std::string>& labels, int chosen, int focused, int x0, int y, int w, int tapBase) {
         const int gap = ui::space::s2;
         std::vector<int> xs;
         int x = 0, chosenX = 0, chosenW = 0;
-        for (const auto& tab : tabs_) {
+        for (size_t i = 0; i < labels.size(); ++i) {
             xs.push_back(x);
-            const int w = ui::ChipWidth(tab);
-            if (tab == tab_) { chosenX = x; chosenW = w; }
-            x += w + gap;
+            const int cw = ui::ChipWidth(labels[i]);
+            if ((int)i == chosen) { chosenX = x; chosenW = cw; }
+            x += cw + gap;
         }
-        const int avail = W - 2 * M - tabsReserve, totalW = x - gap;
+        const int totalW = x - gap;
         int shift = 0;
-        if (totalW > avail) shift = std::max(0, std::min(totalW - avail, chosenX + chosenW / 2 - avail / 2));
-        const SDL_Rect strip{M, top, avail, kit.chipH};
+        if (totalW > w) shift = std::max(0, std::min(totalW - w, chosenX + chosenW / 2 - w / 2));
+        const SDL_Rect strip{x0, y, w, kit.chipH};
         ui::ClipTo(r, strip, strip);
-        for (size_t i = 0; i < tabs_.size(); ++i) {
-            const int cx = M + xs[i] - shift;
-            if (cx + ui::ChipWidth(tabs_[i]) < M || cx > M + avail) continue;
-            ui::Chip(r, cx, top, tabs_[i], tabs_[i] == tab_, false, -1);
-            ui::TouchIn(SDL_Rect{cx, top, ui::ChipWidth(tabs_[i]), kit.chipH}, strip, kTapTab + (int)i);
+        for (size_t i = 0; i < labels.size(); ++i) {
+            const int cx = x0 + xs[i] - shift;
+            if (cx + ui::ChipWidth(labels[i]) < x0 || cx > x0 + w) continue;
+            ui::Chip(r, cx, y, labels[i], (int)i == chosen, (int)i == focused, -1);
+            ui::TouchIn(SDL_Rect{cx, y, ui::ChipWidth(labels[i]), kit.chipH}, strip, tapBase + (int)i);
         }
         SDL_RenderSetClipRect(r, nullptr);
-        top += kit.chipH + L.gap;
+    };
+
+    // Tabs: All, PC, the consoles; chips in a row. On the PC tab the store filter sits at the
+    // row's right (Portrait: a row of its own under it).
+    const std::vector<std::string>& stores = LibraryStoreFilters();
+    const bool storesBeside = storeFilterShown() && !portrait && !noGames;
+    const int storesW = storesBeside ? ui::SegmentedWidth(stores) : 0;
+    if (tabs_.size() > 1) {
+        const int rowH = storesBeside ? std::max(kit.chipH, segH) : kit.chipH;
+        int chosen = 0;
+        for (size_t i = 0; i < tabs_.size(); ++i) if (tabs_[i] == tab_) chosen = (int)i;
+        chipStrip(tabs_, chosen, -1, M, top + (rowH - kit.chipH) / 2, W - 2 * M - tabsReserve - (storesW ? storesW + ui::space::s4 : 0),
+                  kTapTab);
+        if (storesBeside)
+            ui::Segmented(r, W - M - storesW, top + (rowH - segH) / 2, stores, storeFilter_, ctlOn && cur.kind == Control::Store,
+                          cur.option, kTapStore);
+        top += rowH + L.gap;
     } else if (viewInTabs) {
         top += std::max(kit.chipH, kit.buttonH) + L.gap;
     }
-    const SDL_Rect band{0, top, W, std::max(1, H - L.footerH - top)};
+    if (storeFilterShown() && portrait && !noGames) {
+        chipStrip(stores, storeFilter_, ctlOn && cur.kind == Control::Store ? cur.option : -1, M, top, W - 2 * M, kTapStore);
+        top += kit.chipH + L.gap;
+    }
+    // The search field, and the card size at its right in the Grid view.
+    if (!noGames) {
+        const std::vector<std::string>& sizesL = GridModel::SizeLabels();
+        const int sizeW = view_ == View::Grid ? ui::SegmentedWidth(sizesL) : 0;
+        const int room = W - 2 * M - (sizeW ? sizeW + ui::space::s4 : 0);
+        const int searchW = portrait ? room : std::min(room, std::max(kit.buttonH * 6, (W - 2 * M) * 35 / 100));
+        search_->renderField(r, SDL_Rect{M, top, searchW, segH}, ctlOn && cur.kind == Control::Search);
+        if (sizeW)
+            ui::Segmented(r, W - M - sizeW, top, sizesL, GridModel::SizeOption(Art::CurrentCardSize()), ctlOn && cur.kind == Control::Size,
+                          cur.option, kTapSize);
+        top += segH + L.gap;
+    }
+    const int bandEnd = search_->typing() ? search_->keyboardTop() - L.gap : H - L.footerH;
+    const SDL_Rect band{0, top, W, std::max(1, bandEnd - top)};
 
-    if (games_.empty()) {
+    if (noGames) {
         TTF_Font* hf = ui::Font(ui::Style::Heading);
         TTF_Font* bf = ui::Font(ui::Style::Body);
         const int cy = band.y + band.h / 2;
@@ -618,7 +800,13 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     }
 
     const bool dialogOpen = !confirmUrl_.empty() || !notice_.empty();
-    if (view_ == View::Grid) renderGrid(r, band, focusIdx, dialogOpen);
+    // The focus ring stays off the games while the controls have it.
+    const int shownFocus = ctlOn ? -1 : focusIdx;
+    if (games_.empty()) {   // the search or the store filter matches none
+        TTF_Font* hf = ui::Font(ui::Style::Heading);
+        const std::string what = search_->hasText() ? "No games match \xE2\x80\x9C" + search_->text() + "\xE2\x80\x9D" : "No games from this store";
+        RenderTextCentered(r, hf, Ellipsize(hf, what, W - 2 * M), W / 2, band.y + band.h / 2 - TextHeight(hf) / 2, Color(t.textPrimary));
+    } else if (view_ == View::Grid) renderGrid(r, band, shownFocus, dialogOpen);
     else if (view_ == View::Carousel) renderCarousel(r, band, focusIdx, dialogOpen);
     else {
     // Layout: per group (console or store) a heading, then its rows.
@@ -634,7 +822,7 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
             if (g > 0) y += groupGap - rowGap;
             headTops[g] = y;
             y += headH;
-            for (size_t k = 0; k < groups_[g]->size(); ++k, ++gi) {
+            for (size_t k = 0; k < groupCounts_[g]; ++k, ++gi) {
                 rowTops[gi] = y;
                 groupOf[gi] = (int)g;
                 y += rowH + rowGap;
@@ -665,10 +853,10 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
     for (size_t g = 0; g < groups_.size(); ++g) {
         const int hy = band.y + headTops[g] - off;
         if (hy + headH < band.y || hy > band.y + band.h) continue;
-        std::string count = gamesCount(groups_[g]->size());
+        std::string count = gamesCount(groupCounts_[g]);
         if (groups_[g]->store) {
-            size_t inst = 0;
-            for (const auto& sg : groups_[g]->st) inst += sg.installed ? 1 : 0;
+            size_t inst = 0;   // of the ones listed
+            for (const auto& it : games_) inst += it.st && it.st->installed && it.st->store == groups_[g]->st.front().store ? 1 : 0;
             count += kDot + std::to_string(inst) + " installed";
         }
         const int countW = TextWidth(cf, count);
@@ -679,7 +867,7 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
         const Item& item = games_[i];
         const SDL_Rect row{M, band.y + rowTops[i] - off, rowW, rowH};
         if (row.y + row.h < band.y || row.y > band.y + band.h) continue;
-        const bool isFocused = (int)i == focusIdx && !dialogOpen;
+        const bool isFocused = (int)i == shownFocus && !dialogOpen;
         const bool whole = row.y >= band.y && row.y + row.h <= band.y + band.h;
         std::string key;
         SDL_Texture* tex = coverFor(r, item, key);
@@ -772,16 +960,19 @@ void LibraryScreen::render(SDL_Renderer* r, TTF_Font*) {
             return;
         }
     }
+    if (search_->typing()) { search_->renderKeyboard(r); return; }   // its own hints
     std::vector<Hint> hints{{"DPAD", "Move"}};
     if (tabs_.size() > 1) hints.push_back({"LR", "Tabs"});
-    if (focused && focused->dl && !isRemoving(focused->dl->gameUrl)) {
+    if (ctlOn) {
+        hints.push_back({"A", cur.kind == Control::Search ? "Search" : "Choose"});
+    } else if (focused && focused->dl && !isRemoving(focused->dl->gameUrl)) {
         hints.push_back({"A", "Open"});
         hints.push_back({"X", "Remove"});
     } else if (focused && focused->st) {
         hints.push_back({"A", "Open"});
-        if (!focused->st->storeUri.empty()) hints.push_back({"Y", "Store page"});
     }
+    if (!ctlOn) hints.push_back({"Y", "Search"});
     hints.push_back({"START", "View"});
-    hints.push_back({"B", "Back"});
+    hints.push_back({"B", !ctlOn && search_->hasText() ? "Clear search" : "Back"});
     ui::HintBar(r, hints);
 }

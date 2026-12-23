@@ -13,6 +13,11 @@ std::string DataDir(const char* xdgDataHome, const char* home);
 // (/usr, the Flatpak's /app); else the binary's own folder (a build tree).
 std::string ResourceDir(const std::string& exePath);
 
+// A file in the resource folder's top level that is the program, not something it reads:
+// Plunder.exe and its DLLs (Windows), the Plunder binary or a .so (a Linux build tree). Not
+// copied into the data folder (Windows loads the DLLs from beside the exe).
+bool IsProgramFile(const std::string& name);
+
 // Where console folders go: `configured` (config.json "rom_folder") without trailing slashes,
 // else home/Emulation/roms (EmuDeck's); "" with neither.
 std::string RomRoot(const std::string& configured, const char* home);

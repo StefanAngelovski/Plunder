@@ -28,6 +28,15 @@ bool LibraryGroupInTab(const LibraryTabGroup& group, const std::string& tab);
 extern const char* const kLibraryTabAll;
 extern const char* const kLibraryTabPc;
 
+// The PC tab's store filter: "All", the stores, then "Other" (games downloaded with Plunder and
+// the other launchers: Amazon, Humble, Battle.net, Lutris...).
+const std::vector<std::string>& LibraryStoreFilters();
+// Whether a PC game from `store` (a Stores id, "" for a download) shows under filter `option`.
+bool LibraryStoreFilterMatch(const std::string& store, int option);
+// The Library's search: every word of `query` is somewhere in `title`, case aside. A blank query
+// matches every title.
+bool LibraryTitleMatch(const std::string& title, const std::string& query);
+
 // Bytes the files take: folders are walked, missing files count 0. Never throws. Can be slow
 // on an SD card: call it off the UI thread.
 long long SizeOnDisk(const std::vector<std::string>& files);

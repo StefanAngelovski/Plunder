@@ -93,7 +93,67 @@ bool ParseRunUri(const std::string& uri, std::string& exe, std::string& args, st
 }
 
 // ---- Epic Games Launcher ----
-std::vector<StoreGame> ReadEpicManifests(const std::string& dir) {
+namespace {
+// Standard base64 (spaces and line breaks skipped, '=' ends it); "" if anything else is in it.
+std::string decodeBase64(const std::string& in) {
+    auto value = [](unsigned char c) -> int {
+        if (c >= 'A' && c <= 'Z') return c - 'A';
+        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+        if (c >= '0' && c <= '9') return c - '0' + 52;
+        if (c == '+') return 62;
+        if (c == '/') return 63;
+        return -1;
+    };
+    std::string out;
+    out.reserve(in.size() * 3 / 4);
+    unsigned int bits = 0;
+    int count = 0;
+    for (unsigned char c : in) {
+        if (c == '=') break;
+        if (std::isspace(c)) continue;
+        const int v = value(c);
+        if (v < 0) return "";
+        bits = (bits << 6) | (unsigned)v;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            out += (char)((bits >> count) & 0xFF);
+        }
+    }
+    return out;
+}
+}  // namespace
+
+std::map<std::string, std::string> EpicCatalogCovers(const std::string& catcacheText) {
+    std::map<std::string, std::string> out;
+    const std::string json = decodeBase64(catcacheText);
+    if (json.empty()) return out;
+    json_object* items = json_tokener_parse(json.c_str());
+    if (!items) return out;
+    if (json_object_is_type(items, json_type_array)) {
+        for (size_t i = 0; i < json_object_array_length(items); ++i) {
+            json_object* item = json_object_array_get_idx(items, i);
+            const std::string id = str(item, "id");
+            json_object* imgs = get(item, "keyImages");
+            if (id.empty() || !imgs || !json_object_is_type(imgs, json_type_array)) continue;
+            std::string tall, wide;   // as Lutris's copy of the same catalog (LutrisStore)
+            for (size_t k = 0; k < json_object_array_length(imgs); ++k) {
+                json_object* im = json_object_array_get_idx(imgs, k);
+                const std::string type = str(im, "type"), url = httpUrl(str(im, "url"));
+                if (url.empty()) continue;
+                if (type == "DieselGameBoxTall" || (type == "OfferImageTall" && tall.empty())) tall = url;
+                else if (type == "DieselGameBox" || (type == "OfferImageWide" && wide.empty())) wide = url;
+            }
+            if (!tall.empty() || !wide.empty()) out[id] = EpicListCover(!tall.empty() ? tall : wide);
+        }
+    }
+    json_object_put(items);
+    return out;
+}
+
+std::vector<StoreGame> ReadEpicManifests(const std::string& dir, const std::string& catalogCache) {
+    std::map<std::string, std::string> covers;
+    if (std::string cache; !catalogCache.empty() && ReadWholeFile(catalogCache, cache)) covers = EpicCatalogCovers(cache);
     std::vector<StoreGame> out;
     std::vector<std::string> names = ListDir(dir);
     std::sort(names.begin(), names.end());
@@ -126,10 +186,138 @@ std::vector<StoreGame> ReadEpicManifests(const std::string& dir) {
             if (json_object* size = get(m, "InstallSize"); size && json_object_is_type(size, json_type_int))
                 g.sizeBytes = json_object_get_int64(size);
             g.playUri = "com.epicgames.launcher://apps/" + UriEscape(app) + "?action=launch&silent=true";
+            if (auto cover = covers.find(str(m, "CatalogItemId")); cover != covers.end()) g.coverUrl = cover->second;
             out.push_back(std::move(g));
         }
         json_object_put(m);
     }
+    return out;
+}
+
+// ---- The new Epic Games Launcher (com.epicgames.eglv2) ----
+namespace {
+json_object* parseFile(const std::string& path) {
+    std::string text;
+    if (!ReadWholeFile(path, text) || text.empty()) return nullptr;
+    return json_tokener_parse(text.c_str());
+}
+// Box art from a catalog item's keyImages: tall where there is one, else wide.
+std::string epicBoxArt(json_object* imgs) {
+    if (!imgs || !json_object_is_type(imgs, json_type_array)) return "";
+    std::string tall, wide;
+    for (size_t k = 0; k < json_object_array_length(imgs); ++k) {
+        json_object* im = json_object_array_get_idx(imgs, k);
+        const std::string type = str(im, "type"), url = httpUrl(str(im, "url"));
+        if (url.empty()) continue;
+        if (type == "DieselGameBoxTall" || (type == "OfferImageTall" && tall.empty())) tall = url;
+        else if (type == "DieselGameBox" || (type == "OfferImageWide" && wide.empty())) wide = url;
+    }
+    return EpicListCover(!tall.empty() ? tall : wide);
+}
+struct EpicItem {
+    std::string title, cover;
+    bool game = false;   // in "games", and not another game's add-on
+};
+std::string epicLink(const std::string& ns, const std::string& item, const std::string& app, const char* action) {
+    return "com.epicgames.launcher://apps/" + UriEscape(ns) + "%3A" + UriEscape(item) + "%3A" + UriEscape(app) + "?action=" + action +
+           "&silent=true";
+}
+bool epicTool(const std::string& app) {
+    return app.rfind("UE_", 0) == 0 || app.find("QuixelBridge") != std::string::npos || app.find("Editor") != std::string::npos;
+}
+}  // namespace
+
+std::vector<StoreGame> ReadEpicV2(const std::string& dir) {
+    std::vector<StoreGame> out;
+    if (dir.empty() || !IsDir(dir)) return out;
+    // The catalog: titles, art, and what is a game.
+    std::map<std::string, EpicItem> catalog;
+    if (json_object* root = parseFile(join(dir, "cache/prod/catalog-cache.json"))) {
+        if (json_object* items = get(root, "items"); items && json_object_is_type(items, json_type_object)) {
+            json_object_object_foreach(items, id, entry) {
+                json_object* item = get(entry, "item");
+                if (!item) continue;
+                EpicItem e;
+                e.title = str(item, "title");
+                e.cover = epicBoxArt(get(item, "keyImages"));
+                if (json_object* cats = get(item, "categories"); cats && json_object_is_type(cats, json_type_array))
+                    for (size_t i = 0; i < json_object_array_length(cats); ++i)
+                        if (str(json_object_array_get_idx(cats, i), "path") == "games") e.game = true;
+                json_object* main = get(item, "mainGameItem");
+                if (main && !json_object_is_type(main, json_type_null)) e.game = false;
+                catalog[id] = e;
+            }
+        }
+        json_object_put(root);
+    }
+    std::map<std::string, long long> sizes;   // "<ns>:<item>:<app>" -> bytes on disk
+    if (json_object* root = parseFile(join(dir, "cache/prod/whole-build-size-cache.json"))) {
+        if (json_object* entries = get(root, "entries"); entries && json_object_is_type(entries, json_type_object)) {
+            json_object_object_foreach(entries, key, e) {
+                json_object* size = get(e, "installSize");
+                if (size && (json_object_is_type(size, json_type_double) || json_object_is_type(size, json_type_int)))
+                    sizes[key] = (long long)json_object_get_double(size);
+            }
+        }
+        json_object_put(root);
+    }
+    auto add = [&](const std::string& ns, const std::string& item, const std::string& app, std::string title, bool installed) {
+        if (!safeId(ns) || !safeId(item) || !safeId(app) || epicTool(app)) return;
+        const auto it = catalog.find(item);
+        if (it != catalog.end()) {
+            if (!it->second.game) return;
+            if (!it->second.title.empty()) title = it->second.title;
+        }
+        if (title.empty()) return;
+        for (auto& g : out)
+            if (g.id == app) { g.installed = g.installed || installed; return; }
+        StoreGame g;
+        g.store = "epic";
+        g.id = app;
+        g.title = title;
+        g.installed = installed;
+        g.via = "Epic Games Launcher";
+        g.playUri = epicLink(ns, item, app, "launch");
+        g.installUri = epicLink(ns, item, app, "install");
+        if (it != catalog.end()) g.coverUrl = it->second.cover;
+        if (auto s = sizes.find(ns + ":" + item + ":" + app); s != sizes.end() && installed) g.sizeBytes = s->second;
+        out.push_back(std::move(g));
+    };
+    // The installs: a game's own (an extra part names its parent), with a version on disk.
+    std::string text;
+    if (ReadWholeFile(join(dir, "installations.jsonl"), text)) {
+        size_t at = 0;
+        while (at < text.size()) {
+            size_t end = text.find('\n', at);
+            if (end == std::string::npos) end = text.size();
+            const std::string line = text.substr(at, end - at);
+            at = end + 1;
+            json_object* e = json_tokener_parse(line.c_str());
+            if (!e) continue;
+            json_object* done = get(e, "complete");
+            const bool onDisk = !str(e, "version").empty() || (done && json_object_get_boolean(done));
+            const std::string platform = str(e, "platform");
+            if (!str(e, "installationId").empty() && str(e, "parentInstallationId").empty() && onDisk &&
+                (platform.empty() || platform == "Windows" || platform == "Win32"))
+                add(str(e, "namespace"), str(e, "itemId"), str(e, "artifactId"), "", true);
+            json_object_put(e);
+        }
+    }
+    // The account's games (owned, not installed).
+    for (const auto& acct : ListDir(join(dir, "cache/prod/account"))) {
+        json_object* root = parseFile(join(dir, "cache/prod/account/" + acct + "/library-cache.json"));
+        if (!root) continue;
+        if (json_object* items = get(root, "items"); items && json_object_is_type(items, json_type_array))
+            for (size_t i = 0; i < json_object_array_length(items); ++i) {
+                json_object* r = json_object_array_get_idx(items, i);
+                json_object* owned = get(r, "owned");
+                if (str(r, "recordType") != "APPLICATION" || (owned && !json_object_get_boolean(owned))) continue;
+                json_object* app = get(r, "appId");
+                add(str(app, "namespaceId"), str(app, "itemId"), str(app, "appName"), str(r, "title"), false);
+            }
+        json_object_put(root);
+    }
+    std::sort(out.begin(), out.end(), [](const StoreGame& a, const StoreGame& b) { return a.title < b.title; });
     return out;
 }
 
@@ -334,11 +522,13 @@ std::vector<std::vector<StoreGame>> ReadWindowsSources(const WindowsDirs& dirs, 
         sources.push_back(ReadSteam(root));
     }
     if (!dirs.programData.empty()) {
-        sources.push_back(ReadEpicManifests(join(dirs.programData, "Epic/EpicGamesLauncher/Data/Manifests")));
+        sources.push_back(ReadEpicManifests(join(dirs.programData, "Epic/EpicGamesLauncher/Data/Manifests"),
+                                            join(dirs.programData, "Epic/EpicGamesLauncher/Data/Catalog/catcache.bin")));
         sources.push_back(ReadGog(join(dirs.programData, "GOG.com/Galaxy/storage/galaxy-2.0.db"), reg.gog, reg.galaxyExe));
     } else {
         sources.push_back(ReadGog("", reg.gog, reg.galaxyExe));
     }
+    if (!dirs.localAppData.empty()) sources.push_back(ReadEpicV2(join(dirs.localAppData, "com.epicgames.eglv2")));
     if (!dirs.appData.empty()) {
         // Heroic's Windows build keeps the same files as on Linux.
         const std::string heroic = join(dirs.appData, "heroic");

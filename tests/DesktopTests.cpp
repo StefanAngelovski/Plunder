@@ -23,6 +23,12 @@ int main() {
     CHECK(ResourceDir("/app/bin/plunder") == "/app/share/plunder");
     CHECK(ResourceDir("/home/u/Plunder/build/linux/Plunder/Plunder") == "/home/u/Plunder/build/linux/Plunder");
 
+    // The program's own files stay out of the data folder: the exe, its DLLs, a build tree's binary.
+    CHECK(IsProgramFile("Plunder.exe") && IsProgramFile("SDL2.dll") && IsProgramFile("SDL2_TTF.DLL"));
+    CHECK(IsProgramFile("Plunder") && IsProgramFile("libfoo.so"));
+    CHECK(!IsProgramFile("build-id") && !IsProgramFile("icon.png") && !IsProgramFile("LICENSE.txt"));
+    CHECK(!IsProgramFile("res") && !IsProgramFile(".exe") && !IsProgramFile("Plunder.exe.txt"));
+
     // ROM root: the configured folder (no trailing slashes), else ~/Emulation/roms.
     CHECK(RomRoot("/mnt/games/roms/", "/home/u") == "/mnt/games/roms");
     CHECK(RomRoot("", "/home/u") == "/home/u/Emulation/roms");

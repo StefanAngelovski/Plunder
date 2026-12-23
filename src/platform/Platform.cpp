@@ -707,7 +707,9 @@ bool copyFile(const std::string& from, const std::string& to) {
     return ok;
 }
 
-bool copyTree(const std::string& from, const std::string& to, int& copied) {
+// `top`: the resource folder itself, where the program's own files (Desktop::IsProgramFile) are
+// left out.
+bool copyTree(const std::string& from, const std::string& to, int& copied, bool top = false) {
     DIR* d = opendir(from.c_str());
     if (!d) return false;
     bool ok = true;
@@ -715,6 +717,7 @@ bool copyTree(const std::string& from, const std::string& to, int& copied) {
         const std::string name = e->d_name;
         if (name == "." || name == "..") continue;
         const std::string src = from + "/" + name, dst = to + "/" + name;
+        if (top && !isDir(src) && Desktop::IsProgramFile(name)) continue;
         if (isDir(src)) ok = copyTree(src, dst, copied) && ok;
         else if (copyFile(src, dst)) ++copied;
         else { SDL_Log("[Platform] couldn't copy %s", src.c_str()); ok = false; }
@@ -733,7 +736,15 @@ void installResources() {
     std::getline(std::ifstream(AppPath(".assets_build")), copied);
     if (build.empty() || build == copied) return;
     int n = 0;
-    const bool ok = copyTree(res, AppDir(), n);
+    const bool ok = copyTree(res, AppDir(), n, true);
+    // Copies of the program an earlier version made here (Plunder.exe, the DLLs): never used.
+    if (DIR* d = opendir(AppDir().c_str())) {
+        while (dirent* e = readdir(d)) {
+            const std::string name = e->d_name, path = AppPath(name);
+            if (name != "." && name != ".." && !isDir(path) && Desktop::IsProgramFile(name)) std::remove(path.c_str());
+        }
+        closedir(d);
+    }
     if (ok) std::ofstream(AppPath(".assets_build")) << build << "\n";
     SDL_Log("[Platform] copied %d files from %s%s", n, res.c_str(), ok ? "" : " (some failed, will retry)");
 }

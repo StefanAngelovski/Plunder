@@ -23,6 +23,7 @@
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/bencode.hpp>
 #include <libtorrent/create_torrent.hpp>
+#include <libtorrent/hasher.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
@@ -37,6 +38,14 @@ namespace Torrent {
 namespace lt = libtorrent;
 
 namespace {
+// What libtorrent joins a torrent's folders with in file_storage::file_path() (its combine_path):
+// '\' on Windows, '/' elsewhere. Its own TORRENT_SEPARATOR_CHAR is private to path.cpp.
+#ifdef _WIN32
+constexpr char kLibtorrentSeparator = '\\';
+#else
+constexpr char kLibtorrentSeparator = '/';
+#endif
+
 std::string trim(const std::string& s) {
     size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);
@@ -122,6 +131,27 @@ public:
             fromResume = !ec;
             ec.clear();
         }
+        // The web seeds it came with (a .torrent's url-list, a magnet's ws=): libtorrent drops a seed
+        // that sent a piece failing its check (an Internet Archive torrent's pieces shared with the
+        // Archive's rewritten files), from the torrent and so from the resume data it writes.
+        // Kept here, and given back to a torrent added again from its resume data.
+        std::vector<std::string> seeds;
+        {
+            const std::string src = trim(magnetOrFile);
+            lt::error_code seedError;
+            if (IsMagnet(src)) {
+                lt::add_torrent_params m = lt::parse_magnet_uri(src, seedError);
+                if (!seedError) seeds = m.url_seeds;
+            } else {
+                lt::torrent_info original(src, seedError);
+                if (!seedError)
+                    for (const auto& w : original.web_seeds())
+                        if (w.type == lt::web_seed_entry::url_seed) seeds.push_back(w.url);
+            }
+        }
+        if (fromResume)
+            for (const auto& seed : seeds)
+                if (std::find(atp.url_seeds.begin(), atp.url_seeds.end(), seed) == atp.url_seeds.end()) atp.url_seeds.push_back(seed);
         if (!fromResume) {
             const std::string src = trim(magnetOrFile);
             if (IsMagnet(src)) {
@@ -155,6 +185,7 @@ public:
         t.resumeFile = resumeFile;
         t.pauseOnInfo = pauseOnInfo;
         t.userPaused = paused;
+        t.webSeeds = seeds;
         return id;
     }
 
@@ -167,7 +198,9 @@ public:
         const lt::file_storage& fs = ti->files();
         for (lt::file_index_t i : fs.file_range()) {
             if (fs.pad_file_at(i)) continue;
-            out.push_back({fs.file_path(i), (long long)fs.file_size(i)});
+            // '/' between folders on every platform (libtorrent uses '\' on Windows): the queue matches
+            // the chosen files by these paths, and Add torrent shows and sorts them.
+            out.push_back({SlashPath(fs.file_path(i), kLibtorrentSeparator), (long long)fs.file_size(i)});
         }
         return out;
     }
@@ -272,6 +305,7 @@ public:
         s.upRate = st.upload_payload_rate;
         s.peers = st.num_peers;
         s.seeds = st.num_seeds;
+        s.available = AvailablePeers(st.list_peers, st.num_complete, st.num_incomplete, st.num_peers);
         const bool paused = bool(st.flags & lt::torrent_flags::paused);
         if (st.errc) { s.phase = Phase::Error; s.error = st.errc.message(); }
         else if (finished || st.state == lt::torrent_status::finished || st.state == lt::torrent_status::seeding)
@@ -323,6 +357,68 @@ public:
         if (!ec) h.connect_peer(lt::tcp::endpoint(addr, (unsigned short)port));
     }
 
+    std::vector<std::string> webSeeds(const std::string& id) const override {
+        std::vector<std::string> out;
+        lt::torrent_handle h;
+        {
+            std::lock_guard<std::mutex> l(m_);
+            auto it = torrents_.find(id);
+            if (it == torrents_.end()) return out;
+            h = it->second.handle;
+            out = it->second.webSeeds;   // as it came: libtorrent's own lists lose the seeds that failed
+        }
+        if (!h.is_valid()) return out;
+        auto add = [&](const std::string& url) { if (std::find(out.begin(), out.end(), url) == out.end()) out.push_back(url); };
+        for (const auto& url : h.url_seeds()) add(url);
+        if (auto ti = h.torrent_file())
+            for (const auto& w : ti->web_seeds())
+                if (w.type == lt::web_seed_entry::url_seed) add(w.url);
+        return out;
+    }
+
+    std::vector<Piece> wantedPieces(const std::string& id) const override {
+        std::vector<Piece> out;
+        lt::torrent_handle h = handle(id);
+        if (!h.is_valid()) return out;
+        auto ti = h.torrent_file();
+        if (!ti) return out;
+        const lt::file_storage& fs = ti->files();
+        const lt::torrent_status st = h.status(lt::torrent_handle::query_pieces);
+        if (st.pieces.size() != fs.num_pieces()) return out;   // not known (checking, no metadata)
+        const std::vector<lt::download_priority_t> prio = h.get_file_priorities();
+        // libtorrent's file index -> files()'s (which leaves out padding).
+        std::vector<int> shown((size_t)fs.num_files(), -1);
+        int n = 0;
+        for (lt::file_index_t i : fs.file_range())
+            if (!fs.pad_file_at(i)) shown[(size_t)static_cast<int>(i)] = n++;
+        for (lt::piece_index_t p(0); p < fs.end_piece(); ++p) {
+            Piece piece;
+            piece.index = static_cast<int>(p);
+            piece.have = st.pieces[p];
+            bool wanted = false;
+            for (const lt::file_slice& s : fs.map_block(p, 0, fs.piece_size(p))) {
+                const size_t f = (size_t)static_cast<int>(s.file_index);
+                const bool pad = fs.pad_file_at(s.file_index);
+                piece.slices.push_back({pad ? -1 : shown[f], (long long)s.offset, (long long)s.size});
+                if (pad) continue;
+                if (f < prio.size() && prio[f] != lt::dont_download) wanted = true;
+                else piece.shared = true;
+            }
+            if (wanted) out.push_back(std::move(piece));
+        }
+        return out;
+    }
+
+    bool pieceMatches(const std::string& id, int piece, const std::string& data) const override {
+        lt::torrent_handle h = handle(id);
+        if (!h.is_valid()) return false;
+        auto ti = h.torrent_file();
+        if (!ti || !ti->info_hashes().has_v1() || piece < 0 || piece >= ti->num_pieces()) return false;
+        const lt::piece_index_t p(piece);
+        if ((long long)data.size() != ti->piece_size(p)) return false;
+        return lt::hasher(data.data(), (int)data.size()).final() == ti->hash_for_piece(p);
+    }
+
 private:
     struct Item {
         lt::torrent_handle handle;
@@ -331,6 +427,7 @@ private:
         bool userPaused = false;
         bool finished = false;      // every wanted piece arrived: paused for good
         bool saved = false;         // resume data written since remove() asked
+        std::vector<std::string> webSeeds;   // as the torrent came (see add)
     };
 
     lt::torrent_handle handle(const std::string& id) const {

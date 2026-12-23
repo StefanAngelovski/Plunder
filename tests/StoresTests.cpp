@@ -18,6 +18,7 @@
 #include "../src/stores/Vdf.h"
 #include "../src/stores/WindowsStores.h"
 #include "../src/stores/StoreCatalog.h"
+#include "../src/stores/EpicStorePage.h"
 #include "../src/app/libraryScreen/LibraryModel.h"
 
 static int failures = 0;
@@ -397,6 +398,37 @@ static void testWindows(const std::string& tmp) {
     const StoreGame* hades = find(epic, "epic", "Min");
     CHECK(hades && hades->installed && hades->title == "Hades" && hades->sizeBytes == 15000000000LL);
     CHECK(hades && hades->playUri == "com.epicgames.launcher://apps/Min?action=launch&silent=true");
+    CHECK(hades && hades->coverUrl.empty());   // no catalog cache: no cover
+
+    // Epic covers: the launcher's catalog cache (base64 JSON, split over lines here), by CatalogItemId.
+    // cat1 has a tall and a wide box (tall wins), cat2 only a wide one, cat3 no web address.
+    const std::string catcache =
+        "W3siaWQiOiJjYXQxIiwidGl0bGUiOiJIYWRlcyIsImtleUltYWdlcyI6W3sidHlwZSI6IkRpZXNlbEdhbWVCb3giLCJ1cmwiOiJodHRwczov\n"
+        "L2NkbjEuZXBpY2dhbWVzLmNvbS9oYWRlcy13aWRlLmpwZyJ9LHsidHlwZSI6IkRpZXNlbEdhbWVCb3hUYWxsIiwidXJsIjoiaHR0cHM6Ly9j\n"
+        "ZG4xLmVwaWNnYW1lcy5jb20vaGFkZXMtdGFsbC5qcGcifV19LHsiaWQiOiJjYXQyIiwia2V5SW1hZ2VzIjpbeyJ0eXBlIjoiRGllc2VsR2Ft\n"
+        "ZUJveCIsInVybCI6Imh0dHBzOi8vY2RuMS5lcGljZ2FtZXMuY29tL29ubHktd2lkZS5qcGcifSx7InR5cGUiOiJUaHVtYm5haWwiLCJ1cmwi\n"
+        "OiJodHRwczovL2NkbjEuZXBpY2dhbWVzLmNvbS90aHVtYi5qcGcifV19LHsiaWQiOiJjYXQzIiwia2V5SW1hZ2VzIjpbeyJ0eXBlIjoiRGll\n"
+        "c2VsR2FtZUJveFRhbGwiLCJ1cmwiOiJmaWxlOi8vL2V0Yy9wYXNzd2QifV19XQ==\n";
+    const auto covers = EpicCatalogCovers(catcache);
+    CHECK(covers.size() == 2);
+    CHECK(covers.count("cat1") && covers.at("cat1") == "https://cdn1.epicgames.com/hades-tall.jpg?h=480&quality=medium&resize=1&w=360");
+    CHECK(covers.count("cat2") && covers.at("cat2") == "https://cdn1.epicgames.com/only-wide.jpg?h=480&quality=medium&resize=1&w=360");
+    CHECK(!covers.count("cat3"));
+    CHECK(EpicCatalogCovers("").empty() && EpicCatalogCovers("not base64 at all!").empty() && EpicCatalogCovers("e30=").empty());
+    const std::string catDir = pd + "/Epic/EpicGamesLauncher/Data/Catalog";
+    write(catDir + "/catcache.bin", catcache);
+    write(man + "/A1.item", "{\"DisplayName\":\"Hades\",\"AppName\":\"Min\",\"CatalogItemId\":\"cat1\",\"CatalogNamespace\":\"min\","
+                            "\"AppCategories\":[\"games\"]}");
+    write(man + "/A5.item", "{\"DisplayName\":\"Wide Only\",\"AppName\":\"Wide\",\"CatalogItemId\":\"cat2\",\"AppCategories\":[\"games\"]}");
+    write(man + "/A6.item", "{\"DisplayName\":\"Unknown\",\"AppName\":\"Unk\",\"CatalogItemId\":\"nope\",\"AppCategories\":[\"games\"]}");
+    const auto withCovers = ReadEpicManifests(man, catDir + "/catcache.bin");
+    const StoreGame* hadesC = find(withCovers, "epic", "Min");
+    CHECK(hadesC && hadesC->coverUrl == "https://cdn1.epicgames.com/hades-tall.jpg?h=480&quality=medium&resize=1&w=360");
+    const StoreGame* wide = find(withCovers, "epic", "Wide");
+    CHECK(wide && wide->coverUrl == "https://cdn1.epicgames.com/only-wide.jpg?h=480&quality=medium&resize=1&w=360");
+    const StoreGame* unk = find(withCovers, "epic", "Unk");
+    CHECK(unk && unk->coverUrl.empty());
+    for (const char* f : {"/A5.item", "/A6.item"}) std::remove((man + f).c_str());
 
     // GOG: Galaxy's database (one owned, one installed) and a registry-only install.
     const std::string gdb = pd + "/GOG.com/Galaxy/storage/galaxy-2.0.db";
@@ -483,8 +515,53 @@ static void testWindows(const std::string& tmp) {
     CHECK(steamCopies == 1);
     const StoreGame* mh = find(all, "epic", "Min");
     CHECK(mh && mh->installed && mh->playUri.rfind("com.epicgames.launcher://", 0) == 0);
+    CHECK(mh && mh->coverUrl == "https://cdn1.epicgames.com/hades-tall.jpg?h=480&quality=medium&resize=1&w=360");   // ProgramData's catalog cache
     CHECK(find(all, "gog", "1495134320") && find(all, "itch", "11") && find(all, "ubisoft", "720"));
     CHECK(ReadWindowsRegistry().steamPath.empty());   // not Windows: no registry
+
+    // The new Epic Games Launcher (com.epicgames.eglv2): installs, the account's library, the catalog.
+    const std::string lad = tmp + "/AppData/Local", eg = lad + "/com.epicgames.eglv2";
+    write(eg + "/installations.jsonl",
+          "{\"version\":1,\"writtenAt\":\"2026-12-23T20:16:02Z\",\"entries\":3}\n"
+          "{\"installationId\":\"AA\",\"complete\":false,\"dir\":\"C:\\\\Program Files\\\\Epic Games\\\\Fortnite\",\"platform\":\"Windows\","
+          "\"namespace\":\"fn\",\"itemId\":\"cosm\",\"artifactId\":\"94bc5ec1\",\"version\":\"1\",\"parentInstallationId\":\"BB\"}\n"
+          "{\"installationId\":\"BB\",\"complete\":false,\"dir\":\"C:\\\\Program Files\\\\Epic Games\\\\Fortnite\",\"platform\":\"Windows\","
+          "\"namespace\":\"fn\",\"itemId\":\"4fe75bbc\",\"artifactId\":\"Fortnite\",\"version\":\"++Fortnite+Release-43.11\",\"pendingVersion\":\"44.10\"}\n"
+          "{\"installationId\":\"CC\",\"complete\":false,\"dir\":\"D:\\\\Games\\\\New\",\"platform\":\"Windows\",\"namespace\":\"nw\",\"itemId\":\"new1\","
+          "\"artifactId\":\"NewGame\",\"version\":\"\"}\n"
+          "not json\n");
+    write(eg + "/cache/prod/catalog-cache.json",
+          "{\"items\":{\"4fe75bbc\":{\"item\":{\"id\":\"4fe75bbc\",\"title\":\"Fortnite\",\"categories\":[{\"path\":\"games\"}],\"mainGameItem\":null,"
+          "\"keyImages\":[{\"type\":\"DieselGameBox\",\"url\":\"https://cdn1/fn-wide.jpg\"},{\"type\":\"DieselGameBoxTall\",\"url\":\"https://cdn1/fn-tall.jpg\"}]}},"
+          "\"cosm\":{\"item\":{\"title\":\"Fortnite Cosmetics\",\"categories\":[{\"path\":\"addons\"}]}},"
+          "\"dlc1\":{\"item\":{\"title\":\"Hades OST\",\"categories\":[{\"path\":\"games\"}],\"mainGameItem\":{\"id\":\"min1\"}}},"
+          "\"min1\":{\"item\":{\"title\":\"Hades\",\"categories\":[{\"path\":\"games\"},{\"path\":\"applications\"}],"
+          "\"keyImages\":[{\"type\":\"OfferImageWide\",\"url\":\"https://cdn1/hades-wide.jpg\"}]}}},\"schemaVersion\":1}");
+    write(eg + "/cache/prod/whole-build-size-cache.json",
+          "{\"schemaVersion\":1,\"entries\":{\"fn:4fe75bbc:Fortnite\":{\"installSize\":104857600000.0},\"min:min1:Min\":{\"installSize\":15.0}}}");
+    write(eg + "/cache/prod/account/acct1/library-cache.json",
+          "{\"items\":[{\"appId\":{\"namespaceId\":\"min\",\"itemId\":\"min1\",\"appName\":\"Min\"},\"recordType\":\"APPLICATION\",\"title\":\"Hades\",\"owned\":true},"
+          "{\"appId\":{\"namespaceId\":\"fn\",\"itemId\":\"4fe75bbc\",\"appName\":\"Fortnite\"},\"recordType\":\"APPLICATION\",\"title\":\"Fortnite\",\"owned\":true},"
+          "{\"appId\":{\"namespaceId\":\"min\",\"itemId\":\"dlc1\",\"appName\":\"MinOST\"},\"recordType\":\"APPLICATION\",\"title\":\"Hades OST\",\"owned\":true},"
+          "{\"appId\":{\"namespaceId\":\"ut\",\"itemId\":\"ut1\",\"appName\":\"UnrealTournamentEditor\"},\"recordType\":\"APPLICATION\",\"title\":\"UT Editor\",\"owned\":true},"
+          "{\"appId\":{\"namespaceId\":\"q\",\"itemId\":\"q1\",\"appName\":\"Quiet\"},\"recordType\":\"APPLICATION\",\"title\":\"Uncatalogued Game\",\"owned\":true},"
+          "{\"appId\":{\"namespaceId\":\"x\",\"itemId\":\"x1\",\"appName\":\"Gone\"},\"recordType\":\"APPLICATION\",\"title\":\"Refunded\",\"owned\":false}]}");
+    const auto v2 = ReadEpicV2(eg);
+    CHECK(v2.size() == 3);   // Fortnite (installed), Hades and the uncatalogued game (owned); no add-ons, DLC, editors
+    const StoreGame* fn = find(v2, "epic", "Fortnite");
+    CHECK(fn && fn->installed && fn->title == "Fortnite" && fn->sizeBytes == 104857600000LL && fn->coverUrl == "https://cdn1/fn-tall.jpg");
+    CHECK(fn && fn->playUri == "com.epicgames.launcher://apps/fn%3A4fe75bbc%3AFortnite?action=launch&silent=true");
+    const StoreGame* hv2 = find(v2, "epic", "Min");
+    CHECK(hv2 && !hv2->installed && hv2->owned && hv2->sizeBytes == -1 && hv2->coverUrl == "https://cdn1/hades-wide.jpg");
+    CHECK(hv2 && hv2->installUri == "com.epicgames.launcher://apps/min%3Amin1%3AMin?action=install&silent=true");
+    CHECK(find(v2, "epic", "Quiet") && !find(v2, "epic", "NewGame") && !find(v2, "epic", "MinOST"));
+    CHECK(ReadEpicV2(tmp + "/nowhere").empty());
+    CHECK(EpicListCover("https://cdn1.epicgames.com/a/b.jpg") == "https://cdn1.epicgames.com/a/b.jpg?h=480&quality=medium&resize=1&w=360");
+    CHECK(EpicListCover("https://cdn1.epicgames.com/a.jpg?w=1") == "https://cdn1.epicgames.com/a.jpg?w=1" && EpicListCover("https://cdn2/x.jpg") == "https://cdn2/x.jpg");
+    wd.localAppData = lad;
+    const auto withV2 = Merge(ReadWindowsSources(wd, wr));
+    CHECK(find(withV2, "epic", "Fortnite") && find(withV2, "epic", "Fortnite")->installed);
+    CHECK(find(withV2, "epic", "Min") && find(withV2, "epic", "Min")->installed);   // the old launcher's install still counts
 }
 
 // Whole-store search: the stores' answers (shaped as they send them), matching the library.
@@ -576,6 +653,113 @@ static void testCatalog() {
     CHECK(CatalogSearchable("steam") && CatalogSearchable("itch") && !CatalogSearchable("ea") && !CatalogSearchable("ubisoft"));
 }
 
+// Epic game pages: the catalog entry (by id, else title), the store page's content, trailers.
+static void testEpicPage(const std::string& tmp) {
+    const std::string search =
+        "{\"data\":{\"Catalog\":{\"searchStore\":{\"elements\":["
+        "{\"title\":\"Alan Wake Remastered\",\"id\":\"zz1\",\"description\":\"Not this one\",\"keyImages\":[]},"
+        "{\"title\":\"Rocket League\xC2\xAE\",\"id\":\"rl9\",\"description\":\"Soccer **with** cars.\","
+        "\"developerDisplayName\":\"Psyonix LLC\",\"publisherDisplayName\":\"Psyonix\",\"releaseDate\":\"2020-09-23T22:00:00.000Z\","
+        "\"productSlug\":null,\"urlSlug\":\"rocket-league\",\"catalogNs\":{\"mappings\":[{\"pageSlug\":\"rocket-league\",\"pageType\":\"productHome\"}]},"
+        "\"tags\":[{\"name\":\"Racing\",\"groupName\":\"genre\"},{\"name\":\"Windows\",\"groupName\":\"platform\"},{\"name\":\"Sports\",\"groupName\":\"genre\"}],"
+        "\"keyImages\":[{\"type\":\"OfferImageWide\",\"url\":\"https://cdn1/wide.jpg\"},{\"type\":\"OfferImageTall\",\"url\":\"https://cdn1/tall.jpg\"},"
+        "{\"type\":\"GalleryImage\",\"url\":\"https://cdn2/g1.jpg\"},{\"type\":\"GalleryImage\",\"url\":\"javascript:x\"},"
+        "{\"type\":\"heroCarouselVideo\",\"url\":\"com.epicgames.video://d723a113-85b1-4ab2-88f7-e5149860ac56\"}]}]}}}}";
+    EpicPage page;
+    CHECK(!ParseEpicCatalogEntry(search, "Hollow Knight", "", page));
+    CHECK(ParseEpicCatalogEntry(search, "Rocket League", "", page));   // the title, ® and case aside
+    CHECK(page.slug == "rocket-league" && page.details.developer == "Psyonix LLC" && page.details.publisher == "Psyonix");
+    CHECK(page.media.summary == "Soccer with cars." && page.media.genres == "Racing, Sports" && page.details.releaseDate == "23 Sep, 2020");
+    CHECK(page.media.shots.size() == 1 && page.media.shots[0] == "https://cdn2/g1.jpg");
+    CHECK(page.media.heroUrls.size() == 1 && page.details.image == "https://cdn1/wide.jpg" && page.media.source == "Epic Games");
+    CHECK(page.videoId == "d723a113-85b1-4ab2-88f7-e5149860ac56");
+    EpicPage byId;
+    CHECK(ParseEpicCatalogEntry(search, "Some Other Name", "zz1", byId) && byId.media.summary == "Not this one");
+
+    // The store page: carousel pictures first, its hero, a wide logo, the long description, an HLS trailer.
+    const std::string content =
+        "{\"pages\":[{\"type\":\"addon\",\"data\":{\"about\":{\"shortDescription\":\"An add-on\"}}},"
+        "{\"type\":\"productHome\",\"_slug\":\"home\",\"data\":{"
+        "\"hero\":{\"backgroundImageUrl\":\"https://cdn2/bg-2560x1440.jpg\",\"logoImage\":{\"src\":\"https://cdn2/logo-350x100-ab.png\"}},"
+        "\"about\":{\"shortDescription\":\"Short.\",\"description\":\"<!--textBlock-->\\n# Big\\n\\n- one\\n- [two](https://x)\\n\\n\\n\\nEnd &amp; more\","
+        "\"developerAttribution\":\"Psyonix\",\"publisherAttribution\":\"Epic\"},"
+        "\"carousel\":{\"items\":[{\"image\":{},\"video\":{\"recipes\":\"{\\\"en-US\\\":[{\\\"recipe\\\":\\\"video-webm\\\",\\\"mediaRefId\\\":\\\"aa\\\"},"
+        "{\\\"recipe\\\":\\\"video-hls\\\",\\\"outputs\\\":[{\\\"key\\\":\\\"manifest\\\",\\\"url\\\":\\\"https://media/m.m3u8\\\"},"
+        "{\\\"key\\\":\\\"thumbnail\\\",\\\"url\\\":\\\"https://media/t.jpg\\\"}],\\\"mediaRefId\\\":\\\"bb\\\"}]}\"}},"
+        "{\"image\":{\"src\":\"https://cdn2/s1.jpg\"}},{\"image\":{\"src\":\"https://cdn2/s2.jpg\"}}]}}}]}";
+    ParseEpicProductPage(content, page);
+    CHECK(page.media.shots.size() == 3 && page.media.shots[0] == "https://cdn2/s1.jpg" && page.media.shots[2] == "https://cdn2/g1.jpg");
+    CHECK(page.media.heroUrls.size() == 3 && page.media.heroUrls[0] == "https://cdn2/bg-2560x1440.jpg" &&
+          page.media.heroUrls[1] == "https://cdn2/s1.jpg" && page.media.heroUrls[2] == "https://cdn1/wide.jpg");
+    CHECK(page.media.logoUrl == "https://cdn2/logo-350x100-ab.png");
+    CHECK(page.media.summary == "Short." && page.details.developer == "Psyonix" && page.details.publisher == "Epic");
+    CHECK(page.details.about == "Big\n\n\xE2\x80\xA2 one\n\xE2\x80\xA2 two\n\nEnd & more");
+    CHECK(page.media.trailer == "https://media/m.m3u8" && page.media.trailerThumb == "https://media/t.jpg");
+    EpicPage square;
+    ParseEpicProductPage("{\"pages\":[{\"type\":\"productHome\",\"data\":{\"hero\":{\"logoImage\":{\"src\":\"https://c/ic1-400x400-1.png\"},"
+                         "\"video\":{\"recipes\":\"{\\\"en-US\\\":\\\"06deadf1-68ce\\\"}\"}}}}]}", square);
+    CHECK(square.media.logoUrl.empty());   // an icon isn't a logo
+    CHECK(square.media.trailer == "https://epic-games-store-cdn.qstv.on.epicgames.com/output/06deadf1-68ce/output.mp4");   // a page naming a video
+    EpicPage qs;
+    CHECK(ParseEpicCatalogEntry("{\"data\":{\"Catalog\":{\"searchStore\":{\"elements\":[{\"title\":\"Fortnite\",\"id\":\"f1\",\"keyImages\":["
+                                "{\"type\":\"heroCarouselVideo\",\"url\":\"com.epicgames.video.qs://045a0a8b-3e30?cover=https%3A%2F%2Fcdn1.epicgames.com%2Fc.jpg\"}]}]}}}}",
+                                "Fortnite", "", qs));
+    CHECK(qs.media.trailer == "https://epic-games-store-cdn.qstv.on.epicgames.com/output/045a0a8b-3e30/output.mp4" &&
+          qs.media.trailerThumb == "https://cdn1.epicgames.com/c.jpg" && qs.videoId.empty());
+    CHECK(EpicPlainText("[![Vbucks](https://cdn2/vb.png)](/discover/v-bucks)\n\n\nEverything ![x](y) you love") == "Everything you love");
+    ParseEpicProductPage("not json", square);
+    ParseEpicProductPage("{\"pages\":[]}", square);
+
+    CHECK(ParseEpicVideo("{\"data\":{\"Video\":{\"fetchVideoByLocale\":[{\"recipe\":\"video-webm\",\"mediaRefId\":\"e6\"},"
+                         "{\"recipe\":\"video-hls\",\"mediaRefId\":\"4bc1903e\"}]}}}") == "4bc1903e");
+    CHECK(ParseEpicVideo("{}").empty());
+    std::string stream, thumb;
+    CHECK(ParseEpicMediaRef("{\"data\":{\"Media\":{\"getMediaRef\":{\"outputs\":[{\"url\":\"https://m/x-high_v4.m3u8\",\"key\":\"high\"},"
+                            "{\"url\":\"https://m/x-thumb.png\",\"key\":\"thumbnail\"},{\"url\":\"https://m/x.m3u8\",\"key\":\"manifest\"}]}}}}", stream, thumb));
+    CHECK(stream == "https://m/x.m3u8" && thumb == "https://m/x-thumb.png");
+    CHECK(!ParseEpicMediaRef("{}", stream, thumb));
+    CHECK(EpicDate("2099-01-01T00:00:00.000Z").empty() && EpicDate("junk").empty() && EpicDate("2017-07-25T04:00:00Z") == "25 Jul, 2017");
+    CHECK(EpicPageSearchBody("a \"b\"").find("\"keywords\":\"a \\\"b\\\"\"") != std::string::npos);
+    CHECK(EpicVideoBody("v1").find("\"id\":\"v1\"") != std::string::npos && EpicMediaRefBody("m1").find("getMediaRef") != std::string::npos);
+
+    // The lookup: search, page, video, media ref; then the cache answers (a week), "not on Epic" too.
+    const std::string dir = tmp + "/epic-media";
+    long long now = 1000;
+    std::vector<std::string> asked;
+    bool offline = false;
+    auto fetch = [&](const std::string& url, const std::string& post) -> std::optional<std::string> {
+        if (offline) return std::nullopt;
+        asked.push_back(url + (post.find("fetchVideoByLocale") != std::string::npos ? " video" : post.find("getMediaRef") != std::string::npos ? " ref" : ""));
+        if (url.find("/content/products/rocket-league") != std::string::npos)
+            return std::string("{\"pages\":[{\"type\":\"productHome\",\"data\":{\"about\":{\"description\":\"Line one\\nLine two\"},"
+                               "\"carousel\":{\"items\":[{\"image\":{\"src\":\"https://cdn2/s1.jpg\"}}]}}}]}");
+        if (post.find("fetchVideoByLocale") != std::string::npos)
+            return std::string("{\"data\":{\"Video\":{\"fetchVideoByLocale\":[{\"recipe\":\"video-hls\",\"mediaRefId\":\"c0ffee\"}]}}}");
+        if (post.find("getMediaRef") != std::string::npos)
+            return std::string("{\"data\":{\"Media\":{\"getMediaRef\":{\"outputs\":[{\"url\":\"https://m/c0ffee.m3u8\",\"key\":\"manifest\"}]}}}}");
+        if (post.find("searchStore") != std::string::npos) return search;
+        return std::nullopt;
+    };
+    EpicPages pages(dir, fetch, [&] { return now; });
+    auto found = pages.Find("Rocket League", "RocketLeagueAppName");
+    CHECK(found && found->media.trailer == "https://m/c0ffee.m3u8" && found->media.shots.size() == 2);
+    CHECK(found && found->details.about == "Line one\nLine two" && found->media.summary == "Soccer with cars.");
+    CHECK(asked.size() == 4 && asked[1].find("store-content-ipv4.ak.epicgames.com/api/en-US/content/products/rocket-league") != std::string::npos &&
+          asked[2].find(" video") != std::string::npos && asked[3].find(" ref") != std::string::npos);
+    offline = true;
+    auto cached = pages.Find("Rocket League", "RocketLeagueAppName");
+    CHECK(cached && cached->media.trailer == found->media.trailer && cached->details.about == "Line one\nLine two" &&
+          cached->media.shots == found->media.shots && cached->media.heroUrls == found->media.heroUrls &&
+          cached->details.releaseDate == "23 Sep, 2020" && cached->media.source == "Epic Games");
+    CHECK(!pages.Find("Unknown Game", ""));   // offline: not cached, nothing
+    offline = false;
+    CHECK(!pages.Find("Unknown Game", ""));   // not on Epic: asked once...
+    const size_t n = asked.size();
+    CHECK(!pages.Find("Unknown Game", "") && asked.size() == n);   // ...then cached
+    now += 8LL * 24 * 3600;
+    CHECK(!pages.Find("Unknown Game", "") && asked.size() == n + 1);   // a week on: asked again
+}
+
 int main() {
     char tmpl[] = "/tmp/plunder-stores-XXXXXX";
     const char* tmp = mkdtemp(tmpl);
@@ -588,6 +772,7 @@ int main() {
     testLutrisServiceArt(tmp);
     testWindows(tmp);
     testCatalog();
+    testEpicPage(tmp);
     testMerge();
     testUris();
     testTabs();

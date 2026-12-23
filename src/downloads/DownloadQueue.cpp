@@ -2,10 +2,13 @@
 #include "GameParts.h"
 
 #include <algorithm>
+#include <cstdarg>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <json-c/json.h>
 
@@ -47,6 +50,32 @@ void makeDirs(const std::string& path) {
         mkdir(path.substr(0, at).c_str(), 0755);
     }
 }
+// A torrent with no peer connected yet: how many it has heard of, once it has.
+std::string lookingForPeers(int available) {
+    std::string text = "Looking for peers\xE2\x80\xA6";
+    if (available > 0) text += " (" + std::to_string(available) + " found)";
+    return text;
+}
+
+// A download's work folder (workDir: <rom dir>/.plunder-downloads/<id>), made again if another
+// download's removeWorkDir took .plunder-downloads away between its two mkdirs.
+void makeWorkDir(const std::string& work) {
+    struct stat st{};
+    for (int i = 0; i < 3 && stat(work.c_str(), &st) != 0; ++i) makeDirs(work);
+}
+// Deletes a download's work folder, then .plunder-downloads too once nothing else is in it
+// (rmdir only removes an empty folder, so other downloads' folders keep it), so no empty
+// hidden folder is left in the console's ROM folder.
+void removeWorkDir(const std::string& work) {
+    if (work.empty()) return;
+    RemoveTree(work);
+    const size_t slash = work.find_last_of('/');
+    if (slash == std::string::npos) return;
+    const std::string parent = work.substr(0, slash);
+    static const std::string kName = "/.plunder-downloads";   // only ever that folder, never the ROM folder
+    if (parent.size() > kName.size() && parent.compare(parent.size() - kName.size(), kName.size(), kName) == 0)
+        rmdir(parent.c_str());
+}
 std::string discPrefix(const Entry& e) {
     if (e.parts.size() < 2 || e.currentPart >= (int)e.parts.size()) return "";
     return std::string(e.unpackTogether ? "Part " : "Disc ") + std::to_string(e.currentPart + 1) + " of " +
@@ -80,6 +109,127 @@ long long jsonInt(json_object* o, const char* key) {
     json_object* v = nullptr;
     return json_object_object_get_ex(o, key, &v) ? json_object_get_int64(v) : 0;
 }
+
+// ---- Finishing a stuck torrent from its web seeds ----
+// An Internet Archive torrent also holds the item's own files (_meta.xml, thumbnails), which the
+// Archive rewrites after making the torrent. A piece holding the end of a chosen file and the
+// start of one of those then fails its hash check whatever its web seeds send, so the download
+// stops short for good. The chosen files' missing bytes then come over HTTP from those web
+// seeds, only from a seed whose copy is the torrent's: the file's size matches, and a whole
+// piece of the file fetched from it passes the torrent's hash check. Missing pieces wholly
+// inside chosen files must pass theirs too; only the bytes of pieces shared with files that
+// weren't chosen can't be checked.
+// A log line, out at once (stderr is buffered when it goes to a file, and Windows runs Plunder like that).
+void logLine(const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(stderr, format, args);
+    va_end(args);
+    std::fflush(stderr);
+}
+constexpr long long kMaxWebSeedFill = 512LL << 20;   // more missing than this: keep waiting for peers
+
+std::string hostOf(const std::string& url) {
+    const size_t start = url.find("://");
+    if (start == std::string::npos) return url;
+    return url.substr(start + 3, url.find('/', start + 3) - (start + 3));
+}
+// http(s) web seeds, https first.
+std::vector<std::string> httpWebSeeds(const Torrent::Engine& engine, const std::string& tid) {
+    std::vector<std::string> seeds;
+    for (const auto& s : engine.webSeeds(tid))
+        if (isHttpUrl(s)) seeds.push_back(s);
+    std::stable_sort(seeds.begin(), seeds.end(), [](const std::string& a, const std::string& b) {
+        return a.rfind("https://", 0) == 0 && b.rfind("https://", 0) != 0;
+    });
+    return seeds;
+}
+struct WebSeedWrite { int file; long long offset; std::string bytes; };
+// The writes that finish the chosen files, or nothing if that can't be done safely now.
+std::optional<std::vector<WebSeedWrite>> planWebSeedFill(const Hooks& hooks, const Torrent::Engine& engine,
+                                                         const std::string& tid, const std::vector<Torrent::File>& files,
+                                                         const std::vector<bool>& wanted, const std::string& tempPath,
+                                                         const std::function<bool()>& stop) {
+    if (!hooks.fetchRange || !hooks.remoteSize) return std::nullopt;
+    const std::vector<std::string> seeds = httpWebSeeds(engine, tid);
+    if (seeds.empty()) return std::nullopt;
+    const std::vector<Torrent::Piece> pieces = engine.wantedPieces(tid);
+    auto chosen = [&](int f) { return f >= 0 && f < (int)files.size() && f < (int)wanted.size() && wanted[(size_t)f]; };
+    std::set<int> involved;
+    long long missingBytes = 0;
+    for (const auto& p : pieces) {
+        if (p.have) continue;
+        for (const auto& s : p.slices)
+            if (chosen(s.file)) { involved.insert(s.file); missingBytes += s.length; }
+    }
+    if (involved.empty() || missingBytes > kMaxWebSeedFill) {
+        logLine("[Downloads] web seeds: nothing to fill in (%zu pieces, %lld bytes missing)\n", pieces.size(), missingBytes);
+        return std::nullopt;
+    }
+
+    // A seed per file: the same size, and (where the file has a piece of its own) that piece checks out.
+    std::map<int, std::string> urlOf;
+    for (int f : involved) {
+        const Torrent::Piece* sample = nullptr;
+        for (const auto& p : pieces)
+            if (!p.shared && p.slices.size() == 1 && p.slices[0].file == f) { sample = &p; break; }
+        for (const auto& seed : seeds) {
+            if (stop()) return std::nullopt;
+            const std::string url = Torrent::WebSeedFileUrl(seed, files[(size_t)f].path);
+            const long long size = hooks.remoteSize(Part{url, files[(size_t)f].path});
+            if (size != files[(size_t)f].size) {
+                logLine("[Downloads] web seed %s: size %lld, the torrent's %lld\n", url.c_str(), size, files[(size_t)f].size);
+                continue;
+            }
+            if (sample) {
+                std::string bytes;
+                const Torrent::Slice& s = sample->slices[0];
+                if (!hooks.fetchRange(url, s.offset, s.length, tempPath, bytes) || !engine.pieceMatches(tid, sample->index, bytes)) {
+                    logLine("[Downloads] web seed %s: piece %d %s\n", url.c_str(), sample->index,
+                            bytes.empty() ? "didn't come" : "isn't the torrent's");
+                    continue;
+                }
+            }
+            urlOf[f] = url;
+            break;
+        }
+        if (!urlOf.count(f)) return std::nullopt;
+    }
+
+    std::vector<WebSeedWrite> writes;
+    for (const auto& p : pieces) {
+        if (p.have) continue;
+        std::string piece;   // the whole piece, to check one that holds only chosen files
+        std::vector<WebSeedWrite> mine;
+        for (const auto& s : p.slices) {
+            if (s.file < 0) { piece.append((size_t)s.length, '\0'); continue; }   // padding
+            if (!chosen(s.file)) continue;                                      // only in a shared piece
+            if (stop()) return std::nullopt;
+            std::string bytes;
+            if (!hooks.fetchRange(urlOf[s.file], s.offset, s.length, tempPath, bytes)) {
+                logLine("[Downloads] web seed %s: bytes %lld+%lld didn't come\n", urlOf[s.file].c_str(), s.offset, s.length);
+                return std::nullopt;
+            }
+            piece += bytes;
+            mine.push_back({s.file, s.offset, std::move(bytes)});
+        }
+        if (!p.shared && !engine.pieceMatches(tid, p.index, piece)) {
+            logLine("[Downloads] web seeds: piece %d isn't the torrent's\n", p.index);
+            return std::nullopt;
+        }
+        for (auto& w : mine) writes.push_back(std::move(w));
+    }
+    return writes;
+}
+bool writeAt(const std::string& path, long long offset, const std::string& bytes) {
+    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos && slash > 0) makeDirs(path.substr(0, slash));
+    { std::ofstream touch(path, std::ios::binary | std::ios::app); if (!touch) return false; }   // made if missing
+    std::fstream f(path, std::ios::binary | std::ios::in | std::ios::out);
+    if (!f) return false;
+    f.seekp(offset);
+    f.write(bytes.data(), (std::streamsize)bytes.size());
+    return (bool)f;
+}
 }  // namespace
 
 std::string HumanSize(long long bytes) {
@@ -91,6 +241,12 @@ std::string HumanSize(long long bytes) {
     if (v < 10.0 && std::fabs(v - std::round(v)) >= 0.05) std::snprintf(buf, sizeof buf, "%.1f %s", v, units[unit]);
     else std::snprintf(buf, sizeof buf, "%.0f %s", v, units[unit]);
     return buf;
+}
+
+std::string PeersText(int connected, int available) {
+    std::string text = std::to_string(connected);
+    if (available > connected) text += " of " + std::to_string(available);
+    return text + (connected == 1 && available <= 1 ? " peer" : " peers");
 }
 
 std::string ProgressLine(const Entry& e) {
@@ -112,8 +268,7 @@ std::string ProgressLine(const Entry& e) {
             else line += dot + std::to_string(secs / 3600) + " h " + std::to_string((secs % 3600 + 59) / 60) + " min";
         }
     }
-    if (e.torrent && e.state == State::Downloading && e.peers > 0)
-        line += dot + std::to_string(e.peers) + (e.peers == 1 ? " peer" : " peers");
+    if (e.torrent && e.state == State::Downloading && e.peers > 0) line += dot + PeersText(e.peers, e.peersAvailable);
     return prefix + line;
 }
 
@@ -248,7 +403,7 @@ Queue::AddResult Queue::add(Entry entry) {
         entries_.push_back(entry);
         saveLocked();
     }
-    for (const auto& dir : staleDirs) if (!dir.empty()) RemoveTree(dir);
+    for (const auto& dir : staleDirs) if (!dir.empty()) removeWorkDir(dir);
     cv_.notify_all();
     return AddResult::Added;
 }
@@ -328,7 +483,7 @@ void Queue::cancel(int id) {
             setFinal(*e, State::Canceled, "Canceled");
         }
     }
-    if (!dir.empty()) RemoveTree(dir);
+    if (!dir.empty()) removeWorkDir(dir);
     cv_.notify_all();
 }
 
@@ -349,7 +504,7 @@ void Queue::remove(int id) {
         entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
         saveLocked();
     }
-    if (!dir.empty()) RemoveTree(dir);
+    if (!dir.empty()) removeWorkDir(dir);
     cv_.notify_all();
 }
 
@@ -427,6 +582,49 @@ bool Queue::removing(const std::string& gameUrl) const {
     return removing_.count(gameUrl) > 0;
 }
 
+void Queue::forgetDeleted(const std::string& gameUrl) {
+    // True when a game had files and none of them is there any more.
+    auto allGone = [](const std::vector<std::string>& files) {
+        if (files.empty()) return false;
+        for (const auto& f : files) {
+            struct stat st{};
+            if (lstat(f.c_str(), &st) == 0) return false;
+        }
+        return true;
+    };
+    std::set<std::string> gone;
+    {
+        std::lock_guard<std::mutex> l(m_);
+        if (fixture_) return;
+        auto checked = [&](const std::string& url) {
+            if (!gameUrl.empty() && url != gameUrl) return false;
+            if (removing_.count(url)) return false;   // being removed already
+            for (const auto& e : entries_)            // downloading again: its files come back
+                if (e.gameUrl == url && !isFinal(e.state)) return false;
+            return true;
+        };
+        for (auto it = installed_.begin(); it != installed_.end();) {
+            if (checked(it->first) && allGone(it->second.files)) {
+                gone.insert(it->first);
+                it = installed_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        // Done this session and not (or no longer) in installed_: the same check on the entry's files.
+        for (const auto& e : entries_)
+            if (e.state == State::Done && !installed_.count(e.gameUrl) && checked(e.gameUrl) && allGone(e.installedFiles))
+                gone.insert(e.gameUrl);
+        if (gone.empty()) return;
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                                      [&](const Entry& e) { return e.state == State::Done && gone.count(e.gameUrl); }),
+                       entries_.end());
+        saveLocked();
+    }
+    if (hooks_.installed) hooks_.installed();   // the OS's game list changed
+    cv_.notify_all();
+}
+
 std::vector<InstalledGame> Queue::installedGames() const {
     std::lock_guard<std::mutex> l(m_);
     std::vector<InstalledGame> out;
@@ -468,7 +666,7 @@ void Queue::clearFinished() {
                        entries_.end());
         saveLocked();
     }
-    for (const auto& dir : dirs) if (!dir.empty()) RemoveTree(dir);
+    for (const auto& dir : dirs) if (!dir.empty()) removeWorkDir(dir);
 }
 
 std::vector<Entry> Queue::snapshot() const {
@@ -581,7 +779,7 @@ void Queue::run(int id) {
         bool cancel = c != control_.end() && c->second.cancel;
         bool pause = stop_ || (c != control_.end() && c->second.pause);
         if (cancel) {
-            if (!work.empty()) RemoveTree(work);
+            if (!work.empty()) removeWorkDir(work);
             if (c->second.remove) {
                 control_.erase(id);
                 entries_.erase(std::find_if(entries_.begin(), entries_.end(), [id](const Entry& x) { return x.id == id; }));
@@ -619,7 +817,7 @@ void Queue::run(int id) {
     const std::string romDir = hooks_.romDir ? hooks_.romDir(e.consoleId) : "";
     if (romDir.empty()) { fail("Download failed (console folder missing)."); return; }
     const std::string work = workDir(e, romDir);
-    makeDirs(work);
+    makeWorkDir(work);
     if (e.torrent) { runTorrent(id, romDir, work, stopIfAsked, fail); return; }
 
     // An archive set's parts that are already downloaded (the queue's state can lag
@@ -754,7 +952,7 @@ void Queue::run(int id) {
                 }
             }
             InstallResult installed = hooks_.install(file, romDir, e.consoleId, work + "/extract");
-            if (!installed.ok) { fail(discPrefix(e) + installed.text); RemoveTree(work); return; }
+            if (!installed.ok) { fail(discPrefix(e) + installed.text); removeWorkDir(work); return; }
             if (hooks_.installed && !IsArtEntry(e.consoleId)) hooks_.installed();   // packs aren't games
             lastText = installed.text;
             std::lock_guard<std::mutex> l(m_);
@@ -854,7 +1052,7 @@ void Queue::run(int id) {
         }
         if (!installed.ok) {
             if (!cancel) { fail(installed.text); return; }   // the parts stay for Retry
-            RemoveTree(work);
+            removeWorkDir(work);
             std::lock_guard<std::mutex> l(m_);
             Entry* p = find(id);
             if (!p) return;
@@ -875,7 +1073,7 @@ void Queue::run(int id) {
         if (Entry* p = find(id)) p->installedFiles = installed.files;
     }
 
-    RemoveTree(work);
+    removeWorkDir(work);
     {
         std::lock_guard<std::mutex> l(m_);
         Entry* p = find(id);
@@ -941,13 +1139,17 @@ void Queue::runTorrent(int id, const std::string& romDir, const std::string& wor
 
     // 2. Into the engine, paused until the wanted files are chosen.
     const std::string data = work + "/data";
-    makeDirs(data);
+    makeWorkDir(data);
     std::string error;
     const std::string tid = engine->add(source, data, work + "/resume.dat", true, &error);
     if (tid.empty()) { fail(error.empty() ? "The torrent can't be added." : error); return; }
     std::vector<Torrent::File> files;
     std::vector<bool> wanted;
     bool started = false;
+    bool removed = false;          // out of the engine already (finished from its web seeds)
+    bool webSeedTried = false;     // once per run (a refused fill means its seeds don't have this copy; pause and resume to try again)
+    long long bestDone = -1;       // the most wanted bytes seen: libtorrent's count rises and falls with a
+    auto lastMove = Clock::now();  // piece that keeps failing its check; when it last beat that
     for (;;) {
         bool pause = false, cancel = false;
         asked(pause, cancel);
@@ -964,7 +1166,7 @@ void Queue::runTorrent(int id, const std::string& romDir, const std::string& wor
             return;
         }
         if (st->phase == Torrent::Phase::FetchingInfo) {
-            setStatus(st->peers > 0 ? "Getting the file list\xE2\x80\xA6" : "Looking for peers\xE2\x80\xA6");
+            setStatus(st->peers > 0 ? "Getting the file list\xE2\x80\xA6" : lookingForPeers(st->available));
         } else if (!started && (st->phase == Torrent::Phase::Paused || st->phase == Torrent::Phase::Finished)) {
             // The file list is in: download only the chosen files, if they fit.
             files = engine->files(tid);
@@ -1000,17 +1202,54 @@ void Queue::runTorrent(int id, const std::string& romDir, const std::string& wor
             p->bytesTotal = st->total;
             p->bytesPerSecond = st->downRate;
             p->peers = st->peers;
+            p->peersAvailable = st->available;
             if (st->phase == Torrent::Phase::Checking) p->status = "Checking files\xE2\x80\xA6";
             else if (st->phase == Torrent::Phase::Paused) p->status = "Waiting for a free slot";
-            else if (st->peers == 0) p->status = "Looking for peers\xE2\x80\xA6";
+            else if (st->peers == 0) p->status = lookingForPeers(st->available);
             else p->status = st->total > 0 ? std::to_string(std::min(99LL, st->done * 100 / st->total)) + "%" : HumanSize(st->done);
             if (Clock::now() - lastSave_ >= std::chrono::seconds(5)) saveLocked();
+        }
+        // Stuck short of the end for a while: the rest from the web seeds, if they have this copy.
+        const bool downloading = started && st->phase == Torrent::Phase::Downloading && st->total > 0 && st->done < st->total;
+        if (!downloading || st->done > bestDone) {
+            if (downloading && bestDone >= 0 && Clock::now() - lastMove >= std::chrono::seconds(10))
+                logLine("[Downloads] %s: on again after %lld s\n", e.title.c_str(),
+                        (long long)std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - lastMove).count());
+            bestDone = downloading ? st->done : -1;
+            lastMove = Clock::now();
+        } else if (!webSeedTried && Clock::now() - lastMove >= std::chrono::milliseconds(hooks_.torrentStallMs)) {
+            webSeedTried = true;
+            const std::vector<std::string> seeds = httpWebSeeds(*engine, tid);
+            logLine("[Downloads] %s: stuck at %lld of %lld bytes, %zu web seeds\n", e.title.c_str(), st->done, st->total,
+                    seeds.size());
+            if (!seeds.empty() && hooks_.fetchRange) {
+                setStatus("Getting the rest from " + hostOf(seeds[0]) + "\xE2\x80\xA6");
+                auto stopNow = [&] { bool p = false, c = false; asked(p, c); return p || c; };
+                if (auto writes = planWebSeedFill(hooks_, *engine, tid, files, wanted, work + "/range.part", stopNow)) {
+                    logLine("[Downloads] %s: %zu missing parts from the web seeds\n", e.title.c_str(), writes->size());
+                    engine->remove(tid, false);   // its files are ours to finish now
+                    removed = true;
+                    for (const auto& w : *writes) {
+                        if (!writeAt(data + "/" + files[(size_t)w.file].path, w.offset, w.bytes)) {
+                            fail("Couldn't save " + files[(size_t)w.file].path);
+                            return;
+                        }
+                    }
+                    for (size_t i = 0; i < files.size(); ++i) {
+                        if (wanted[i] && fileSize(data + "/" + files[i].path) != files[i].size) {
+                            fail("The torrent's files didn't come out right.");
+                            return;
+                        }
+                    }
+                    break;
+                }
+            }
         }
         wait(500, id);
     }
 
     // 3. Every chosen file is in: stop sharing (no seeding) and install them.
-    engine->remove(tid, false);
+    if (!removed) engine->remove(tid, false);
     long long total = 0;
     std::vector<std::string> paths;
     for (size_t i = 0; i < files.size(); ++i)
@@ -1029,13 +1268,13 @@ void Queue::runTorrent(int id, const std::string& romDir, const std::string& wor
     std::vector<std::string> installedFiles;
     for (const auto& path : paths) {
         InstallResult installed = hooks_.install(path, romDir, e.consoleId, work + "/extract");
-        if (!installed.ok) { fail(installed.text); RemoveTree(work); return; }
+        if (!installed.ok) { fail(installed.text); removeWorkDir(work); return; }
         installedFiles.insert(installedFiles.end(), installed.files.begin(), installed.files.end());
         lastText = installed.text;
     }
     if (paths.size() > 1) lastText = std::to_string(paths.size()) + " files: " + lastText;
     if (hooks_.installed && !IsArtEntry(e.consoleId)) hooks_.installed();
-    RemoveTree(work);
+    removeWorkDir(work);
     std::lock_guard<std::mutex> l(m_);
     Entry* p = find(id);
     if (!p) return;
@@ -1147,6 +1386,10 @@ void Queue::loadFixture(const std::string& path, const std::string& dir) {
         std::fclose(f);
     }
     for (size_t at = 0; (at = text.find("@DIR@", at)) != std::string::npos; at += dir.size()) text.replace(at, 5, dir);
+    {
+        std::lock_guard<std::mutex> l(m_);
+        fixture_ = true;
+    }
     if (json_object* root = json_tokener_parse(text.c_str())) loadFrom(root, true);
 }
 

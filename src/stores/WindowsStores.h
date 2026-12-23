@@ -2,7 +2,8 @@
 // The PC stores' native Windows launchers, for the Windows build's Library. Each reader takes
 // what the launcher leaves on disk (or in the registry, read by WindowsRegistry.cpp and passed
 // in here), so all of this builds and is tested on Linux too:
-//   Epic Games Launcher  <ProgramData>/Epic/EpicGamesLauncher/Data/Manifests/*.item (installed)
+//   Epic Games Launcher  <ProgramData>/Epic/EpicGamesLauncher/Data/Manifests/*.item (installed);
+//                        the new launcher (late 2026): <LocalAppData>/com.epicgames.eglv2 (owned + installed)
 //   GOG Galaxy 2.0       <ProgramData>/GOG.com/Galaxy/storage/galaxy-2.0.db (owned + installed),
 //                        plus HKLM\SOFTWARE\GOG.com\Games (games installed without Galaxy)
 //   itch app             <AppData>/itch/db/butler.db (owned + installed)
@@ -11,6 +12,7 @@
 //                        in the game folder (installed; the EA app's own list is encrypted)
 // Steam on Windows uses the same files as on Linux (SteamStore), found from the registry.
 // The SQLite readers need PLUNDER_HAVE_SQLITE; without it they find nothing.
+#include <map>
 #include <string>
 #include <vector>
 
@@ -23,8 +25,22 @@ namespace Stores {
 std::string RunUri(const std::string& exe, const std::string& args, const std::string& dir);
 bool ParseRunUri(const std::string& uri, std::string& exe, std::string& args, std::string& dir);
 
-// Epic: one game per manifest that is a finished, base-game install.
-std::vector<StoreGame> ReadEpicManifests(const std::string& manifestsDir);
+// Epic: one game per manifest that is a finished, base-game install. Its cover comes from the
+// launcher's catalog cache (<ProgramData>/Epic/EpicGamesLauncher/Data/Catalog/catcache.bin; ""
+// or missing = no covers), found by the manifest's CatalogItemId.
+std::vector<StoreGame> ReadEpicManifests(const std::string& manifestsDir, const std::string& catalogCache = "");
+// The new Epic Games Launcher's folder (<LocalAppData>/com.epicgames.eglv2):
+//   installations.jsonl                     the installs (a header line, then one JSON object per
+//                                           install; a game's extra parts name their parentInstallationId)
+//   cache/prod/catalog-cache.json           titles, categories and box art, by catalog item id
+//   cache/prod/account/<id>/library-cache.json   the account's games (owned)
+//   cache/prod/whole-build-size-cache.json  install sizes, by "<namespace>:<item id>:<app name>"
+// Base games only (no DLC, engines or tools). Started and installed through the launcher's links.
+std::vector<StoreGame> ReadEpicV2(const std::string& dir);
+
+// catcache.bin's text (base64 of a JSON array of catalog items): item id -> its box art, the
+// tall one (DieselGameBoxTall) where there is one, else the wide one (DieselGameBox).
+std::map<std::string, std::string> EpicCatalogCovers(const std::string& catcacheText);
 
 // GOG games the registry lists (HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\<id>).
 struct GogInstall {
@@ -66,6 +82,7 @@ WindowsRegistry ReadWindowsRegistry();
 struct WindowsDirs {
     std::string programData;      // %ProgramData%
     std::string appData;          // %APPDATA%
+    std::string localAppData;     // %LOCALAPPDATA%
     std::string programFilesX86;  // %ProgramFiles(x86)%
 };
 // Every Windows launcher's games (Steam, Epic, GOG, itch, Ubisoft, EA, and Heroic's Windows

@@ -7,7 +7,9 @@
 
 #include <sys/statvfs.h>
 
+#include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <random>
@@ -143,6 +145,28 @@ Hooks RealHooks() {
         PrepareRequest(r);
         r.timeoutSeconds = 20;
         return Http::RemoteSize(r);
+    };
+    h.fetchRange = [](const std::string& url, long long offset, long long length, const std::string& tempPath, std::string& out) {
+        if (offset < 0 || length <= 0) return false;
+        Http::Request r;
+        r.url = url;
+        PrepareRequest(r);
+        r.compressed = false;   // byte ranges of the file itself
+        r.timeoutSeconds = 300;
+        r.headers.push_back("Range: bytes=" + std::to_string(offset) + "-" + std::to_string(offset + length - 1));
+        // Into a file, stopped as soon as more than those bytes come (a server that ignores Range
+        // sends the whole file, which can be huge).
+        long status = 0;
+        auto notTooMuch = [length](long long received, long long) { return received <= length; };
+        const Http::Result result = Http::Download(r, tempPath, notTooMuch, nullptr, &status);
+        bool ok = false;
+        if (result == Http::Result::Ok && status == 206) {
+            std::ifstream in(tempPath, std::ios::binary);
+            out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            ok = (long long)out.size() == length;
+        }
+        std::remove(tempPath.c_str());
+        return ok;
     };
     h.install = [](const std::string& file, const std::string& romDir, const std::string& consoleId, const std::string& tempDir) {
         if (IsArtEntry(consoleId)) {

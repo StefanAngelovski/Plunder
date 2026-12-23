@@ -23,6 +23,14 @@ struct StoreGame {
     std::string key() const { return "store:" + store + ":" + id; }
 };
 
+// An Epic cover at list size. Epic's image server (cdn1.epicgames.com) resizes on request: a
+// 1200x1600 box art (about 500 KB) comes as 360x480 (about 25 KB), a wide one as 853x480.
+// Other URLs, and ones that already ask for a size, stay as they are.
+inline std::string EpicListCover(const std::string& url) {
+    if (url.rfind("https://cdn1.epicgames.com/", 0) != 0 || url.find('?') != std::string::npos) return url;
+    return url + "?h=480&quality=medium&resize=1&w=360";
+}
+
 // The store's name as shown: "Steam", "Epic Games", "GOG", "Amazon", "EA", "Ubisoft", "itch.io", ...
 std::string StoreName(const std::string& store);
 // Library order of the stores (Steam first); unknown stores last.

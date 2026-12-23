@@ -269,7 +269,7 @@ std::vector<StoreGame> ParseEpicSearch(const std::string& json) {
                     if (httpsUrl(url)) byType[str(im, "type")] = url;
                 }
                 for (const char* t : {"OfferImageTall", "DieselStoreFrontTall", "Thumbnail", "OfferImageWide", "DieselStoreFrontWide"})
-                    if (byType.count(t)) { g.coverUrl = byType[t]; break; }
+                    if (byType.count(t)) { g.coverUrl = EpicListCover(byType[t]); break; }
             }
             g.price = str(get(get(get(e, "price"), "totalPrice"), "fmtPrice"), "discountPrice");
             if (g.price == "0") g.price = "Free";
