@@ -36,6 +36,37 @@ std::vector<std::string> LibraryTabs(const std::vector<LibraryTabGroup>& groups)
     return tabs;
 }
 
+namespace {
+// LibraryStoreFilters' stores, by option (0 is All, the last is Other).
+const char* const kFilterStores[] = {"steam", "epic", "gog", "ubisoft", "itch", "ea"};
+constexpr int kFilterStoreCount = (int)(sizeof kFilterStores / sizeof *kFilterStores);
+}  // namespace
+
+const std::vector<std::string>& LibraryStoreFilters() {
+    static const std::vector<std::string> labels{"All", "Steam", "Epic", "GOG", "Ubisoft", "itch.io", "EA", "Other"};
+    return labels;
+}
+
+bool LibraryStoreFilterMatch(const std::string& store, int option) {
+    if (option <= 0) return true;
+    if (option <= kFilterStoreCount) return store == kFilterStores[option - 1];
+    for (const char* s : kFilterStores) if (store == s) return false;
+    return true;   // Other
+}
+
+bool LibraryTitleMatch(const std::string& title, const std::string& query) {
+    const std::string t = folded(title), q = folded(query);
+    size_t at = 0;
+    while (at < q.size()) {
+        if (q[at] == ' ') { ++at; continue; }
+        size_t end = q.find(' ', at);
+        if (end == std::string::npos) end = q.size();
+        if (t.find(q.substr(at, end - at)) == std::string::npos) return false;
+        at = end;
+    }
+    return true;
+}
+
 bool LibraryGroupInTab(const LibraryTabGroup& group, const std::string& tab) {
     if (tab == kLibraryTabAll) return true;
     if (tab == kLibraryTabPc) return pcGroup(group);

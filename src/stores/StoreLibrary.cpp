@@ -131,6 +131,7 @@ void Refresh() {
         WindowsDirs dirs;
         dirs.programData = env("ProgramData");
         dirs.appData = env("APPDATA");
+        dirs.localAppData = env("LOCALAPPDATA");
         dirs.programFilesX86 = env("ProgramFiles(x86)");
         std::vector<StoreGame> games = Merge(ReadWindowsSources(dirs, ReadWindowsRegistry()));
 #else

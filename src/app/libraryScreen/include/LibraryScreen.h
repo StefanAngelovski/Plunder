@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -13,6 +14,8 @@
 #include "../../../downloads/DownloadQueue.h"
 #include "../../../stores/StoreGame.h"
 
+class SearchBar;
+
 // The Library: every game Plunder installed, grouped by console, with its size on disk, and
 // (Linux desktop) the games of the PC stores' launchers (src/stores: Steam, Heroic, Lutris).
 // Tabs: All, PC (store games and downloaded PC games), then each console; L / R switch.
@@ -21,8 +24,10 @@
 // A opens the game's page: a downloaded game's site page, a store game's page with Play (installed),
 // Install or Store page. X (or a row's Remove button) removes a downloaded game after a
 // confirmation; the files are deleted on the queue's worker (Queue::uninstallAsync), so the
-// screen never waits. A store game's row also has its Play / Install / Store page buttons; Y
-// opens its store page.
+// screen never waits. A store game's row also has its Play / Install / Store page buttons.
+// Above the games: a search field (Y types; B clears it), the card size S M L in the Grid view
+// (the setting the other grids use), and on the PC tab a store filter at the tabs' right (All,
+// Steam, Epic, GOG, Ubisoft, itch.io, EA, Other). Up from the top games reaches them.
 class LibraryScreen : public Screen {
 public:
     struct Actions {
@@ -71,12 +76,32 @@ private:
     void runStoreAction(const Stores::StoreGame& g, StoreAction a);
     void switchTab(int delta);
     void selectTab(const std::string& tab);
+    // The tab's games (groups_, games_), with the search and the store filter applied; keeps the
+    // focus on its game while it's listed. rebuild() ends with it; a new search or filter runs it alone.
+    void listTab();
+    // The controls above the games: the search field, the card size (Grid view), the store
+    // filter (PC tab). Left / Right move within a row, Up / Down between rows and to the games.
+    struct Control { enum Kind { Search, Size, Store } kind; int option; };
+    std::vector<Control> controls() const;
+    bool storeFilterShown() const;
+    bool handleControls(Uint8 button);
+    void enterControls();
+    void startSearch();
+    void setStoreFilter(int option);
+    bool onControls_ = false;
+    int controlsCursor_ = 0;                     // into controls()
+    std::unique_ptr<SearchBar> search_;
+    std::string searchText_;                     // the text games_ was filtered with
+    int storeFilter_ = 0;                        // LibraryStoreFilters() option, PC tab only
+    size_t tabTotal_ = 0;                        // the tab's games before the search and filter
+    std::vector<size_t> groupCounts_;            // groups_' games as listed
     // Installed games as listed: the queue's, plus the ones being removed (the queue has already
     // forgotten them), art packs left out, grouped and sorted (GroupLibrary). Every kRebuildMs
     // (removals asked elsewhere), and at once with `force` (a removal asked or reported here).
     void rebuild(bool force = false);
     Uint32 builtAt_ = 0;
     bool built_ = false;
+    Uint32 checkedFilesAt_ = 0;   // rebuild: last look for games deleted outside Plunder (every kFilesCheckMs)
     const Item* focusedItem() const;
     int focusIndex() const;                      // into games_ (-1: none)
     void moveFocus(int delta);
@@ -109,6 +134,7 @@ private:
     bool storesBuilt_ = false;
     std::vector<std::string> tabs_;
     std::string tab_ = "All";
+    std::string wantTab_;                          // the tab chosen, while it isn't listed (rebuild)
     std::vector<const Group*> groups_;             // the tab's groups, in order
     std::vector<Item> games_;                      // the tab's games, in order
     std::vector<long long> sizes_;                 // games_' sizes on disk, -1 = not known yet, -2 = none (a store game)
@@ -134,6 +160,7 @@ private:
     struct CoverPath { std::string path; bool cover = false; Uint32 at = 0; };
     std::map<std::string, CoverPath> coverPaths_;
     // Store covers being downloaded (by URL), on a worker; done ones are found in the cache.
-    struct CoverDownloads { std::mutex m; std::map<std::string, bool> running; };
+    // Cover downloads: started once per URL; `finished` ones are picked up on the next frame.
+    struct CoverDownloads { std::mutex m; std::map<std::string, bool> running; std::set<std::string> finished; };
     std::shared_ptr<CoverDownloads> coverDownloads_ = std::make_shared<CoverDownloads>();
 };

@@ -3,6 +3,7 @@
 // DHT or internet (one test runs a tiny tracker on 127.0.0.1). Run by tests/run.sh when libtorrent-rasterbar is installed.
 #include "../src/torrent/Engine.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -22,9 +23,11 @@
 #include <libtorrent/bencode.hpp>
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/session_params.hpp>
 #include <libtorrent/torrent_info.hpp>
+#include <libtorrent/write_resume_data.hpp>
 
 namespace lt = libtorrent;
 
@@ -107,6 +110,31 @@ static void testNames() {
     CHECK(Torrent::IsTorrentFileName("/home/me/Downloads/Game.TORRENT"));
     CHECK(!Torrent::IsTorrentFileName("Game.torrent.part"));
     CHECK(!Torrent::IsTorrentFileName(".torrent"));
+    // Windows' libtorrent joins a torrent's folders with '\': the queue and Add torrent want '/'.
+    CHECK(Torrent::SlashPath("celeste-homebrew\\Celeste.Classic.v1.2.Homebrew.gba", '\\') ==
+          "celeste-homebrew/Celeste.Classic.v1.2.Homebrew.gba");
+    CHECK(Torrent::SlashPath("Pack\\Disc 1\\Game.chd", '\\') == "Pack/Disc 1/Game.chd");
+    CHECK(Torrent::SlashPath("Game.gba", '\\') == "Game.gba");
+    // Elsewhere '/' already: unchanged, even a '\' that is part of a file name.
+    CHECK(Torrent::SlashPath("Pack/odd\\name.gba", '/') == "Pack/odd\\name.gba");
+
+    // Peers the swarm has: the peer list or the tracker's seeds + downloaders, whichever is larger;
+    // -1 (tracker didn't say) counts as none; never fewer than are connected.
+    CHECK(Torrent::AvailablePeers(0, -1, -1, 0) == 0);
+    CHECK(Torrent::AvailablePeers(9, -1, -1, 2) == 9);
+    CHECK(Torrent::AvailablePeers(4, 10, 3, 1) == 13);
+    CHECK(Torrent::AvailablePeers(20, 10, 3, 1) == 20);
+    CHECK(Torrent::AvailablePeers(0, -1, -1, 3) == 3);
+
+    // Web seed file URLs (BEP 19): a folder seed gets the path (the torrent's name first), escaped.
+    CHECK(Torrent::WebSeedFileUrl("https://archive.org/download/", "celeste.-classic.v-1.2.-homebrew/Celeste.Classic.v1.2.Homebrew.gba") ==
+          "https://archive.org/download/celeste.-classic.v-1.2.-homebrew/Celeste.Classic.v1.2.Homebrew.gba");
+    CHECK(Torrent::WebSeedFileUrl("http://ia800.us.archive.org/3/items/", "Pack/Game (USA) [!].gba") ==
+          "http://ia800.us.archive.org/3/items/Pack/Game%20%28USA%29%20%5B%21%5D.gba");
+    CHECK(Torrent::WebSeedFileUrl("https://x.example/files", "Pack/a.gba") == "https://x.example/files/Pack/a.gba");
+    CHECK(Torrent::WebSeedFileUrl("https://x.example/files/", "Game.gba") == "https://x.example/files/Game.gba");
+    CHECK(Torrent::WebSeedFileUrl("https://x.example/Game.gba", "Game.gba") == "https://x.example/Game.gba");   // single file
+    CHECK(Torrent::WebSeedFileUrl("https://x.example/", "Pok\xC3\xA9mon/a.gba") == "https://x.example/Pok%C3%A9mon/a.gba");
 }
 
 static void testBadInput() {
@@ -171,6 +199,108 @@ static void testTorrentFile() {
     CHECK(finished);
     e->remove(again, true);
     CHECK(sizeOf(resume) < 0);
+}
+
+// What finishing a stuck torrent from its web seeds needs (Downloads::Queue): its web seeds, the
+// pieces of the wanted files (one shared with the file that isn't), and each piece's hash check.
+// A v1-only torrent with a web seed, as the Internet Archive makes them (no padding between files).
+static void testPieces() {
+    const std::string src = tempDir(), dst = tempDir();
+    mkdir((src + "/Pack").c_str(), 0755);
+    writeRandom(src + "/Pack/Game (USA).gba", 300 * 1024 + 123, 3);
+    writeRandom(src + "/Pack/Readme.txt", 40 * 1024, 4);
+    lt::file_storage fs;
+    lt::add_files(fs, src + "/Pack");
+    lt::create_torrent ct(fs, 16 * 1024, lt::create_torrent::v1_only);
+    ct.add_url_seed("https://seed.example/items/");
+    lt::set_piece_hashes(ct, src);
+    std::vector<char> buf;
+    lt::bencode(std::back_inserter(buf), ct.generate());
+    std::ofstream(src + "/pack.torrent", std::ios::binary).write(buf.data(), (std::streamsize)buf.size());
+
+    auto e = Torrent::MakeLibtorrentEngine(localSettings(47041));
+    std::string error;
+    const std::string id = e->add(src + "/pack.torrent", dst, dst + "/pack.resume", true, &error);
+    CHECK(!id.empty());
+    const auto seeds = e->webSeeds(id);
+    CHECK(seeds.size() == 1 && seeds[0] == "https://seed.example/items/");
+    const auto files = e->files(id);
+    int game = -1;
+    for (size_t i = 0; i < files.size(); ++i) if (files[i].path == "Pack/Game (USA).gba") game = (int)i;
+    CHECK(files.size() == 2 && game >= 0);
+    if (game < 0) return;
+    std::vector<bool> wanted(files.size(), false);
+    wanted[(size_t)game] = true;
+    e->setWanted(id, wanted);
+    // Known once its files are checked and the new priorities are in (setWanted is asynchronous):
+    // then every piece listed holds some of the game.
+    std::vector<Torrent::Piece> pieces;
+    auto allGame = [&] {
+        return !pieces.empty() && std::all_of(pieces.begin(), pieces.end(), [&](const Torrent::Piece& p) {
+            return std::any_of(p.slices.begin(), p.slices.end(), [&](const Torrent::Slice& sl) { return sl.file == game; });
+        });
+    };
+    for (int i = 0; i < 50 && !allGame(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        pieces = e->wantedPieces(id);
+    }
+    CHECK(allGame());
+    // The game: 307323 bytes in pieces of 16384, beside the 40960-byte readme.
+    const long long gameSize = 300 * 1024 + 123;
+    long long gameBytes = 0;
+    int shared = 0;
+    for (const auto& p : pieces) {
+        CHECK(!p.have);
+        long long length = 0;
+        for (const auto& sl : p.slices) {
+            length += sl.length;
+            if (sl.file == game) gameBytes += sl.length;
+        }
+        CHECK(length == 16 * 1024 || p.index == (int)((gameSize + 40 * 1024 - 1) / (16 * 1024)));   // the last may be short
+        if (p.shared) ++shared;
+    }
+    CHECK(gameBytes == gameSize);
+    CHECK(shared == 1);   // where the game and the readme meet
+    if (shared != 1)
+        for (const auto& p : pieces) {
+            std::printf("  piece %d have=%d shared=%d:", p.index, (int)p.have, (int)p.shared);
+            for (const auto& sl : p.slices) std::printf(" [file %d @%lld +%lld]", sl.file, sl.offset, sl.length);
+            std::printf("\n");
+        }
+    const std::string data = readAll(src + "/Pack/Game (USA).gba");
+    const Torrent::Piece* own = nullptr;
+    for (const auto& p : pieces) if (!p.shared && p.slices.size() == 1) { own = &p; break; }
+    CHECK(own != nullptr);
+    if (own) {
+        std::string bytes = data.substr((size_t)own->slices[0].offset, (size_t)own->slices[0].length);
+        CHECK(e->pieceMatches(id, own->index, bytes));
+        bytes[5] ^= 1;
+        CHECK(!e->pieceMatches(id, own->index, bytes));
+        CHECK(!e->pieceMatches(id, own->index, bytes.substr(1)));   // wrong size
+        CHECK(!e->pieceMatches(id, 100000, bytes));                 // no such piece
+    }
+    CHECK(Torrent::WebSeedFileUrl(seeds[0], files[(size_t)game].path) == "https://seed.example/items/Pack/Game%20%28USA%29.gba");
+
+    // Added again from resume data without its web seed (libtorrent drops a seed whose piece failed
+    // its check, and so writes resume data without it): the seed comes back from the .torrent.
+    e->remove(id, false);   // writes the resume file
+    std::vector<char> rbuf;
+    {
+        std::ifstream in(dst + "/pack.resume", std::ios::binary);
+        rbuf.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    CHECK(!rbuf.empty());
+    lt::error_code ec;
+    lt::add_torrent_params saved = lt::read_resume_data(rbuf, ec);
+    CHECK(!ec);
+    saved.url_seeds.clear();
+    const std::vector<char> stripped = lt::write_resume_data_buf(saved);
+    std::ofstream(dst + "/pack.resume", std::ios::binary | std::ios::trunc).write(stripped.data(), (std::streamsize)stripped.size());
+    const std::string again = e->add(src + "/pack.torrent", dst, dst + "/pack.resume", true, &error);
+    CHECK(again == id);
+    const auto back = e->webSeeds(again);
+    CHECK(back.size() == 1 && back[0] == "https://seed.example/items/");
+    e->remove(again, true);
 }
 
 // A magnet added paused: it fetches the file list from the peer, then waits paused;
@@ -294,6 +424,7 @@ static void testMagnetThroughTracker() {
 
 int main() {
     testNames();
+    testPieces();
     testBadInput();
     testTorrentFile();
     testMagnet();

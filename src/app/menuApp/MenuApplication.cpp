@@ -1249,8 +1249,8 @@ void MenuApplication::openStartScreen(const std::map<std::string, std::function<
     if (start == "downloads-empty") start = "downloads";   // the same screen, an empty queue (initialize)
     if (start == "library-empty") start = "library";       // likewise: nothing installed
     // The Library with its Remove confirmation open, or a game's row while it is being removed.
-    if (start == "library-remove" || start == "library-removing" || start == "library-pc" || start == "library-grid" ||
-        start == "library-carousel" || start == "library-store-game") {
+    // Any "library-<states>": LibraryScreen::showForScreenshot (states joined by commas).
+    if (start.rfind("library-", 0) == 0) {
         destinations.at("library")();
         if (auto lib = std::dynamic_pointer_cast<LibraryScreen>(menuSystem->getCurrentScreen()))
             lib->showForScreenshot(start.substr(8));

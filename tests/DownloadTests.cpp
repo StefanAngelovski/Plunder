@@ -389,6 +389,7 @@ struct FakeNet {
     bool holdStop = false;         // a stopped transfer takes until releaseStop to return (a slow card)
     bool setHolding = false;       // installSet is waiting
     int sizeCalls = 0;             // remoteSize calls
+    std::vector<std::string> ranges;   // fetchRange calls: "url offset+length"
     int installCalls = 0;   // the single-file install hook
 
     void release() { { std::lock_guard<std::mutex> l(m); hold = false; } cv.notify_all(); }
@@ -467,6 +468,15 @@ struct FakeNet {
             if (sizes.count(p.url)) return sizes[p.url];
             return files.count(p.url) ? (long long)files[p.url].size() : -1LL;
         };
+        h.fetchRange = [this](const std::string& url, long long offset, long long length, const std::string&, std::string& out) {
+            std::lock_guard<std::mutex> l(m);
+            ranges.push_back(url + " " + std::to_string(offset) + "+" + std::to_string(length));
+            auto f = files.find(url);
+            if (f == files.end() || offset < 0 || offset + length > (long long)f->second.size()) return false;
+            out = f->second.substr((size_t)offset, (size_t)length);
+            return true;
+        };
+        h.torrentStallMs = 300;
         h.install = [this](const std::string& file, const std::string& romDir, const std::string& consoleId,
                            const std::string& tempDir) {
             { std::lock_guard<std::mutex> l(m); ++installCalls; }
@@ -553,6 +563,7 @@ void testQueue() {
         checkState(q, id, State::Done, "one: done");
         check(readFile(rom + "/a.gba") == big, "one: file in the ROM folder");
         check(!exists(rom + "/.plunder-downloads/" + std::to_string(id)), "one: work folder removed");
+        check(!exists(rom + "/.plunder-downloads"), "one: no empty .plunder-downloads left in the ROM folder");
         auto titles = q.takeFinishedTitles();
         check(titles.size() == 1 && titles[0] == "A", "one: finished title for the toast");
         check(q.takeFinishedTitles().empty(), "one: title given once");
@@ -821,6 +832,11 @@ void testQueue() {
         check(net.callList().empty(), "space: nothing downloaded");
         checkEq(Downloads::HumanSize(6871947674LL), "6.4 GB", "human size 6.4 GB");
         checkEq(Downloads::HumanSize(512LL << 20), "512 MB", "human size 512 MB");
+        checkEq(Downloads::PeersText(1, 0), "1 peer", "peers: one");
+        checkEq(Downloads::PeersText(1, 1), "1 peer", "peers: one of one");
+        checkEq(Downloads::PeersText(3, 3), "3 peers", "peers: all known connected");
+        checkEq(Downloads::PeersText(1, 9), "1 of 9 peers", "peers: one of many");
+        checkEq(Downloads::PeersText(2, 14), "2 of 14 peers", "peers: some of many");
     }
     {   // a plain file only needs its own size
         std::string rom = tempDir("q_space2");
@@ -1166,6 +1182,27 @@ void testUninstall() {
         Downloads::Queue q(net.hooks(rom), stateFile, 2);
         q.load();
         check(!q.installedGame(url).has_value(), "installed gone: record dropped");
+    }
+    {   // files deleted outside Plunder while it runs: forgetDeleted drops the record and the Done row
+        std::string rom = tempDir("u_gone_live");
+        FakeNet net;
+        net.files["u/a.gba"] = pattern(1000, 3);
+        net.files["u/b.gba"] = pattern(1000, 4);
+        Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 2);
+        Downloads::Entry a = game("G", {"u/a.gba"});
+        Downloads::Entry b = game("H", {"u/b.gba"});
+        q.add(a);
+        q.add(b);
+        check(q.waitIdle(5000), "gone live: downloaded");
+        q.forgetDeleted();
+        check(q.installedGame(url).has_value() && q.installedGame(b.gameUrl).has_value(), "gone live: files there, both kept");
+        std::remove((rom + "/a.gba").c_str());
+        q.forgetDeleted(b.gameUrl);
+        check(q.installedGame(url).has_value(), "gone live: only the game asked for is checked");
+        q.forgetDeleted(url);
+        check(!q.installedGame(url).has_value(), "gone live: record dropped");
+        check(!q.forGame(url).has_value(), "gone live: no Done row left (Download again)");
+        check(q.installedGame(b.gameUrl).has_value() && exists(rom + "/b.gba"), "gone live: the other game stays");
     }
     {   // only finished games can be removed this way
         std::string rom = tempDir("u_notdone");
@@ -1796,6 +1833,18 @@ void testLibrary() {
         check(q.add(game("G", {"u/game.zip"}, "PS")) == Downloads::Queue::AddResult::Added, "async remove: downloads again after it");
         check(q.waitIdle(5000), "async remove: downloaded again");
     }
+    {   // The search and the PC tab's store filter
+        check(LibraryTitleMatch("Hades II", "") && LibraryTitleMatch("Hades II", "  "), "library search: blank matches all");
+        check(LibraryTitleMatch("The Witcher 3: Wild Hunt", "witcher HUNT"), "library search: every word, case aside");
+        check(!LibraryTitleMatch("The Witcher 3", "witcher hunt"), "library search: a missing word");
+        const auto& f = LibraryStoreFilters();
+        check(f.size() == 8 && f.front() == "All" && f[4] == "Ubisoft" && f.back() == "Other", "library filter: labels");
+        check(LibraryStoreFilterMatch("gog", 0) && LibraryStoreFilterMatch("", 0), "library filter: All");
+        check(LibraryStoreFilterMatch("steam", 1) && !LibraryStoreFilterMatch("epic", 1), "library filter: Steam");
+        check(LibraryStoreFilterMatch("epic", 2) && LibraryStoreFilterMatch("itch", 5) && LibraryStoreFilterMatch("ea", 6), "library filter: stores");
+        check(LibraryStoreFilterMatch("", 7) && LibraryStoreFilterMatch("amazon", 7) && !LibraryStoreFilterMatch("steam", 7),
+              "library filter: Other is downloads and the other launchers");
+    }
     {   // LibraryIsRemoving: the screen's own removals, with or without a queue
         std::map<std::string, Downloads::InstalledGame> own;
         own["u/A"] = Downloads::InstalledGame{};
@@ -1883,6 +1932,13 @@ struct FakeEngine : Torrent::Engine {
                                                                 {"Pack/Readme.txt", std::string(700, 'r')}};
     bool reveal = true;     // a magnet gets its file list at once
     bool stall = false;     // downloads make no progress
+    int found = 0;          // peers heard of while none is connected (Status::available)
+    // Pieces (a web-seed test): `pieceLength` > 0 lays the content out in pieces of that size;
+    // the `stuck` ones never arrive (their bytes on disk stay '?'), so it stops short.
+    long long pieceLength = 0;
+    std::set<int> stuck;
+    int statusCalls = 0;   // while stuck the count rises and falls (libtorrent counts the failing piece's blocks)
+    std::vector<std::string> seeds;
     std::string error;      // non-empty: the torrent goes to Error
 
     std::string add(const std::string& src, const std::string& saveDir, const std::string&, bool paused, std::string* err) override {
@@ -1931,16 +1987,25 @@ struct FakeEngine : Torrent::Engine {
         s.name = "Pack";
         if (!error.empty()) { s.phase = Torrent::Phase::Error; s.error = error; return s; }
         if (t.magnet && !t.info) {
-            if (!reveal) { s.phase = Torrent::Phase::FetchingInfo; return s; }
+            if (!reveal) { s.phase = Torrent::Phase::FetchingInfo; s.available = found; return s; }
             t.info = true;   // paused once the list is in, as the real engine does
         }
         s.total = wantedTotal(t);
         if (t.finished) { s.phase = Torrent::Phase::Finished; s.done = s.total; return s; }
         if (t.paused) { s.phase = Torrent::Phase::Paused; s.done = t.done; return s; }
+        if (pieceLength > 0 && !stuck.empty()) {   // gets all but the stuck pieces, then nowhere
+            const long long cap = s.total - stuckWanted(t);
+            t.done = std::min(cap, t.done + 1000);
+            writePartial(t);
+            s.done = t.done == cap && (++self->statusCalls % 3) ? t.done + 300 : t.done;
+            s.phase = Torrent::Phase::Downloading;
+            return s;
+        }
         if (!stall) t.done = std::min(s.total, t.done + 1000);
         s.done = t.done;
         s.downRate = 1000;
         s.peers = 3;
+        s.available = 14;   // 3 connected out of a swarm of 14
         s.phase = Torrent::Phase::Downloading;
         if (t.done >= s.total) {
             for (size_t i = 0; i < content.size(); ++i) {
@@ -1953,6 +2018,60 @@ struct FakeEngine : Torrent::Engine {
             s.phase = Torrent::Phase::Finished;
         }
         return s;
+    }
+    // The content as one stream, and which file each of its bytes is in.
+    std::string stream() const { std::string all; for (auto& c : content) all += c.second; return all; }
+    int fileAt(long long at) const {
+        for (size_t i = 0; i < content.size(); ++i) { if (at < (long long)content[i].second.size()) return (int)i; at -= (long long)content[i].second.size(); }
+        return -1;
+    }
+    long long fileStart(int f) const { long long at = 0; for (int i = 0; i < f; ++i) at += (long long)content[(size_t)i].second.size(); return at; }
+    std::vector<Torrent::Piece> piecesOf(const T& t) const {
+        std::vector<Torrent::Piece> out;
+        const long long total = (long long)stream().size();
+        for (long long start = 0, index = 0; start < total; start += pieceLength, ++index) {
+            Torrent::Piece p;
+            p.index = (int)index;
+            p.have = !stuck.count((int)index);
+            bool wanted = false;
+            for (long long at = start; at < std::min(total, start + pieceLength);) {
+                const int f = fileAt(at);
+                const long long end = std::min({total, start + pieceLength, fileStart(f) + (long long)content[(size_t)f].second.size()});
+                p.slices.push_back({f, at - fileStart(f), end - at});
+                (t.wanted[(size_t)f] ? wanted : p.shared) = true;
+                at = end;
+            }
+            if (wanted) out.push_back(p);
+        }
+        return out;
+    }
+    long long stuckWanted(const T& t) const {
+        long long n = 0;
+        for (const auto& p : piecesOf(t))
+            if (!p.have) for (const auto& sl : p.slices) if (t.wanted[(size_t)sl.file]) n += sl.length;
+        return n;
+    }
+    void writePartial(const T& t) const {   // what a real engine leaves: every piece but the stuck ones
+        for (size_t i = 0; i < content.size(); ++i) {
+            if (!t.wanted[i]) continue;
+            std::string bytes = content[i].second;
+            for (const auto& p : piecesOf(t))
+                if (!p.have) for (const auto& sl : p.slices)
+                    if (sl.file == (int)i) bytes.replace((size_t)sl.offset, (size_t)sl.length, (size_t)sl.length, '?');
+            std::filesystem::create_directories(std::filesystem::path(t.saveDir + "/" + content[i].first).parent_path());
+            writeFile(t.saveDir + "/" + content[i].first, bytes);
+        }
+    }
+    std::vector<std::string> webSeeds(const std::string&) const override { return seeds; }
+    std::vector<Torrent::Piece> wantedPieces(const std::string& id) const override {
+        std::lock_guard<std::mutex> l(const_cast<std::mutex&>(m));
+        auto it = torrents.find(id);
+        return it == torrents.end() || pieceLength <= 0 ? std::vector<Torrent::Piece>{} : piecesOf(it->second);
+    }
+    bool pieceMatches(const std::string&, int piece, const std::string& data) const override {
+        const std::string all = stream();
+        const long long start = (long long)piece * pieceLength;
+        return pieceLength > 0 && start < (long long)all.size() && all.substr((size_t)start, (size_t)pieceLength) == data;
     }
     void saveResume(const std::string&) override {}
     bool saveTorrentFile(const std::string&, const std::string& path) override { writeFile(path, "d8:announce"); return true; }
@@ -2053,7 +2172,8 @@ void testTorrentQueue() {
         int id = idOf(q, "P");
         check(waitFor([&] { auto e = entry(q, id); return e && e->peers == 3; }), "torrent pause: downloading with peers");
         auto e = entry(q, id);
-        check(e && Downloads::ProgressLine(*e).find("3 peers") != std::string::npos, "torrent pause: progress line shows peers",
+        check(e && e->peersAvailable == 14, "torrent pause: swarm size kept");
+        check(e && Downloads::ProgressLine(*e).find(" \xC2\xB7 3 of 14 peers") != std::string::npos, "torrent pause: progress line shows peers",
               e ? Downloads::ProgressLine(*e) : "");
         q.pause(id);
         check(waitFor([&] { return stateOf(q, id) == State::Paused; }), "torrent pause: paused");
@@ -2085,6 +2205,9 @@ void testTorrentQueue() {
         check(waitFor([&] { auto e = entry(q, id); return e && e->status == "Looking for peers\xE2\x80\xA6"; }), "torrent wait: looking for peers");
         auto e = entry(q, id);
         check(e && Downloads::ProgressLine(*e) == "Looking for peers\xE2\x80\xA6", "torrent wait: progress line", e ? Downloads::ProgressLine(*e) : "");
+        engine.found = 5;   // heard of some, none connected yet
+        check(waitFor([&] { auto x = entry(q, id); return x && x->status == "Looking for peers\xE2\x80\xA6 (5 found)"; }),
+              "torrent wait: says how many peers it found");
         q.remove(id);
         check(waitFor([&] { return !entry(q, id); }), "torrent wait: removed");
 
@@ -2100,6 +2223,83 @@ void testTorrentQueue() {
         auto er = entry(q, idOf(q, "E"));
         check(er && er->state == State::Failed && er->status == "Torrent error: disk full", "torrent error: failed with why",
               er ? er->status : "");
+    }
+    {   // stuck on pieces it shares with files not chosen (Internet Archive): finished from the web seed
+        // Pieces of 1024: 0-3 and the start of 4 are the game; 4 also holds the readme's start (shared).
+        std::string game;
+        for (int i = 0; i < 5000; ++i) game += (char)('a' + (i * 7 + i / 26) % 26);
+        const std::string gameUrl = "https://seed.example/items/Pack/Game%20%28USA%29.gba";
+        auto setUp = [&](FakeEngine& engine) {
+            engine.content = {{"Pack/Game (USA).gba", game}, {"Pack/Readme.txt", std::string(700, 'r')}};
+            engine.pieceLength = 1024;
+            engine.stuck = {2, 4};   // 2 is the game's own (checked against its hash), 4 is shared
+            engine.seeds = {"http://mirror.example/items/", "udp://not.a.seed/", "https://seed.example/items/"};
+        };
+        {
+            std::string rom = tempDir("t_webseed");
+            FakeNet net;
+            net.files[gameUrl] = game;
+            FakeEngine engine;
+            setUp(engine);
+            auto h = net.hooks(rom);
+            h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+            Downloads::Queue q(h, rom + "/queue.json", 1);
+            q.add(torrentGame("S", magnet, {"Pack/Game (USA).gba"}));
+            const int id = idOf(q, "S");
+            check(q.waitIdle(10000), "web seed: finishes");
+            checkState(q, id, State::Done, "web seed: done");
+            check(readFile(rom + "/Game (USA).gba") == game, "web seed: the whole game, the stuck pieces filled in");
+            check(!exists(rom + "/Readme.txt"), "web seed: only the chosen file");
+            std::lock_guard<std::mutex> l(net.m);
+            const auto& r = net.ranges;
+            check(std::find(r.begin(), r.end(), gameUrl + " 0+1024") != r.end(), "web seed: a piece of its own checked first",
+                  r.empty() ? "" : r[0]);
+            check(std::find(r.begin(), r.end(), gameUrl + " 2048+1024") != r.end() &&
+                  std::find(r.begin(), r.end(), gameUrl + " 4096+904") != r.end(), "web seed: only the missing bytes fetched");
+            check(std::none_of(r.begin(), r.end(), [](const std::string& x) { return x.find("Readme") != std::string::npos; }),
+                  "web seed: nothing of the files not chosen");
+        }
+        {   // the seed's copy isn't the torrent's (same size, other bytes): refused, it keeps waiting
+            std::string rom = tempDir("t_webseed_changed");
+            FakeNet net;
+            std::string changed = game;
+            changed[100] = '#';
+            net.files[gameUrl] = changed;
+            FakeEngine engine;
+            setUp(engine);
+            auto h = net.hooks(rom);
+            h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+            Downloads::Queue q(h, rom + "/queue.json", 1);
+            q.add(torrentGame("C", magnet, {"Pack/Game (USA).gba"}));
+            const int id = idOf(q, "C");
+            check(waitFor([&] { std::lock_guard<std::mutex> l(net.m); return !net.ranges.empty(); }), "web seed changed: asked");
+            std::this_thread::sleep_for(std::chrono::milliseconds(800));
+            checkState(q, id, State::Downloading, "web seed changed: still downloading");
+            check(!exists(rom + "/Game (USA).gba"), "web seed changed: nothing installed");
+            {
+                std::lock_guard<std::mutex> l(net.m);
+                check(net.ranges.size() == 1, "web seed changed: tried once, only the check", std::to_string(net.ranges.size()));
+            }
+            q.cancel(id);
+            check(waitFor([&] { return stateOf(q, id) == State::Canceled; }), "web seed changed: canceled");
+        }
+        {   // the seed's file is another size: refused before fetching anything
+            std::string rom = tempDir("t_webseed_size");
+            FakeNet net;
+            net.files[gameUrl] = game + "more";
+            FakeEngine engine;
+            setUp(engine);
+            auto h = net.hooks(rom);
+            h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+            Downloads::Queue q(h, rom + "/queue.json", 1);
+            q.add(torrentGame("Z", magnet, {"Pack/Game (USA).gba"}));
+            const int id = idOf(q, "Z");
+            check(waitFor([&] { std::lock_guard<std::mutex> l(net.m); return net.sizeCalls > 0; }), "web seed size: asked its size");
+            std::this_thread::sleep_for(std::chrono::milliseconds(800));
+            checkState(q, id, State::Downloading, "web seed size: still downloading");
+            std::lock_guard<std::mutex> l(net.m);
+            check(net.ranges.empty(), "web seed size: no bytes fetched");
+        }
     }
     {   // no engine in this build: fails at once, saved torrent fields survive a restart
         std::string rom = tempDir("t_none");

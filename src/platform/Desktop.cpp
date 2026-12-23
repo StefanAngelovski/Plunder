@@ -17,6 +17,16 @@ std::string trim(const std::string& s) {
 }
 }  // namespace
 
+bool IsProgramFile(const std::string& name) {
+    std::string n;
+    for (char c : name) n += (char)std::tolower((unsigned char)c);
+    auto endsWith = [&](const char* ext) {
+        const std::string e = ext;
+        return n.size() > e.size() && n.compare(n.size() - e.size(), e.size(), e) == 0;
+    };
+    return n == "plunder" || endsWith(".exe") || endsWith(".dll") || endsWith(".so");
+}
+
 std::string DataDir(const char* xdgDataHome, const char* home) {
     if (xdgDataHome && xdgDataHome[0] == '/') return trimSlashes(xdgDataHome) + "/Plunder";
     if (home && home[0]) return trimSlashes(home) + "/.local/share/Plunder";

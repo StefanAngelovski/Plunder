@@ -606,7 +606,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     // Where it all comes from.
     {
         std::string credit = "Game info from " + (ranked_.empty() || activeSource_ < 0 ? site_ : ranked_[activeSource_].source.site);
-        if (mediaInfo_) credit += heroTex_ || Art::UsesSteam(mediaKey()) ? " \xC2\xB7 Pictures from Steam" : " \xC2\xB7 Pictures from libretro-thumbnails";
+        if (mediaInfo_) credit += !mediaInfo_->source.empty() ? " \xC2\xB7 Pictures from " + mediaInfo_->source :
+                                  heroTex_ || Art::UsesSteam(mediaKey()) ? " \xC2\xB7 Pictures from Steam" : " \xC2\xB7 Pictures from libretro-thumbnails";
         TTF_Font* cf = ui::Font(ui::Style::Caption);
         credit = Ellipsize(cf, credit, W - 2 * M);
         DrawText(renderer, cf, credit, (W - TextWidth(cf, credit)) / 2, py + off, WithAlpha(lo, 150));

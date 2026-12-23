@@ -18,6 +18,7 @@
 #include "../../scraper/Sites.h"
 #include "../../art/ArtPacks.h"
 #include "../../art/SteamMedia.h"
+#include "../../stores/EpicStorePage.h"
 #include "../../net/Http.h"
 #include <json-c/json.h>
 #include "../../ui/Effects.h"
@@ -294,6 +295,17 @@ bool GameDetailsScreen::scrollBy(int dyPixels) {
 std::optional<Downloads::Entry> GameDetailsScreen::queueEntry() const {
     Downloads::Queue* q = Downloads::App();
     if (!q || gameUrl_.empty()) return std::nullopt;
+    // On opening the page (and its other sites) and every few seconds while it is open: files deleted
+    // outside Plunder (Explorer, a file manager) no longer count as installed, so it offers Download again.
+    const std::string checkKey = gameUrl_ + '\n' + std::to_string(ranked_.size());
+    const Uint32 now = SDL_GetTicks();
+    if (checkedFilesFor_ != checkKey || now - checkedFilesAt_ >= 3000) {
+        checkedFilesFor_ = checkKey;
+        checkedFilesAt_ = now;
+        q->forgetDeleted(gameUrl_);
+        for (const auto& r : ranked_)
+            if (r.source.url != gameUrl_) q->forgetDeleted(r.source.url);
+    }
     if (auto e = q->forGame(gameUrl_)) return e;
     for (const auto& r : ranked_)   // the same game queued or installed from another site (not a failed try)
         if (r.source.url != gameUrl_)
@@ -719,9 +731,16 @@ bool GameDetailsScreen::startMedia() {
     if (key.empty() || title.empty()) return false;
     SDL_Log("media: looking up \"%s\" for %s", title.c_str(), key.c_str());
     std::shared_ptr<MediaJob> job = media_;
-    std::thread([job, key, title] {
+    // An Epic game: its own store page first, else Steam's (by title, like any PC game).
+    const bool epic = details.isStore && details.store.store == "epic";
+    const std::string epicTitle = details.store.title.empty() ? title : details.store.title, epicId = details.store.id;
+    std::thread([job, key, title, epic, epicTitle, epicId] {
         std::optional<Art::Media> m;
-        if (Art::UsesSteam(key)) {
+        if (epic)
+            if (auto page = Stores::AppEpicPages().Find(epicTitle, epicId); page && (!page->media.shots.empty() || !page->media.trailer.empty()))
+                m = page->media;
+        if (m) {
+        } else if (Art::UsesSteam(key)) {
             m = Art::AppSteamMedia().Find(title);   // PC and modern consoles: the Steam store
         } else {
             bool pending = false;
@@ -786,6 +805,7 @@ bool GameDetailsScreen::startMedia() {
         std::vector<std::thread> workers;
         for (size_t i = 0; i < urls.size(); ++i) workers.emplace_back([&, i] { got[i] = fetchImage(urls[i].first); });
         if (!m->youtubeId.empty()) workers.emplace_back([&] { thumb = fetchImage("https://i.ytimg.com/vi/" + m->youtubeId + "/mqdefault.jpg"); });
+        else if (!m->trailerThumb.empty()) workers.emplace_back([&] { thumb = fetchImage(m->trailerThumb); });
         for (auto& w : workers) w.join();
         SDL_Surface* shots[kMaxShots] = {};
         std::string captions[kMaxShots];

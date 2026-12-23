@@ -77,14 +77,25 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
     const std::string clock = clockNow();
     TTF_Font* cf = Font(Style::Label);
     const int statusW = status.empty() ? 0 : PillWidth(status, accent);
+    // Windows draws its own title bar: the window buttons at the right end, past the margin.
+    // Only the Windows build does; SDL_RenderGetWindow is SDL 2.0.22+, newer than Ubuntu 22.04's
+    // (the .deb's build).
+    SDL_Window* window = nullptr;
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+    if (Platform::OwnTitleBar()) window = SDL_RenderGetWindow(r);
+#endif
+    const bool windowButtons = window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+    const int windowBtnW = h * 3 / 4;
     int rightW = TextWidth(cf, clock) + space::s3 + (int)buttons_.size() * (btnD + space::s2);
     if (statusW) rightW += statusW + space::s2;
+    if (windowButtons) rightW += std::max(0, 3 * windowBtnW + space::s3 - M);   // the tabs plan with them
     std::vector<int> labelW(tabs_.size(), 0);
     int labelled = 0, iconOnly = 0;
     for (size_t i = 0; i < tabs_.size(); ++i) {
         const int mi = tabs_[i].menuIndex;
         const std::string badge = mi >= 0 && mi < (int)items.size() && items[mi].badge ? items[mi].badge() : "";
-        const int badgeW = badge.empty() ? 0 : 8 + std::max(20, TextWidth(Font(Style::Caption, Weight::Bold), badge) + 10);
+        TTF_Font* bf = Font(Style::Caption, Weight::Bold);   // as drawn below
+        const int badgeW = badge.empty() ? 0 : 8 + std::max(std::max(20, TextHeight(bf) + 4), TextWidth(bf, badge) + 10);
         labelW[i] = TextWidth(tf, tabs_[i].label);
         labelled += padX + iconSz + 8 + labelW[i] + badgeW + padX + tabGap;
         iconOnly += pillH + badgeW + tabGap;
@@ -134,19 +145,13 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
         clickable.push_back(SDL_Rect{b.x, 0, b.w, h});
         x += w + tabGap;
     }
+    const int tabsEnd = x;
 
     // Right, from the edge: Windows' window buttons, the round buttons (Settings, Exit), the status
     // pill, the clock.
     int right = W - M;
-    // Only the Windows build draws its own title bar; SDL_RenderGetWindow is SDL 2.0.22+, newer
-    // than Ubuntu 22.04's (the .deb's build).
-    SDL_Window* window = nullptr;
-#if SDL_VERSION_ATLEAST(2, 0, 22)
-    if (Platform::OwnTitleBar()) window = SDL_RenderGetWindow(r);
-#endif
-    const bool windowButtons = window && !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
     if (windowButtons) {
-        const int bw = h * 3 / 4, s = std::max(8, h / 6), t = std::max(1, h / 40);
+        const int bw = windowBtnW, s = std::max(8, h / 6), t = std::max(1, h / 40);
         const SDL_Color ink = T.textPrimary;
         const int ids[3] = {kTouchMinimise, kTouchMaximise, kTouchClose};
         for (int k = 0; k < 3; ++k) {
@@ -191,7 +196,9 @@ void TopBar::draw(SDL_Renderer* r, const std::vector<MenuItem>& items, int activ
     } else {
         right -= space::s2;
     }
-    DrawText(r, cf, clock, right - TextWidth(cf, clock), cy - TextHeight(cf) / 2, Mix(T.textSecondary, T.textPrimary, 0.3f));
+    // The clock, unless the tabs reach it (a narrow window with long names): they come first.
+    if (right - TextWidth(cf, clock) >= tabsEnd + space::s2)
+        DrawText(r, cf, clock, right - TextWidth(cf, clock), cy - TextHeight(cf) / 2, Mix(T.textSecondary, T.textPrimary, 0.3f));
 
     // Windows: the rest of the bar moves the window (in window coordinates, as the mouse has them).
     if (Platform::OwnTitleBar()) {

@@ -52,6 +52,7 @@ struct Entry {
     std::string torrentSource;                // magnet:?..., https://....torrent or a local .torrent path
     std::vector<std::string> torrentWanted;   // paths inside the torrent to download; empty = all
     int peers = 0;                            // connected peers while downloading (not saved)
+    int peersAvailable = 0;                   // peers the swarm is known to have (Torrent::Status::available)
 };
 
 // Everything the queue does outside itself; RealHooks() wires the real ones,
@@ -80,6 +81,13 @@ struct Hooks {
     std::function<void()> installed;
     // The torrent engine, made on first use (optional: unset or nullptr = no torrents here).
     std::function<Torrent::Engine*()> torrents;
+    // Bytes [offset, offset + length) of the file at `url` (an HTTP Range request, through
+    // `tempPath`) into `out`; false unless exactly those came. With remoteSize it finishes a
+    // torrent stuck on pieces its web seeds can't give it (optional: unset = it keeps waiting).
+    std::function<bool(const std::string& url, long long offset, long long length, const std::string& tempPath,
+                       std::string& out)> fetchRange;
+    // How long a torrent may get nowhere before its web seeds are asked for the rest over HTTP.
+    int torrentStallMs = 60000;
     // How a game download from a ROM site went (optional; not for art packs): finished
     // (bytes per second while transferring) or failed at the site (HTTP error, retries
     // used up). Install problems, cancels and pauses aren't reported.
@@ -119,6 +127,10 @@ public:
     bool removing(const std::string& gameUrl) const;
     std::optional<InstalledGame> installedGame(const std::string& gameUrl) const;
     std::vector<InstalledGame> installedGames() const;   // every installed game (a copy)
+    // Forgets installed games whose files were all deleted outside Plunder while it ran (load()
+    // does it at start), so their pages offer Download again; their done entries go too. "" checks
+    // every game, else only `gameUrl`. Nothing for screenshot fixtures (their files aren't there).
+    void forgetDeleted(const std::string& gameUrl = "");
     void retry(int id);
     void moveToTop(int id);
     void resumeAll();
@@ -178,6 +190,7 @@ private:
     std::chrono::steady_clock::time_point lastSave_{};
     int nextId_ = 1;
     bool stop_ = false;
+    bool fixture_ = false;   // loadFixture: installed games need no files
 };
 
 // 1 on the Trimui stock/CrossMix build (slow SD card and Wi-Fi), else 2.
@@ -187,6 +200,8 @@ std::string HumanSize(long long bytes);
 // "Disc 2 of 3 · 1.1 GB of 6.3 GB · 2.1 MB/s · 43 min" (what's known of it),
 // or the retry message while waiting to retry.
 std::string ProgressLine(const Entry& entry);
+// A torrent's peers: "1 peer", "3 peers", or "2 of 14 peers" when more are known than connected.
+std::string PeersText(int connected, int available);
 // The Downloads header's line: "3 in the queue · 22 MB/s · 41 GB free". The queue is what is not
 // finished (done, failed, canceled); only paused entries: "2 paused"; nothing: "Nothing downloading".
 // The speed is left out at 0, the free space when freeBytes < 0 (unknown).
