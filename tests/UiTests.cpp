@@ -827,6 +827,29 @@ int main() {
     // --- The game page's layout ---
     {
         using namespace GamePage;
+        // The Achievements section: two rows of badges across the column, then View all.
+        {
+            const BadgeGrid g = BadgeGridFor(1000, 64, 16, 197, 2);   // (1000 + 16) / 80 = 12 a row
+            CHECK(g.cols == 12);
+            CHECK(g.shown == 24);
+            CHECK(BadgeGridFor(1000, 64, 16, 5, 2).shown == 5);       // a small set: all of it
+            CHECK(BadgeGridFor(40, 64, 16, 9, 2).cols == 1);          // never no column
+            // The D-pad: rows and columns, Down from the last row to the button, off the section's ends.
+            CHECK(BadgeGridMove(g, 0, GridDir::Right) == 1);
+            CHECK(BadgeGridMove(g, 11, GridDir::Right) == 11);        // the row's end
+            CHECK(BadgeGridMove(g, 12, GridDir::Left) == 12);
+            CHECK(BadgeGridMove(g, 3, GridDir::Down) == 15);
+            CHECK(BadgeGridMove(g, 15, GridDir::Down) == g.shown);    // the View all button
+            CHECK(BadgeGridMove(g, 3, GridDir::Up) == kGridLeaveUp);
+            CHECK(BadgeGridMove(g, g.shown, GridDir::Down) == kGridLeaveDown);
+            CHECK(BadgeGridMove(g, g.shown, GridDir::Up) == 12);      // back to the last row
+            CHECK(BadgeGridMove(g, g.shown, GridDir::Left) == g.shown);
+            // A short last row: Down from a column it doesn't have goes to the button.
+            const BadgeGrid s = BadgeGridFor(1000, 64, 16, 15, 2);    // 12 + 3
+            CHECK(BadgeGridMove(s, 2, GridDir::Down) == 14);
+            CHECK(BadgeGridMove(s, 5, GridDir::Down) == s.shown);
+            CHECK(BadgeGridMove(s, 14, GridDir::Right) == 14);
+        }
         // Picking the console a game is saved to: the current one first, then every console
         // this device has a folder for, by name; ids it can't save to are left out.
         {

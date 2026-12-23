@@ -129,6 +129,13 @@ void GameDetailsScreen::handleTap(int id, MenuSystem& menuSystem) {
     if (id == kTapAchClose) { achSheet_ = -1; return; }
     if (id == kTapAchPanel) return;
     if (id == kTapAchOpen) { openAchievementPage(); return; }
+    if (id == kTapAchAll) { openAchievementList(0); return; }
+    if (id == kTapAchListClose) { achListOpen_ = false; return; }
+    if (id >= kTapAchList && id < kTapAchList + (int)retroRes_.set.achievements.size()) {
+        achListIdx_ = id - kTapAchList;
+        achSheet_ = achListIdx_;
+        return;
+    }
     if (id >= kTapAch && id < kTapAch + achCount_) { achIdx_ = id - kTapAch; achSheet_ = achIdx_; return; }
     if (id >= 100 && id < 100 + (int)ranked_.size()) { pickerOpen_ = false; pickSource(id - 100); return; }
     activate(id, menuSystem);   // 0 Download, 3 Remove, 6 Sources, 9 Pause, 10 Cancel, 29 Trailer, 35 Console
@@ -190,7 +197,7 @@ void GameDetailsScreen::focusRow(int row) {
     focusRow_ = row;
     if (row == 0) pageScrollTarget_ = 0.0f;
     else if (row == 1) galleryFollow_ = true;   // render scrolls the Media row into view (galleryScrollTarget)
-    else if (row == 3) {}   // renderAchievements scrolls the focused row into view
+    else if (row == 3) {}   // renderAchievements scrolls the focused badge into view
     else pageScrollTarget_ = std::max(pageScrollTarget_, (float)std::max(0, aboutTop_ - ui::Layout().headerH));
 }
 
@@ -254,13 +261,13 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
         else if (b == BUTTON_DPAD_DOWN) focusRow(achCount_ ? 3 : 2);
     } else {
         // Reading: Down / Up scroll the page; back at the top, Up returns to the gallery or the buttons.
-        // With achievements, Up gets back to their last row once it would show.
-        const float achAnchor = achCount_ ? (float)(achFirstY_ + (achCount_ - 1) * achRowStep_ - ui::Layout().headerH) : 0.0f;
+        // With achievements, Up gets back to their View all button once it would show.
+        const float achAnchor = achCount_ ? (float)(achButtonY_ - ui::Layout().headerH) : 0.0f;
         const float anchor = achCount_ ? std::max(0.0f, achAnchor) : nTiles ? galleryScrollTarget() : 0.0f;
         if (b == BUTTON_DPAD_DOWN) pageScrollTarget_ = std::min(pageMaxScroll_, pageScrollTarget_ + 220.0f);
         else if (b == BUTTON_DPAD_UP) {
             if (pageScrollTarget_ - 220.0f <= anchor) {
-                if (achCount_) { achIdx_ = achCount_ - 1; focusRow(3); }
+                if (achCount_) { achIdx_ = achCount_; focusRow(3); }
                 else focusRow(nTiles ? 1 : 0);
             } else pageScrollTarget_ -= 220.0f;
         }
@@ -271,6 +278,10 @@ void GameDetailsScreen::handleInput(const SDL_Event& e, MenuSystem& menuSystem) 
 bool GameDetailsScreen::scrollBy(int dyPixels) {
     if (viewerOpen_) return true;   // nothing scrolls up / down under the viewer
     if (achSheet_ >= 0) return true;   // nor under an achievement's sheet
+    if (achListOpen_) {   // View all's list (renderAchievementList clamps it)
+        achListScroll_ = std::max(0.0f, achListScroll_ - (float)dyPixels);
+        return true;
+    }
     if (pickerOpen_) {   // the Sources list (renderPicker clamps it)
         pickerScrollPx_ = std::max(0.0f, pickerScrollPx_ - (float)dyPixels);
         return true;

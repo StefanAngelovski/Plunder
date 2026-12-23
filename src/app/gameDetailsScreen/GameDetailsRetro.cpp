@@ -164,41 +164,121 @@ void GameDetailsScreen::renderAchievements(SDL_Renderer* r, int& py, int off, co
         py += sh + ui::space::s3;
     }
 
-    // The rows: badge, title, how to get it, points; earned ones say so.
-    const int rowH = kit.rowH, gap = ui::space::s3;
-    achFirstY_ = py;
-    achRowStep_ = rowH + gap;
-    achRowH_ = rowH;
-    achCount_ = (int)list.size();
-    achIdx_ = std::max(0, std::min(achIdx_, achCount_ - 1));
+    // Two rows of badges (earned ones in colour), then View all.
+    const int badge = kit.rowH, gap = ui::space::s3;
+    achGrid_ = GamePage::BadgeGridFor(colW, badge, gap, (int)list.size(), 2);
+    achCount_ = achGrid_.shown;
+    achTop_ = py;
+    achStep_ = badge + gap;
+    achBadge_ = badge;
+    achIdx_ = std::max(0, std::min(achIdx_, achCount_));
+    const bool focused = focusRow_ == 3 && achListOpen_ == false;
     for (int i = 0; i < achCount_; ++i) {
         const auto& a = list[(size_t)i];
-        const int y = py + i * achRowStep_;
-        if (!visible(y, rowH)) continue;
-        const bool hard = R.hardcore.count(a.id) > 0, got = hard || R.softcore.count(a.id) > 0;
-        const std::string pts = std::to_string(a.points) + (a.points == 1 ? " point" : " points");
-        const int pillW = ui::PillWidth(pts);
-        const SDL_Rect row{M, y + off, colW, rowH};
-        const std::string sub = got ? (hard ? "Earned in hardcore" + kDot : "Earned" + kDot) + a.description : a.description;
-        ui::ListRow(r, row, badgeTexture(r, a, got), a.title, sub, {}, -1, focusRow_ == 3 && achIdx_ == i, -1, "",
-                    pillW + ui::space::s4, got ? successColor() : SDL_Color{0, 0, 0, 0}, got ? Icon::CheckCircle : 0);
-        ui::Pill(r, M + colW - ui::ListRowTextInset(rowH) - pillW, y + off + (rowH - kit.pillH) / 2, pts);
-        touchInBand(row, band, kTapAch + i);
+        const int y = py + (i / achGrid_.cols) * achStep_, x = M + (i % achGrid_.cols) * achStep_;
+        if (!visible(y, badge)) continue;
+        const bool got = R.hardcore.count(a.id) > 0 || R.softcore.count(a.id) > 0;
+        const SDL_Rect br{x, y + off, badge, badge};
+        if (SDL_Texture* tex = badgeTexture(r, a, got)) SDL_RenderCopy(r, tex, nullptr, &br);
+        else FillRoundedRect(r, br, 8, WithAlpha(hi, 30));
+        if (got) {
+            const int d = std::max(14, badge / 4);
+            FillRoundedRect(r, SDL_Rect{x + badge - d + 3, y + off + badge - d + 3, d, d}, d / 2, t.backgroundDark);
+            DrawIcon(r, Icon::CheckCircle, x + badge - d / 2 + 3, y + off + badge - d / 2 + 3, d, successColor());
+        }
+        if (focused && achIdx_ == i) DrawFocusRing(r, br, 8, t.accentPrimary);
+        touchInBand(br, band, kTapAch + i);
     }
-    py += achCount_ * achRowStep_;
-    if (achCount_ > 0) py += ui::space::s4 - gap;
+    if (achCount_ > 0) {
+        py += ((achCount_ + achGrid_.cols - 1) / achGrid_.cols) * achStep_ - gap + ui::space::s4;
+        achButtonY_ = py;
+        const std::string label = "View all " + std::to_string(list.size()) + " achievements";
+        const SDL_Rect btn = ui::Button(r, M, py + off, ui::ButtonKind::Secondary, Icon::ViewList, label,
+                                        focused && achIdx_ == achCount_, -1);
+        touchInBand(btn, band, kTapAchAll);
+        py += kit.buttonH + ui::space::s4;
+    }
     py += ui::space::s5;
 
-    // The controller's row in view.
-    if (focusRow_ == 3 && achCount_ > 0) {
-        const int top = achFirstY_ + achIdx_ * achRowStep_;
-        const float minScroll = (float)(top + rowH - (H - L.footerH) + ui::space::s5);
+    // The controller's badge (or the button) in view.
+    if (focusRow_ == 3 && achCount_ > 0 && !achListOpen_) {
+        const bool onButton = achIdx_ >= achCount_;
+        const int top = onButton ? achButtonY_ : achTop_ + (achIdx_ / achGrid_.cols) * achStep_;
+        const int h = onButton ? kit.buttonH : badge;
+        const float minScroll = (float)(top + h - (H - L.footerH) + ui::space::s5);
         const float maxScroll = (float)(top - L.headerH - ui::space::s5);
         if (pageScrollTarget_ < minScroll) pageScrollTarget_ = minScroll;
         if (pageScrollTarget_ > maxScroll) pageScrollTarget_ = std::max(0.0f, maxScroll);
-    } else if (focusRow_ == 3) {
+    } else if (focusRow_ == 3 && achCount_ == 0) {
         focusRow_ = 2;
     }
+}
+
+// View all: every achievement over the whole screen, a row each (badge, title, how to get it,
+// points; earned ones say so). It scrolls; choosing one opens its sheet.
+void GameDetailsScreen::renderAchievementList(SDL_Renderer* r) {
+    const Retro::PageResult& R = retroRes_;
+    const auto& list = R.set.achievements;
+    if (list.empty()) { achListOpen_ = false; return; }
+    const ThemeColors& t = Theme::getInstance().colors();
+    const ui::LayoutInfo& L = ui::Layout();
+    const ui::KitMetrics& kit = ui::Kit();
+    const int W = SCREEN_W, H = SCREEN_H, M = GamePage::LayoutFor(L, ui::kOverlayPillBottom).margin;
+    const SDL_Color hi = t.textPrimary, lo = Mix(t.textSecondary, t.textPrimary, 0.45f);
+    TTF_Font* headingFont = ui::Font(ui::Style::Heading);
+    TTF_Font* caption = ui::Font(ui::Style::Caption);
+    FillRoundedRect(r, SDL_Rect{0, 0, W, H}, 0, t.backgroundDark);
+    Touch::Block();
+
+    // The header: back, the title, the game and the progress.
+    const int top = std::max(ui::space::s5, ui::kOverlayPillBottom + ui::space::s2);
+    const SDL_Rect back = ui::Button(r, M, top, ui::ButtonKind::Icon, Icon::ChevronLeft, "", false, kTapAchListClose);
+    const int tx = back.x + back.w + ui::space::s4, tw = W - M - tx;
+    int earned = 0, earnedPoints = 0;
+    for (const auto& a : list)
+        if (R.softcore.count(a.id) || R.hardcore.count(a.id)) { ++earned; earnedPoints += a.points; }
+    const std::string sub = R.game.title + kDot + std::to_string(earned) + " of " + std::to_string(list.size()) + " earned" + kDot +
+                            std::to_string(earnedPoints) + " of " + std::to_string(R.game.points) + " points";
+    const int headTextH = TextHeight(headingFont) + TextHeight(caption);
+    const int ty = top + (back.h - headTextH) / 2;
+    DrawText(r, headingFont, "Achievements", tx, ty, hi);
+    DrawText(r, caption, Ellipsize(caption, sub, tw), tx, ty + TextHeight(headingFont), lo);
+
+    // The list scrolls by pixels: a finger drags it (scrollBy), the D-pad keeps its row in view.
+    const int n = (int)list.size(), rowH = kit.rowH, step = rowH + ui::space::s2;
+    const int listY = top + std::max(back.h, headTextH) + ui::space::s5;
+    const int listH = std::max(rowH, H - L.footerH - listY);
+    const int maxScroll = std::max(0, n * step - ui::space::s2 - listH);
+    achListIdx_ = std::max(0, std::min(achListIdx_, n - 1));
+    if (achListFollow_) {
+        achListFollow_ = false;
+        const float rt = (float)achListIdx_ * step, rb = rt + rowH;
+        if (rt < achListScroll_) achListScroll_ = rt;
+        if (rb > achListScroll_ + listH) achListScroll_ = rb - listH;
+    }
+    achListScroll_ = std::max(0.0f, std::min(achListScroll_, (float)maxScroll));
+    const int colW = W - 2 * M;
+    const SDL_Rect area{M, listY, colW, listH};
+    const SDL_Rect clip{area.x - 6, area.y - 6, area.w + 12, area.h + 12};   // room for the focus ring
+    SDL_RenderSetClipRect(r, &clip);
+    const int first = (int)achListScroll_ / step;
+    for (int i = first; i < n && i <= first + listH / step + 1; ++i) {
+        const auto& a = list[(size_t)i];
+        const bool hard = R.hardcore.count(a.id) > 0, got = hard || R.softcore.count(a.id) > 0;
+        const std::string pts = std::to_string(a.points) + (a.points == 1 ? " point" : " points");
+        const int pillW = ui::PillWidth(pts);
+        const SDL_Rect row{M, listY + i * step - (int)achListScroll_, colW, rowH};
+        const std::string text = got ? (hard ? "Earned in hardcore" + kDot : "Earned" + kDot) + a.description : a.description;
+        ui::ListRow(r, row, badgeTexture(r, a, got), a.title, text, {}, -1, achSheet_ < 0 && achListIdx_ == i, -1, "",
+                    pillW + ui::space::s4, got ? successColor() : SDL_Color{0, 0, 0, 0}, got ? Icon::CheckCircle : 0);
+        ui::Pill(r, M + colW - ui::ListRowTextInset(rowH) - pillW, row.y + (rowH - kit.pillH) / 2, pts);
+        SDL_Rect hit;
+        if (SDL_IntersectRect(&row, &area, &hit)) Touch::AddItem(hit, kTapAchList + i);   // only the visible part
+    }
+    SDL_RenderSetClipRect(r, nullptr);
+    if (maxScroll > 0)
+        DrawScrollbar(r, W - M / 2, listY, listH, (float)listH / (float)(n * step), achListScroll_ / (float)maxScroll);
+    if (achSheet_ < 0) ui::HintBar(r, {{"DPAD", "Move"}, {"A", "Details"}, {"B", "Close"}});
 }
 
 // An achievement in full: its badge, how to get it, how rare it is and a link to its page.
@@ -261,7 +341,8 @@ void GameDetailsScreen::openAchievementPage() {
     Platform::OpenUrl(Retro::AchievementUrl(list[(size_t)achSheet_].id));
 }
 
-// The sheet (A opens the page, B closes) and focus row 3 (the rows: Up / Down, A opens one).
+// The sheet (A opens the page, B closes), View all's list (Up / Down, A opens one, B closes) and
+// focus row 3 (the badges and View all: the D-pad moves, A opens).
 bool GameDetailsScreen::achievementInput(const SDL_Event& e) {
     if (achSheet_ >= 0) {
         if (e.type == SDL_CONTROLLERBUTTONDOWN) {
@@ -270,18 +351,41 @@ bool GameDetailsScreen::achievementInput(const SDL_Event& e) {
         }
         return true;
     }
+    if (achListOpen_) {
+        if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+            const int n = (int)retroRes_.set.achievements.size();
+            const auto b = e.cbutton.button;
+            if (b == BUTTON_B) achListOpen_ = false;
+            else if (b == BUTTON_DPAD_DOWN && achListIdx_ < n - 1) { ++achListIdx_; achListFollow_ = true; }
+            else if (b == BUTTON_DPAD_UP && achListIdx_ > 0) { --achListIdx_; achListFollow_ = true; }
+            else if (b == BUTTON_RIGHTSHOULDER) { achListIdx_ = std::min(n - 1, achListIdx_ + 8); achListFollow_ = true; }
+            else if (b == BUTTON_LEFTSHOULDER) { achListIdx_ = std::max(0, achListIdx_ - 8); achListFollow_ = true; }
+            else if (b == BUTTON_A && n > 0) achSheet_ = achListIdx_;
+        }
+        return true;
+    }
     if (focusRow_ != 3 || e.type != SDL_CONTROLLERBUTTONDOWN) return false;
     const auto b = e.cbutton.button;
-    if (b == BUTTON_DPAD_UP) {
-        if (achIdx_ > 0) --achIdx_;
-        else focusRow(stripTiles_.empty() ? 0 : 1);
+    GamePage::GridDir d;
+    if (b == BUTTON_DPAD_UP) d = GamePage::GridDir::Up;
+    else if (b == BUTTON_DPAD_DOWN) d = GamePage::GridDir::Down;
+    else if (b == BUTTON_DPAD_LEFT) d = GamePage::GridDir::Left;
+    else if (b == BUTTON_DPAD_RIGHT) d = GamePage::GridDir::Right;
+    else if (b == BUTTON_A && achCount_ > 0) {
+        if (achIdx_ >= achCount_) openAchievementList(0);
+        else achSheet_ = achIdx_;
         return true;
-    }
-    if (b == BUTTON_DPAD_DOWN) {
-        if (achIdx_ < achCount_ - 1) ++achIdx_;
-        else focusRow(2);
-        return true;
-    }
-    if (b == BUTTON_A && achCount_ > 0) { achSheet_ = achIdx_; return true; }
-    return false;
+    } else return false;
+    const int next = GamePage::BadgeGridMove(achGrid_, achIdx_, d);
+    if (next == GamePage::kGridLeaveUp) focusRow(stripTiles_.empty() ? 0 : 1);
+    else if (next == GamePage::kGridLeaveDown) focusRow(2);
+    else achIdx_ = next;
+    return true;
+}
+
+void GameDetailsScreen::openAchievementList(int focus) {
+    achListOpen_ = true;
+    achListIdx_ = focus;
+    achListScroll_ = 0.0f;
+    achListFollow_ = true;
 }

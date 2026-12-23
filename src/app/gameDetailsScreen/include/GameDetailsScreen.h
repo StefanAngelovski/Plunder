@@ -45,6 +45,7 @@
 #include "../../../sources/Sources.h"
 #include "../../../art/MediaStore.h"
 #include "../../../retro/RetroService.h"
+#include "../GamePageLayout.h"
 #include <map>
 
 /// ========================================================== ///
@@ -159,17 +160,28 @@ class GameDetailsScreen : public Screen {
         Retro::PageResult retroRes_;
         std::map<std::string, SDL_Texture*> badgeTex_;   // badge file -> texture
         std::map<std::string, Uint32> badgeChecked_;     // badge file -> when last looked for
-        int achIdx_ = 0;              // the focused achievement
+        // On the page: two rows of badges (achGrid_), then View all (focus index achGrid_.shown).
+        int achIdx_ = 0;              // the focused badge, or achGrid_.shown: the View all button
         int achSheet_ = -1;           // the achievement in the sheet; -1: none
-        int achCount_ = 0;            // rows drawn last frame
-        int achFirstY_ = 0, achRowStep_ = 0, achRowH_ = 0;   // page y of the first row, row pitch, row height
-        static constexpr int kTapAch = 2000, kTapAchClose = 1990, kTapAchPanel = 1991, kTapAchOpen = 1992;
+        int achCount_ = 0;            // badges drawn last frame (0: the section has nothing to focus)
+        GamePage::BadgeGrid achGrid_{1, 0};
+        int achTop_ = 0, achStep_ = 0, achBadge_ = 0;   // page y of the first badge row, row pitch, badge size
+        int achButtonY_ = 0;                            // page y of View all
+        // View all: every achievement, full screen.
+        bool achListOpen_ = false;
+        int achListIdx_ = 0;
+        float achListScroll_ = 0.0f;
+        bool achListFollow_ = false;   // keep achListIdx_ in view next frame
+        static constexpr int kTapAch = 2000, kTapAchClose = 1990, kTapAchPanel = 1991, kTapAchOpen = 1992,
+                             kTapAchAll = 1993, kTapAchListClose = 1994, kTapAchList = 5000;
         void updateRetro();
         void renderAchievements(SDL_Renderer* renderer, int& py, int off, const SDL_Rect& band);
+        void renderAchievementList(SDL_Renderer* renderer);
         void renderAchievementSheet(SDL_Renderer* renderer);
         SDL_Texture* badgeTexture(SDL_Renderer* renderer, const Retro::Achievement& a, bool earned);
         bool achievementInput(const SDL_Event& e);   // true: used (the sheet, or focus row 3)
         void openAchievementPage();
+        void openAchievementList(int focus);
         // A screenshot open on a portrait screen turns it landscape; closing it turns it back.
         void syncViewerRotation();
         bool viewerTurned_ = false;

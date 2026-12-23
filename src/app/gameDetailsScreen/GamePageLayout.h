@@ -49,6 +49,16 @@ ActionRow FitActions(int rowW, int natural, int minW, int nIcons, int iconW, int
 // (buttonH + gap) when the action row's icons wrapped, so they never meet.
 int StatsTop(const PageLayout& p, bool actionsWrapped, int buttonH, int gap);
 
+// The Achievements section's badges: up to `rows` rows of `badge`-wide squares `gap` apart
+// across `width` (cols at least 1), the first `shown` of `count` achievements.
+struct BadgeGrid { int cols, shown; };
+BadgeGrid BadgeGridFor(int width, int badge, int gap, int count, int rows);
+// The controller in the section: focus 0..shown-1 is a badge, shown is the View all button.
+// The new focus, or kGridLeaveUp / kGridLeaveDown when the move leaves the section.
+enum class GridDir { Up, Down, Left, Right };
+constexpr int kGridLeaveUp = -1, kGridLeaveDown = -2;
+int BadgeGridMove(const BadgeGrid& g, int focus, GridDir d);
+
 // The consoles to pick from for where a game is saved: current first (if it's a console at
 // all, even one usable() refuses: it shows what's chosen), then every console usable()
 // accepts (this device has a folder for it), in all's order.

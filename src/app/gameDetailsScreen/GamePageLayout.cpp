@@ -75,4 +75,26 @@ bool NeedsConsole(const std::string& downloadUrl, const std::string& verifyUrl, 
     return folder.empty() && (!downloadUrl.empty() || !verifyUrl.empty());
 }
 
+BadgeGrid BadgeGridFor(int width, int badge, int gap, int count, int rows) {
+    const int cols = std::max(1, (width + gap) / std::max(1, badge + gap));
+    return BadgeGrid{cols, std::max(0, std::min(count, cols * rows))};
+}
+
+int BadgeGridMove(const BadgeGrid& g, int focus, GridDir d) {
+    const int button = g.shown;
+    if (focus >= button) {
+        if (d == GridDir::Down) return kGridLeaveDown;
+        if (d == GridDir::Up) return g.shown > 0 ? (g.shown - 1) / g.cols * g.cols : kGridLeaveUp;
+        return button;
+    }
+    const int col = focus % g.cols;
+    switch (d) {
+        case GridDir::Left: return col > 0 ? focus - 1 : focus;
+        case GridDir::Right: return col < g.cols - 1 && focus + 1 < g.shown ? focus + 1 : focus;
+        case GridDir::Up: return focus >= g.cols ? focus - g.cols : kGridLeaveUp;
+        case GridDir::Down: return focus + g.cols < g.shown ? focus + g.cols : button;
+    }
+    return focus;
+}
+
 }  // namespace GamePage

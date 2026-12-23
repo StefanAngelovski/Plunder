@@ -648,10 +648,10 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     }
 
     // ---- Footer ---------------------------------------------------------------------------------
-    if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_ || achSheet_ >= 0) {
+    if (showDownloadPopup || (confirmRemove_ && installed) || pickerOpen_ || viewerOpen_ || achSheet_ >= 0 || achListOpen_) {
         // the popup / confirmation / Sources list / screenshot viewer / achievement sheet draws its own hints
     } else if (focusRow_ == 3) {
-        ui::HintBar(renderer, {{"DPAD", "Move"}, {"A", "Details"}, {"B", "Back"}});
+        ui::HintBar(renderer, {{"DPAD", "Move"}, {"A", achIdx_ >= achCount_ ? "View all" : "Details"}, {"B", "Back"}});
     } else if (focusRow_ == 1 && !stripTiles_.empty()) {
         ui::HintBar(renderer, {{"DPAD", "Move"}, {"A", stripTiles_[galleryIdx_] < 0 ? "Play trailer" : "View"}, {"B", "Back"}});
     } else if (focusRow_ == 2) {
@@ -671,6 +671,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
 
     if (pickerOpen_ && !showDownloadPopup) renderPicker(renderer);
     if (viewerOpen_ && !showDownloadPopup) renderViewer(renderer);
+    if (achListOpen_ && !showDownloadPopup && !viewerOpen_ && !pickerOpen_) renderAchievementList(renderer);
     if (achSheet_ >= 0 && !showDownloadPopup && !viewerOpen_ && !pickerOpen_) renderAchievementSheet(renderer);
     if (showDownloadPopup) {
         renderPopup(renderer);
