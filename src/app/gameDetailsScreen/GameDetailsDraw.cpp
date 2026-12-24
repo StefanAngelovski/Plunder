@@ -314,7 +314,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     } else {
         const bool idle = !queued || qs == State::Canceled;
         const bool needsCheck = (idle && details.downloadUrl.empty() && !details.verifyUrl.empty()) || qs == State::NeedsCheck;
-        const bool available = !idle || !details.downloadUrl.empty() || needsCheck;
+        const bool available = !idle || !details.downloadUrl.empty() || needsCheck || torrentOnly();
         const bool askConsole = idle && needsConsole();   // no ROM folder yet: pick the console first
         bool checking;
         {
@@ -353,8 +353,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         if (downloading || qs == State::Queued || qs == State::Paused) icons.push_back({10, Icon::Close, ui::ButtonKind::Danger});
         if (sourcesRow && !portrait) icons.push_back({6, Icon::Layers, ui::ButtonKind::Icon});   // Portrait: the top pill
         if (idle && available && !askConsole) icons.push_back({35, Icon::Gamepad, ui::ButtonKind::Icon});   // save it for another console
-        if (idle && available && !askConsole && !needsCheck && !details.torrentUrl.empty() && Downloads::TorrentsAvailable())
-            icons.push_back({36, Icon::Hub, ui::ButtonKind::Icon});   // the same file by torrent (Internet Archive)
+        if (idle && available && !askConsole && !needsCheck && !torrentOnly() && !details.torrentUrl.empty() && Downloads::TorrentsAvailable())
+            icons.push_back({36, Icon::Hub, ui::ButtonKind::Icon});   // the same files by torrent (Internet Archive, FitGirl)
         if (canPlayTrailer()) icons.push_back({29, Icon::Movie, ui::ButtonKind::Icon});
         if (installed) icons.push_back({3, Icon::Delete, ui::ButtonKind::Danger});
 

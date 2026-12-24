@@ -342,6 +342,15 @@ GameDetails FitGirlScraper::parseGame(const std::string& html, const std::string
         }
         break;
     }
+    // The torrent: the post's first magnet with an address (1337x's, else RuTor's), without the
+    // optional files the direct download leaves out too.
+    for (Html::Node a : page.all("a", content)) {
+        const std::string href = Html::attr(a, "href");
+        if (href.rfind("magnet:?xt=urn:btih:", 0) != 0) continue;
+        d.torrentUrl = href;
+        d.torrentSkip = {"fg-optional-"};
+        break;
+    }
     if (d.downloadUrl.empty()) {
         d.downloadNote = "No direct download (torrent only)";
     } else {

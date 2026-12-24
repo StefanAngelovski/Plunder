@@ -281,6 +281,7 @@ class GameDetailsScreen : public Screen {
         bool hostCheckOpen_ = false;    // waiting for FuckingFast's check in the web view (FitGirl)
         void startDownloadNow(bool asTorrent = false);   // details.downloadUrl (or its torrent) -> the download queue
         void startTorrentDownload() { startDownloadNow(true); }
+        bool torrentOnly() const;   // no direct download, but a torrent this build can fetch (the main button)
         void passHostCheck();           // FitGirl: open FuckingFast's check in the web view
         void downloadNeedsCheck();      // Download pressed while the site wants the check
         void openCheck();               // the browser (Android) or how to do it (elsewhere)

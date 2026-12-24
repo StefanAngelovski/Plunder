@@ -679,6 +679,11 @@ int main() {
         checkEq(field("Original size"), "6.6 GB", "Original size");
         checkEq(field("Repack size"), "1.3/1.8 GB", "Repack size");
         checkEq(field("Genres"), "Management, Strategy, Side, 2D, Retro look, Real-time", "Genres");
+        // The torrent: the post's first magnet (1337x's), its &#038; read as &; FitGirl's optional files left out.
+        checkPrefix(d.torrentUrl, "magnet:?xt=urn:btih:4324A0B144AF98947D340C0BCBFA07A45407DC9F&dn=Kingdom", "magnet");
+        check(d.torrentUrl.find("&#038;") == std::string::npos && d.torrentUrl.find("&tr=") != std::string::npos, "trackers kept",
+              d.torrentUrl.substr(0, 120));
+        check(d.torrentSkip.size() == 1 && d.torrentSkip[0] == "fg-optional-", "optional files skipped");
     });
     test("fitgirl: multi-part game", [&] {
         GameDetails d = fitgirl.parseGame(fgHome, "https://fitgirl-repacks.site/metaphor-refantazio/");
@@ -694,6 +699,8 @@ int main() {
             checkPrefix(m.url, "https://fuckingfast.co/", "part host");
         }
         check(d.downloadNote.empty(), "no extras note", d.downloadNote);
+        // 1337x's magnet has no address here: RuTor's is used.
+        checkPrefix(d.torrentUrl, "magnet:?xt=urn:btih:6f738737139564ae9afce750c0c5fea5f362fbd0", "the first magnet with an address");
     });
     test("fitgirl: only FuckingFast's own host", [&] {
         for (const char* host : {"https://fuckingfast.co.evil.tld/", "https://www.fuckingfast.com/", "http://fuckingfast.co/"}) {
@@ -711,6 +718,7 @@ int main() {
         checkEq(d.title, "Kingdom Two Crowns: Pharaoh Edition", "title");
         checkEq(d.downloadUrl, "", "no download");
         checkEq(d.downloadNote, "No direct download (torrent only)", "note");
+        checkPrefix(d.torrentUrl, "magnet:?xt=urn:btih:4324A0B144AF98947D340C0BCBFA07A45407DC9F", "torrent");
         check(d.hostCheckUrl.empty() && !d.unpackTogether, "no check, no unpack");
     });
 

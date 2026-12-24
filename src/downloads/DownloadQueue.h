@@ -51,6 +51,7 @@ struct Entry {
     bool torrent = false;
     std::string torrentSource;                // magnet:?..., https://....torrent or a local .torrent path
     std::vector<std::string> torrentWanted;   // paths inside the torrent to download; empty = all
+    std::vector<std::string> torrentSkip;     // and of those, not the files whose name starts with one of these
     int peers = 0;                            // connected peers while downloading (not saved)
     int peersAvailable = 0;                   // peers the swarm is known to have (Torrent::Status::available)
 };

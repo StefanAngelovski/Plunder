@@ -2121,6 +2121,23 @@ void testTorrentQueue() {
         check(q.installedGame("torrent:Game").has_value(), "torrent: remembered as installed");
         check(net.callList().empty(), "torrent: a magnet needs no HTTP request");
     }
+    {   // FitGirl: every file but the optional ones (names starting with a skipped prefix)
+        std::string rom = tempDir("t_skip");
+        FakeNet net;
+        FakeEngine engine;
+        auto h = net.hooks(rom);
+        h.torrents = [&engine] { return (Torrent::Engine*)&engine; };
+        {
+            Downloads::Queue q(h, rom + "/queue.json", 1);
+            Downloads::Entry e = torrentGame("Skip", magnet);
+            e.torrentSkip = {"Readme"};
+            q.add(e);
+            check(q.waitIdle(5000), "torrent skip: finishes");
+            checkState(q, idOf(q, "Skip"), State::Done, "torrent skip: done");
+        }
+        check(exists(rom + "/Pack/Game (USA).gba") || exists(rom + "/Game (USA).gba"), "torrent skip: the game downloaded");
+        check(!exists(rom + "/Pack/Readme.txt") && !exists(rom + "/Readme.txt"), "torrent skip: the skipped file left out");
+    }
     {   // a .torrent from a site (Internet Archive): fetched over HTTP, then given to the engine
         std::string rom = tempDir("t_http");
         FakeNet net;
@@ -2306,7 +2323,9 @@ void testTorrentQueue() {
         FakeNet net;
         {
             Downloads::Queue q(net.hooks(rom), rom + "/queue.json", 1);
-            q.add(torrentGame("N", magnet, {"Pack/Game (USA).gba"}));
+            Downloads::Entry e = torrentGame("N", magnet, {"Pack/Game (USA).gba"});
+            e.torrentSkip = {"fg-optional-"};
+            q.add(e);
             auto n = entry(q, idOf(q, "N"));
             check(n && n->state == State::Failed && n->status.find("Torrents aren't available") == 0, "torrent none: failed",
                   n ? n->status : "");
@@ -2317,6 +2336,7 @@ void testTorrentQueue() {
             auto n = entry(q, idOf(q, "N"));
             check(n && n->torrent && n->torrentSource == magnet && n->torrentWanted.size() == 1 &&
                   n->torrentWanted[0] == "Pack/Game (USA).gba", "torrent none: torrent fields saved and loaded");
+            check(n && n->torrentSkip.size() == 1 && n->torrentSkip[0] == "fg-optional-", "torrent none: skipped names saved and loaded");
         }
     }
 }

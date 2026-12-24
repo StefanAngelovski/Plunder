@@ -38,6 +38,9 @@ struct GameDetails {
     // <id>_archive.torrent): the .torrent's URL and downloadUrl's file inside it (its path in the
     // item; matched against the torrent's paths with or without a top folder). "" = none.
     std::string torrentUrl, torrentFile;
+    // Files of the torrent left out: those whose name starts with one of these (FitGirl's
+    // "fg-optional-" extras, which its direct download leaves out too).
+    std::vector<std::string> torrentSkip;
     // Set when the site wants a human check (Vimm's Lair) before it shows the
     // download: the page to open in a browser. downloadUrl is empty then.
     std::string verifyUrl;

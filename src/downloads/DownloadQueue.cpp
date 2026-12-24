@@ -31,6 +31,14 @@ bool torrentPathMatches(const std::string& path, const std::string& want) {
     return !want.empty() && path.size() > want.size() && path[path.size() - want.size() - 1] == '/' &&
            path.compare(path.size() - want.size(), want.size(), want) == 0;
 }
+// The file's name (after the last '/') starts with one of `skip`.
+bool torrentNameSkipped(const std::string& path, const std::vector<std::string>& skip) {
+    const size_t slash = path.rfind('/');
+    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    for (const auto& s : skip)
+        if (!s.empty() && name.compare(0, s.size(), s) == 0) return true;
+    return false;
+}
 bool isHttpUrl(const std::string& s) { return s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0; }
 bool copyFile(const std::string& from, const std::string& to) {
     std::ifstream in(from, std::ios::binary);
@@ -1177,6 +1185,7 @@ void Queue::runTorrent(int id, const std::string& romDir, const std::string& wor
                 if (!e.torrentWanted.empty())
                     wanted[i] = std::any_of(e.torrentWanted.begin(), e.torrentWanted.end(),
                                             [&](const std::string& w) { return torrentPathMatches(files[i].path, w); });
+                if (wanted[i] && torrentNameSkipped(files[i].path, e.torrentSkip)) wanted[i] = false;
                 if (!wanted[i]) continue;
                 any = true;
                 need += roomFor(e, Part{"", files[i].path}, files[i].size);
@@ -1332,6 +1341,9 @@ void Queue::saveLocked() {
             json_object* wanted = json_object_new_array();
             for (const auto& w : e.torrentWanted) json_object_array_add(wanted, json_object_new_string(w.c_str()));
             json_object_object_add(o, "torrentWanted", wanted);
+            json_object* skip = json_object_new_array();
+            for (const auto& w : e.torrentSkip) json_object_array_add(skip, json_object_new_string(w.c_str()));
+            json_object_object_add(o, "torrentSkip", skip);
         }
         json_object* parts = json_object_new_array();
         for (const auto& p : e.parts) {
@@ -1453,6 +1465,12 @@ void Queue::loadFrom(json_object* root, bool fixture) {
                     for (size_t j = 0; j < json_object_array_length(wanted); ++j) {
                         json_object* w = json_object_array_get_idx(wanted, j);
                         if (json_object_is_type(w, json_type_string)) e.torrentWanted.push_back(json_object_get_string(w));
+                    }
+                json_object* skip = nullptr;
+                if (e.torrent && json_object_object_get_ex(o, "torrentSkip", &skip) && json_object_is_type(skip, json_type_array))
+                    for (size_t j = 0; j < json_object_array_length(skip); ++j) {
+                        json_object* w = json_object_array_get_idx(skip, j);
+                        if (json_object_is_type(w, json_type_string)) e.torrentSkip.push_back(json_object_get_string(w));
                     }
                 if (!e.torrent && (e.parts.empty() || e.currentPart < 0 || e.currentPart > (int)e.parts.size())) continue;
                 const std::string state = jsonString(o, "state");

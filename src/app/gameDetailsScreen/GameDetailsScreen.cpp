@@ -337,7 +337,7 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
             case State::Paused: case State::Failed:
                 // FitGirl after a restart: no FuckingFast session yet, so its check comes first
                 // (passed -> startDownloadNow resumes/retries this entry).
-                if (!details.hostCheckUrl.empty() && !FuckingFast::HasSession()) { passHostCheck(); return; }
+                if (!queued->torrent && !details.hostCheckUrl.empty() && !FuckingFast::HasSession()) { passHostCheck(); return; }
                 if (queued->state == State::Paused) q->resume(queued->id);
                 else q->retry(queued->id);
                 return;
@@ -355,6 +355,7 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
     }
     if (needsConsole()) { openConsolePicker(menuSystem); return; }   // no folder to save it in yet
     if (details.downloadUrl.empty() && !details.verifyUrl.empty()) { downloadNeedsCheck(); return; }
+    if (details.downloadUrl.empty() && torrentOnly()) { startDownloadNow(true); return; }   // FitGirl without FuckingFast
     if (details.downloadUrl.empty()) {
         showDownloadPopup = true;
         downloadPopupMessage = details.downloadNote.empty() ? "No download link available." : details.downloadNote;
@@ -362,6 +363,10 @@ void GameDetailsScreen::pressAction(MenuSystem& menuSystem) {
     }
     if (!details.hostCheckUrl.empty() && !FuckingFast::HasSession()) { passHostCheck(); return; }
     startDownloadNow();
+}
+
+bool GameDetailsScreen::torrentOnly() const {
+    return details.downloadUrl.empty() && details.verifyUrl.empty() && !details.torrentUrl.empty() && Downloads::TorrentsAvailable();
 }
 
 bool GameDetailsScreen::needsConsole() const {
@@ -408,7 +413,9 @@ void GameDetailsScreen::startDownloadNow(bool asTorrent) {
     if (asTorrent && !details.torrentUrl.empty()) {
         entry.torrent = true;
         entry.torrentSource = details.torrentUrl;
-        entry.torrentWanted = {details.torrentFile};
+        entry.torrentWanted.clear();
+        if (!details.torrentFile.empty()) entry.torrentWanted = {details.torrentFile};   // else every file
+        entry.torrentSkip = details.torrentSkip;
         entry.parts.clear();
     }
     const Downloads::Queue::AddResult added = q->add(entry);
