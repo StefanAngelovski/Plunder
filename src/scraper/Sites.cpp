@@ -16,8 +16,9 @@ namespace Sites {
 
 std::vector<std::string> Ids() {
     std::vector<std::string> ids = {"Hexrom", "Romspedia", ArchiveScraper::kId, VimmScraper::kId, ConsoleRomsScraper::kId};
-#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX)
-    // Its file host's check is passed in a browser: Android's web view, Linux's built-in one.
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
+    // Its file host's check is passed in a browser: Android's web view, Linux's and Windows'
+    // built-in ones (and its torrents need none).
     ids.push_back(FitGirlScraper::kId);
 #endif
 #ifdef PLUNDER_STORES
@@ -66,11 +67,7 @@ std::string LogoPath(const std::string& id) {
 }
 
 std::string MissingSitesNote() {
-#if defined(PLUNDER_PLATFORM_WINDOWS)
-    return "FitGirl isn't in the Windows app yet: its downloads need a browser check that only the Linux and Android apps can do.";
-#else
     return "";
-#endif
 }
 
 }  // namespace Sites

@@ -1,5 +1,6 @@
 // Trailers (and the device queries IsTv / HasBuiltInGamepad): Android plays them in a web view over the app (PlunderActivity.playTrailer).
 // Elsewhere there's no video playback.
+#include "WinWeb.h"
 #include "Platform.h"
 #if defined(PLUNDER_PLATFORM_LINUX)
 #include <cstdlib>
@@ -176,9 +177,16 @@ void UpdateDownloadStage(const std::string& state, float progress, const std::st
 }
 bool DownloadStageOpen() { return g_stageOpen; }
 #else
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+// The built-in browser (WinWeb): for now only the checks use it (Platform.cpp).
+void AttachWindow(SDL_Window* window) { WinWeb::Attach(window); }
+void PumpWeb() { WinWeb::Pump(); }
+bool WebTakesEvent(const SDL_Event& e) { return WinWeb::HandleEvent(e); }
+#else
 void AttachWindow(SDL_Window*) {}
 void PumpWeb() {}
 bool WebTakesEvent(const SDL_Event&) { return false; }
+#endif
 bool CanPlayTrailers() { return false; }
 void PlayTrailer(const std::string&, const std::string&) {}
 bool CanPlayInlineTrailers() { return false; }

@@ -27,6 +27,18 @@ Resolved Resolve(const std::string& pageUrl, std::string& fileUrl, std::string* 
 
 bool IsChallenge(long status, const std::string& body);
 
+// What the /go request's answer means: a link (Ok), the check again (NeedsCheck: 403 or a
+// challenge page; the session is cleared) or Failed (status 0: no answer, with `transportError`).
+Resolved Decide(long status, bool challenge, const std::string& redirect, const std::string& transportError,
+                std::string& fileUrl, std::string* error);
+
+// Windows: the /go request is made by the page the check was passed in (WinWeb), with its own
+// fetch, as Cloudflare refuses any other client there. InPageGoScript is that script ("" if
+// pageUrl isn't a part page): it posts {id, status, redirect, challenge[, error]} back as JSON.
+std::string InPageGoScript(const std::string& pageUrl, int id);
+struct InPageAnswer { int id = 0; long status = 0; std::string redirect, error; bool challenge = false; };
+bool ParseInPageAnswer(const std::string& json, InPageAnswer& out);   // false: not such an answer
+
 // The HTTP status the queue should see when a download from a freshly resolved
 // file link failed with `status`: a 4xx there means the link expired (or was
 // refused) mid-transfer, so it's reported as transient (0): the queue backs off

@@ -33,6 +33,9 @@
 #include <fstream>
 #include "../net/Http.h"
 #include "Desktop.h"
+#include <memory>
+#include "WebPages.h"
+#include "WinWeb.h"
 #endif
 
 #if defined(PLUNDER_PLATFORM_LINUX)
@@ -837,6 +840,51 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
     userAgent = g_hostCheck.userAgent;
     passed = g_hostCheck.passed;
     g_hostCheck = CheckResult{};
+    return true;
+}
+#elif defined(PLUNDER_PLATFORM_WINDOWS)
+// FuckingFast's check in the built-in browser (WinWeb), as on Linux: the page opens over the
+// app; once it shows it's past the check (WebPages::kHostPassedJs), its cookies come back and it
+// hides, kept loaded so FuckingFast::Resolve can ask it for the file links (Cloudflare lets only
+// that browser through). Closed first, or no WebView2: an empty result. Main thread.
+namespace {
+struct HostCheck { bool ready = false, passed = false; std::string cookies, userAgent; };
+HostCheck g_hostCheck;
+}  // namespace
+
+bool CanVerifyInBrowser() { return false; }   // Vimm's check: not on Windows yet
+void VerifyInBrowser(const std::string&) {}
+bool TakeVerifyResult(std::string&) { return false; }
+
+void PassHostCheck(const std::string& url) {
+    g_hostCheck = HostCheck{};
+    HostCheck* out = &g_hostCheck;
+    auto done = std::make_shared<bool>(false);
+    WinWeb::OpenUrl(url, "Checking FuckingFast \u2014 this usually passes by itself",
+        [out, done] {
+            const int page = WinWeb::PageId();
+            WinWeb::RunJs(WebPages::kHostPassedJs, [out, done, page](const std::string& r) {
+                if (r != "true" || *done || WinWeb::PageId() != page) return;
+                *done = true;
+                const std::string ua = WinWeb::UserAgent();
+                WinWeb::Cookies([out, ua, page](const std::string& cookies) {
+                    *out = HostCheck{true, true, cookies, ua};
+                    if (WinWeb::PageId() == page) WinWeb::Close(true);   // kept for the file links
+                });
+            });
+        },
+        [out, done] {
+            if (*done) return;
+            *done = true;
+            *out = HostCheck{true, false, "", ""};
+        });
+}
+bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    if (!g_hostCheck.ready) return false;
+    cookies = g_hostCheck.cookies;   // in memory only (FuckingFast::SetSession)
+    userAgent = g_hostCheck.userAgent;
+    passed = g_hostCheck.passed;
+    g_hostCheck = HostCheck{};
     return true;
 }
 #else

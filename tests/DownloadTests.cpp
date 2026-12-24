@@ -1680,6 +1680,36 @@ void testFuckingFast() {
     check(FuckingFast::HasSession(), "ff: a passed check without cookies is a session");
     FuckingFast::ClearSession();
     check(!FuckingFast::HasSession(), "ff: cookieless session cleared");
+
+    // Windows asks for the link from inside the page the check was passed in (its own fetch):
+    // the script posts the answer back with the request's id.
+    const std::string js = FuckingFast::InPageGoScript(page, 7);
+    check(js.find("\"https://fuckingfast.co/f/n9ppgxae4ldr/go\"") != std::string::npos, "ff page: the go url, quoted");
+    check(js.find("method:'POST'") != std::string::npos && js.find("'HX-Request':'true'") != std::string::npos, "ff page: htmx POST");
+    check(js.find("\"https://fuckingfast.co/n9ppgxae4ldr\"") != std::string::npos, "ff page: current url without the #name");
+    check(js.find("postMessage") != std::string::npos && js.find("id:7") != std::string::npos, "ff page: answers with its id");
+    check(FuckingFast::InPageGoScript("https://dl.fuckingfast.co/dl/x", 1).empty(), "ff page: not a part page, no script");
+    check(FuckingFast::InPageGoScript("https://fuckingfast.co/a\"b", 1).empty(), "ff page: odd ids refused");
+    FuckingFast::InPageAnswer a;
+    check(FuckingFast::ParseInPageAnswer("{\"id\":7,\"status\":200,\"redirect\":\"https://dl.fuckingfast.co/dl/z\",\"challenge\":false}", a) &&
+          a.id == 7 && a.status == 200 && a.redirect == "https://dl.fuckingfast.co/dl/z" && !a.challenge, "ff page: answer read");
+    check(FuckingFast::ParseInPageAnswer("{\"id\":3,\"status\":0,\"error\":\"TypeError: Failed to fetch\"}", a) && a.id == 3 &&
+          a.status == 0 && a.error == "TypeError: Failed to fetch", "ff page: a failed fetch");
+    check(!FuckingFast::ParseInPageAnswer("not json", a) && !FuckingFast::ParseInPageAnswer("{\"status\":200}", a), "ff page: junk refused");
+    // What an answer means, the same rules as a direct request.
+    std::string link, err;
+    FuckingFast::SetSession("", "UA");
+    check(FuckingFast::Decide(200, false, "https://dl.fuckingfast.co/dl/z", "", link, &err) == FuckingFast::Resolved::Ok &&
+          link == "https://dl.fuckingfast.co/dl/z", "ff decide: link");
+    check(FuckingFast::Decide(200, false, "", "", link, &err) == FuckingFast::Resolved::Failed && err == "HTTP 200, no link",
+          "ff decide: no link");
+    check(FuckingFast::Decide(0, false, "", "Failed to fetch", link, &err) == FuckingFast::Resolved::Failed && err == "Failed to fetch",
+          "ff decide: no answer");
+    check(FuckingFast::Decide(200, true, "", "", link, &err) == FuckingFast::Resolved::NeedsCheck && !FuckingFast::HasSession(),
+          "ff decide: the challenge again clears the session");
+    FuckingFast::SetSession("", "UA");
+    check(FuckingFast::Decide(403, false, "", "", link, &err) == FuckingFast::Resolved::NeedsCheck && !FuckingFast::HasSession(),
+          "ff decide: 403 needs the check");
 }
 
 void testDownloadsScreenLogic() {

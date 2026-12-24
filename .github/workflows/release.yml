@@ -13,6 +13,7 @@
 #                       can't update.
 #   plunder_X.Y.Z_amd64.deb  Linux (Debian/Ubuntu), built on Ubuntu 22.04 (packaging/linux/build-deb.sh)
 #   Plunder.flatpak     Linux (any distro, Steam Deck), single-file bundle (packaging/linux/build-flatpak.sh)
+#   Plunder_Windows.zip Windows x64 (make PLATFORM=windows windows_zip, as windows.yml builds it)
 # The in-app updater picks its own OS's zip (Platform::ReleaseAsset). Updaters
 # from before v2.7.0 take the first .zip in the release, so Plunder.zip must
 # stay the first asset: it is uploaded on its own before the others.
@@ -35,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      WIN_DEPS: ${{ github.workspace }}/../plunder-win64
     steps:
       - uses: actions/checkout@v4
 
@@ -58,6 +60,33 @@ jobs:
         if: steps.version.outputs.exists == 'false'
         run: |
           scripts/release-notes.sh "${{ steps.version.outputs.version }}" > release-notes.md
+
+      # Windows first: the Docker builds below leave build/ owned by root.
+      - name: Install MinGW-w64
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mingw-w64 g++-mingw-w64-x86-64-posix \
+            gcc-mingw-w64-x86-64-posix cmake ninja-build make perl tcl zip unzip xz-utils ca-certificates
+
+      - name: Cache the Windows libraries
+        if: steps.version.outputs.exists == 'false'
+        id: windeps
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.WIN_DEPS }}
+          key: win64-deps-${{ hashFiles('packaging/windows/build-deps.sh', 'scripts/build-deps.sh') }}
+
+      - name: Build the Windows libraries
+        if: steps.version.outputs.exists == 'false' && steps.windeps.outputs.cache-hit != 'true'
+        run: packaging/windows/build-deps.sh "$WIN_DEPS"
+
+      - name: Build Plunder_Windows.zip
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          make PLATFORM=windows WIN_DEPS="$WIN_DEPS" -j"$(nproc)" windows_zip
+          cp build/windows/Plunder_Windows.zip .
+          ls -la Plunder_Windows.zip
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build toolchain image
@@ -136,6 +165,7 @@ jobs:
             --notes-file release-notes.md \
             --target "$GITHUB_SHA"
           gh release upload "$tag" Plunder_Knulli.zip
+          gh release upload "$tag" Plunder_Windows.zip
           gh release upload "$tag" Plunder.apk
           gh release upload "$tag" "plunder_${{ steps.version.outputs.version }}_amd64.deb" Plunder.flatpak
           first=$(gh api "repos/${{ github.repository }}/releases/tags/$tag" --jq '[.assets[].name | select(endswith(".zip"))][0]')

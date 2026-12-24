@@ -1,7 +1,6 @@
 # Builds Plunder for Windows x64 on every push and pull request, cross-compiled with MinGW-w64
 # (make PLATFORM=windows), and uploads the folder as the Plunder_Windows artifact: unzip it
-# anywhere and run Plunder.exe. Not published in releases yet (release.yml): first try the
-# artifact on a real Windows PC.
+# anywhere and run Plunder.exe. Releases build the same zip (release.yml).
 name: Windows build
 
 on:
@@ -21,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends mingw-w64 g++-mingw-w64-x86-64-posix \
-            gcc-mingw-w64-x86-64-posix cmake ninja-build make perl tcl zip xz-utils ca-certificates
+            gcc-mingw-w64-x86-64-posix cmake ninja-build make perl tcl zip unzip xz-utils ca-certificates
 
       # The libraries change only with the two scripts that build them.
       - name: Cache the Windows libraries
