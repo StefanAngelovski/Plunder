@@ -19,7 +19,7 @@ Download the latest release from [Releases](https://github.com/StefanAngelovski/
 
 **Linux (Debian, Ubuntu, Mint...):** install **plunder_<version>_amd64.deb** (`sudo apt install ./plunder_*.deb`). **Any distro or Steam Deck:** `flatpak install --user Plunder.flatpak`. Games go to `~/Emulation/roms/<console>` (EmuDeck's folders, so EmuDeck finds them); pick other folders under **Settings → ROM Folders**. F11 toggles fullscreen; on a Steam Deck it starts fullscreen.
 
-**Windows 10 / 11 (x64, preview):** not in the releases yet: take the **Plunder_Windows** artifact from the latest *Windows build* run under Actions, unzip it anywhere and run **Plunder.exe** (keep the DLLs beside it). Settings and the cache live in `%LOCALAPPDATA%\Plunder`; games go to `%USERPROFILE%\Emulation\roms\<console>` (EmuDeck's folders), or pick other folders under **Settings → ROM Folders** (e.g. `D:/ROMs/gba`). F11 toggles fullscreen. Torrents work as on Linux (Windows may ask once to let Plunder through its firewall), and the Library lists your Steam, Epic Games Launcher, GOG Galaxy, EA app, Ubisoft Connect and itch app games. Not there yet on Windows: the built-in browser (so no trailers, no Vimm or FitGirl checks) and in-app updates (Plunder tells you about a new release; replace the folder yourself).
+**Windows 10 / 11 (x64):** download **Plunder_Windows.zip** from the releases, unzip it anywhere and run **Plunder.exe** (keep the DLLs beside it). Settings and the cache live in `%LOCALAPPDATA%\Plunder`; games go to `%USERPROFILE%\Emulation\roms\<console>` (EmuDeck's folders), or pick other folders under **Settings → ROM Folders** (e.g. `D:/ROMs/gba`). F11 toggles fullscreen. Torrents work as on Linux (Windows may ask once to let Plunder through its firewall), and the Library lists your Steam, Epic Games Launcher, GOG Galaxy, EA app, Ubisoft Connect and itch app games. FuckingFast's and 1337x's checks and trailers use Microsoft Edge WebView2 (part of Windows 10 and 11), and Plunder updates itself from new releases.
 
 To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plunder-build` Docker image. Android: `docker build -t plunder-android -f android/Dockerfile .` then `docker run --rm -v "$PWD":/app plunder-android android/build.sh` (APK in `build/android/`). Linux: `make PLATFORM=linux` with the SDL2, json-c, curl, libarchive, libwebp and libtorrent-rasterbar development packages (runs from `build/linux/Plunder/`; `TORRENT=0` builds without torrents); packages: `packaging/linux/build-deb.sh` and `packaging/linux/build-flatpak.sh` (see their headers). Windows: cross-compiled on Linux with MinGW-w64 — `packaging/windows/build-deps.sh` once (builds the libraries into `/opt/plunder-win64`; see its header), then `make PLATFORM=windows` (runs from `build/windows/Plunder/`) or `make PLATFORM=windows windows_zip`.
 
@@ -45,14 +45,14 @@ To build: `make` (stock / CrossMix) or `make PLATFORM=knulli`, inside the `plund
 
 ## ✨ Features  
 
-- Works with **Linux Debian based operating systems**, **Trimui Stock OS**, **CrossMix OS**, **Knulli** and Android
+- Works with **Linux Debian based operating systems**, **Windows**, **Trimui Stock OS**, **CrossMix OS**, **Knulli** and Android
 - Modular scraper design → easily expandable to more romsites  
 - Filtering system for faster game discovery  
 - One-click **cache clearing** for optimization  
 - Direct console ↔ folder mapping
 - Auto updating straight from Github releases
 - Themes, you can modify your app's appearance
-- Torrents on Linux: add a magnet link or .torrent file from Downloads, or get Internet Archive games by torrent (Plunder never seeds)
+- Torrents on Linux, Windows and Android: add a magnet link or .torrent file from Downloads, or get Internet Archive games by torrent (Plunder never seeds)
 
 ---
 

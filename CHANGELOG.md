@@ -15,8 +15,14 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 
 ## Unreleased
 
+## v4.2.0
+
 ### New in this update
 
+- **1337x as a source (Android, Linux and Windows).** 1337x's game section is on the Rom Sites page: Windows, Switch, 3DS, DS, Wii, GameCube, PlayStation 1 to 4, PSP, Xbox, Xbox 360 and Dreamcast. Uploads of the same game are merged into one card, and its page lets you pick an upload. Games download by torrent. The first time you open it, 1337x's check appears in a built-in browser and usually passes by itself; its sign-in stays in memory and is never saved.
+- **1337x in search.** The offline catalog includes about 9,000 1337x games, so search finds them without opening the site. For Windows it holds the newest 3,000 uploads, as many as 1337x lists.
+- **Torrents on Android.** The Android app downloads torrents too, so 1337x games, FitGirl's torrent-only games and Internet Archive torrents work on phones and handhelds.
+- **Search in the Filters pickers.** The Console and Site lists in search's Filters have a search field at the top (Y, or tap it): type "gba" or "game boy" to find a console quickly.
 - **Torrents (Linux and Windows).** Downloads has a new **Add torrent** button (or L): paste a magnet link or open a .torrent file, pick the files you want and the console they're for, and the torrent downloads alongside your other games, with pause, resume and cancel. Plunder stops sharing a torrent as soon as it finishes.
 - **Internet Archive torrents (Linux and Windows).** Internet Archive games and ROM pack files now have a torrent button next to Download. It gets the same file over BitTorrent, from other people and from the Archive's own servers. The usual download links are still there. When the Archive has changed its own files in an item since making its torrent, the last bits of a game can't come over BitTorrent; Plunder then gets just those from the Archive's servers, after checking that their copy is the torrent's.
 - **Torrents show their peers.** A torrent's progress says how many people it's connected to out of how many it knows of ("2 of 14 peers"), and while it's still looking, how many it has found.
@@ -30,6 +36,9 @@ Preview a release body locally with `scripts/release-notes.sh X.Y.Z`.
 - **Store game pages.** A store game opens on its own page: **Play** when it's installed, **Install** when you own it and the launcher can install it, else **Store page**, where you buy it in the store itself (Plunder never buys anything).
 - **Linux: the stores' libraries Lutris syncs have covers.** Epic Games, GOG and Ubisoft games that come from Lutris show their box art (from Lutris's own art, else the store's), and GOG's open their store page.
 - **Linux: Play says when a launcher is missing.** If Steam, Heroic or Lutris isn't installed (or was removed and left its files behind), Play tells you so instead of nothing happening.
+- **Card trailers on every cover shape.** Rest on a game and its trailer plays in the card with tall and square covers too, not only wide ones. It fills the card, cropped at the sides, never squeezed.
+- **Trailers on Windows.** Game trailers play in the Windows app: in the card when you rest on a game, and full size from the game page (Close, Esc or B closes it).
+- **Windows: the window fits your screen.** Plunder opens at 80% of the screen instead of a fixed 1280x720, and the pictures no longer disappear after you maximize or resize it.
 - **FitGirl on Windows.** FitGirl is on the Windows app's Rom Sites page. Its FuckingFast downloads work as on Linux: FuckingFast's check opens in a built-in browser (Microsoft Edge WebView2, part of Windows 10 and 11) and usually passes by itself; Close, Esc or B closes it. Its sign-in stays in memory and is never saved. Torrents work too, and need no check.
 - **Windows in releases.** Releases include **Plunder_Windows.zip**, and the Windows app updates itself from them.
 - **FitGirl by torrent.** FitGirl game pages have a torrent button beside Download, and games with no direct download use the torrent for Download itself. It fetches the same files as the direct download, leaving out FitGirl's optional extras, and shows the peers it's connected to.
