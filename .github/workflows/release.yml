@@ -37,6 +37,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       WIN_DEPS: ${{ github.workspace }}/../plunder-win64
+      # CMake 4 refuses projects that ask for compatibility with CMake < 3.5 (json-c does).
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
       - uses: actions/checkout@v4
 
