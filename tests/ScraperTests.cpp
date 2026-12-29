@@ -15,6 +15,7 @@
 #include "scraper/Vimm/include/VimmAccount.h"
 #include "scraper/ConsoleRoms/include/ConsoleRomsScraper.h"
 #include "scraper/FitGirl/include/FitGirlScraper.h"
+#include "scraper/X1337/include/X1337Scraper.h"
 #include "net/Http.h"
 #include "scraper/engine/Blacklist.h"
 #include "scraper/engine/Url.h"
@@ -722,6 +723,181 @@ int main() {
         check(d.hostCheckUrl.empty() && !d.unpackTogether, "no check, no unpack");
     });
 
+    // ---- 1337x ------------------------------------------------------------------------------
+    X1337Scraper x1337;
+    const std::string xSearch = fixture("1337x/search.html"), xTorrent = fixture("1337x/torrent.html");
+    const std::string xGame = "https://1337x.to/torrent/4773907/Super-Mario-3D-World-Bowser-s-Fury-v1-1-0-Yuzu-Emu-for-PC-MULTi11-FitGirl-Repack/";
+    test("1337x: consoles", [&] {
+        auto consoles = x1337.fetchConsoles();
+        checkCount(consoles.size(), 14, "game systems (not Other)");
+        if (!consoles.empty()) {
+            checkEq(consoles[0].label, "Windows", "PC games first, as FitGirl's");
+            checkEq(consoles[0].downloadUrl, "https://1337x.to/sub/10/1/", "its list");
+        }
+        // Each system's games go to its ROM folder.
+        const std::pair<const char*, const char*> folders[] = {
+            {"Switch", "SWITCH"}, {"3DS", "3DS"}, {"Nintendo DS", "NDS"}, {"Wii", "WII"}, {"GameCube", "GAMECUBE"},
+            {"PlayStation", "PS"}, {"PlayStation 2", "PS2"}, {"PlayStation 3", "PS3"}, {"PSP", "PSP"},
+            {"Xbox", "XBOX"}, {"Xbox 360", "XBOX360"}, {"Dreamcast", "DC"}};
+        for (const auto& f : folders) {
+            check(find(consoles, f.first) != nullptr, "listed", f.first);
+            checkEq(getFolderForScrapedConsole(f.first), f.second, std::string("folder of ") + f.first);
+        }
+        check(find(consoles, "PS4") != nullptr, "PS4 listed (its page asks for the folder)");
+        checkEq(X1337Scraper::ConsoleOfSub(82), "Switch", "sub 82");
+        checkEq(X1337Scraper::ConsoleOfSub(17), "", "Other: not listed");
+        checkEq(X1337Scraper::ConsoleOfSub(70), "", "not a game");
+    });
+    test("1337x: card labels", [&] {
+        checkEq(X1337Scraper::CardLabel("Super Mario 3D World + Bowser's Fury (v1.1.0 + Yuzu Emu for PC, MULTi11) [FitGirl Repack]"),
+                "Super Mario 3D World + Bowser's Fury (FitGirl)", "repack: version cut, repacker kept");
+        checkEq(X1337Scraper::CardLabel("Elden Ring [DODI Repack]"), "Elden Ring (DODI)", "DODI");
+        checkEq(X1337Scraper::CardLabel("Hell.Blood.Inferno.Retroshooter-EDGE"), "Hell Blood Inferno Retroshooter (EDGE)", "scene name");
+        checkEq(X1337Scraper::CardLabel("Hollow_Knight_Silksong-RUNE"), "Hollow Knight Silksong (RUNE)", "underscores");
+        checkEq(X1337Scraper::CardLabel("Sword.of.the.Sea.v1.6-RUNE"), "Sword of the Sea (RUNE)", "scene: version cut");
+        checkEq(X1337Scraper::CardLabel("Virtue.and.a.Sledgehammer.Update.v1.0.1-RUNE"), "Virtue and a Sledgehammer (RUNE)", "scene: update cut");
+        checkEq(X1337Scraper::CardLabel("The.Legend.of.Zelda.Breath.of.the.Wild.LL.REPACK-EDGE"), "The Legend of Zelda Breath of the Wild LL (EDGE)", "scene: REPACK cut");
+        checkEq(X1337Scraper::CardLabel("Hades.II.Build.20251010-TENOKE"), "Hades II (TENOKE)", "scene: build cut");
+        checkEq(X1337Scraper::CardLabel("Super Mario Bros. Wonder [SWITCH["), "Super Mario Bros. Wonder", "broken bracket");
+        checkEq(X1337Scraper::CardLabel("Pok\xC3\xA9mon Legends: Z-A [SWITCH]"), "Pok\xC3\xA9mon Legends: Z-A", "a dash inside a spaced title stays");
+        checkEq(X1337Scraper::CardLabel("[Tag] Only"), "[Tag] Only", "nothing before the bracket: kept");
+    });
+    test("1337x: list", [&] {
+        auto items = x1337.parseList(xSearch);
+        checkCount(items.size(), 3, "game torrents (the movie left out)");
+        const ListItem* mario = find(items, "Super Mario 3D World + Bowser's Fury (FitGirl)");
+        check(mario != nullptr, "repack listed");
+        if (mario) {
+            checkEq(mario->downloadUrl, xGame, "torrent page");
+            checkEq(mario->console, "Windows", "console");
+            checkEq(mario->size, "1.4 GB", "size (not the hidden seeders)");
+        }
+        const ListItem* zelda = find(items, "The Legend of Zelda Breath of the Wild LL (EDGE)");
+        check(zelda != nullptr, "scene release listed");
+        if (zelda) checkEq(zelda->console, "Switch", "its system");
+        checkCount(x1337.parseList(xSearch, 82).size(), 2, "only Switch");
+        checkCount((size_t)x1337.parsePageCount(xSearch), 50, "pages");
+        checkCount(x1337.parseList(fixture("1337x/challenge.html")).size(), 0, "check page: nothing");
+        check(X1337Scraper::IsChallenge(fixture("1337x/challenge.html")), "check page seen");
+        check(!X1337Scraper::IsChallenge(xSearch), "a list isn't one");
+        checkEq(X1337Scraper::SearchUrl("mario kart", 2), "https://1337x.to/category-search/mario+kart/Games/2/", "search url");
+    });
+    test("1337x: game", [&] {
+        GameDetails d = x1337.parseGame(xTorrent, xGame);
+        checkEq(d.title, "Super Mario 3D World + Bowser's Fury (v1.1.0 + Yuzu Emu for PC, MULTi11) [FitGirl Repack]", "full title (not the cut heading)");
+        checkPrefix(d.torrentUrl, "magnet:?xt=urn:btih:2D27E4C5BAF1A0B3C2D1E0F9A8B7C6D5E4F3A2B1&dn=", "magnet, &amp; read as &");
+        check(d.downloadUrl.empty() && d.verifyUrl.empty(), "torrent only");
+        checkEq(d.fileSize, "1.4 GB", "size");
+        checkEq(d.consoleName, "Windows", "console from its type");
+        checkEq(d.iconUrl, "https://i111.fastpic.ru/big/2021/0214/d3/7d1018621812a3cdeab2e7937f485ed3.jpg", "cover: FitGirl's banner skipped");
+        check(d.about.find("Release Date: February 12, 2021") != std::string::npos, "description", d.about.substr(0, 200));
+        check(d.about.find("fg-01.bin (905.0 MB)") != std::string::npos, "files listed", d.about);
+        auto field = [&](const std::string& label) {
+            for (const auto& f : d.fields) if (f.label == label) return f.value;
+            return std::string("(missing)");
+        };
+        checkEq(field("Uploader"), "FitGirl", "uploader");
+        checkEq(field("Seeders"), "1312", "seeders");
+        checkEq(field("Leechers"), "47", "leechers");
+        checkEq(field("Uploaded"), "5 years ago", "uploaded");
+        checkEq(field("Language"), "(missing)", "language: once, as the page's Region");
+        checkEq(d.language, "English", "language");
+        checkEq(d.releaseDate, "", "the upload date isn't the release date");
+        check(d.showFields, "the page shows these");
+        check(!d.fields.empty() && d.fields[0].label == "Seeders", "seeders first");
+        check(d.torrentSkip.size() == 1 && d.torrentSkip[0] == "fg-optional-", "FitGirl's optional files skipped");
+    });
+    test("1337x: fetching", [&] {
+        std::vector<std::string> asked;
+        X1337Scraper::SetFetcher([&](const std::string& url) {
+            asked.push_back(url);
+            return url.find("/torrent/") != std::string::npos ? xTorrent : url.find("/sub/") != std::string::npos ? xSearch : std::string();
+        });
+        auto page = x1337.fetchGames("https://1337x.to/sub/82/1/", 2);
+        checkEq(asked.empty() ? "" : asked.back(), "https://1337x.to/sub/82/2/", "page 2 of Switch");
+        checkCount(page.first.size(), 2, "that system's torrents");
+        checkCount((size_t)page.second.totalPages, 50, "pages");
+        x1337.filterGames("https://1337x.to/sub/82/1/", "mario kart", {}, 1);
+        checkEq(asked.empty() ? "" : asked.back(), "https://1337x.to/category-search/mario+kart/Games/1/", "search within games");
+        GameDetails d = x1337.fetchGameDetails(xGame);
+        checkEq(d.consoleName, "Windows", "game page fetched");
+        // Covers: asked for each card without one, with its console.
+        std::mutex coverMutex;
+        std::vector<std::string> coverAsks;
+        X1337Scraper::SetCoverFinder([&](const std::string& console, const std::string& label) {
+            std::lock_guard<std::mutex> l(coverMutex);
+            coverAsks.push_back(console + "|" + label);
+            return label.rfind("The Legend of Zelda", 0) == 0 ? std::string("https://example.com/zelda.jpg") : std::string();
+        });
+        auto withCovers = x1337.fetchGames("https://1337x.to/sub/82/1/", 1).first;
+        const ListItem* z = find(withCovers, "The Legend of Zelda Breath of the Wild LL (EDGE)");
+        check(z && z->imagePath == "https://example.com/zelda.jpg", "cover found");
+        const ListItem* w = find(withCovers, "Super Mario Bros. Wonder");
+        check(w && w->imagePath.empty(), "no cover: none");
+        checkCount(coverAsks.size(), 2, "one ask per card");
+        check(std::find(coverAsks.begin(), coverAsks.end(), "Switch|Super Mario Bros. Wonder") != coverAsks.end(), "asked with the console");
+        check(std::find(coverAsks.begin(), coverAsks.end(), "Switch|The Legend of Zelda Breath of the Wild LL") != coverAsks.end(),
+              "asked without the release group");
+        X1337Scraper::SetCoverFinder(nullptr);
+        // The same game uploaded many times: one card, the most seeded upload; the rest on its page.
+        checkEq(X1337Scraper::MergeKeys("Grand Theft Auto V / GTA 5"), "grandtheftauto5|gta5", "merge keys: either name");
+        checkEq(X1337Scraper::MergeKeys("GTA Grand Theft Auto V PC"), "grandtheftauto5", "merge keys: abbreviation, PC");
+        checkEq(X1337Scraper::MergeKeys("Grand Theft Auto V + Online"), "grandtheftauto5", "merge keys: + extras");
+        checkEq(X1337Scraper::MergeKeys("Grand Theft Auto V Enhanced"), "grandtheftauto5", "merge keys: Enhanced");
+        checkEq(X1337Scraper::MergeKeys("Potion Permit - Complete Edition"), "potionpermit", "merge keys: edition");
+        checkEq(X1337Scraper::MergeKeys("Cyberpunk 2077 Ultimate Edition MULTi18"), "cyberpunk2077", "merge keys: MULTi");
+        checkEq(X1337Scraper::MergeKeys("Assassin's Creed - Unity"), "assassinscreedunity", "merge keys: subtitles kept");
+        checkEq(X1337Scraper::MergeKeys("PC"), "pc", "merge keys: never empty from tags alone");
+        // Real uploads of one game (the PC Game section, emulator bundles).
+        for (const char* name : {"The Legend of Zelda: Breath of the Wild (v1.5.0/v208 + DLC 3.0 Pack + Cemu v1.22.7, MULTi12)",
+                                 "The Legend of Zelda Breath of the Wild v1.5.0 + DLCs + Extras",
+                                 "The Legend of Zelda Breath of the Wild v1.5.0 + DLC + HD Shader Pack",
+                                 "The Legend of Zelda Breath of the Wild v1.5 Incl DLC",
+                                 "The Legend of Zelda: Breath of the Wild v1.3.0",
+                                 "The Legend of Zelda: Breath of the Wild (PC + Emulator, v1.1.0)",
+                                 "The Legend of Zelda : Breath of the Wild (v1.6 + 2 DLCs + MULTi8) \xE2\x80\x93 Yuzu PC Emulator \xE2\x80\x93 No Install",
+                                 "The Legend of Zelda: Breath of The Wild *2017* - V1.4.0 (+Cemu V1.11.1)"})
+            checkEq(X1337Scraper::MergeKeys(X1337Scraper::CardLabel(name)), "legendofzeldabreathofthewild", std::string("merge keys: ") + name);
+        checkEq(X1337Scraper::MergeTitle("The Legend of Zelda Breath of the Wild v1.5.0 + DLCs + Extras"), "The Legend of Zelda Breath of the Wild",
+                "merged card title: tags cut");
+        checkEq(X1337Scraper::MergeTitle("GTA 5 / Grand Theft Auto V Legacy"), "GTA 5", "merged card title: the first name");
+        checkEq(X1337Scraper::MergeKeys(X1337Scraper::CardLabel("Legend of Zelda: Ocarina of Time (v1.1.1 + Switch 2 Emulator, MULTi14) [FitGirl Repack]")),
+                "legendofzeldaocarinaoftime", "merge keys: Ocarina apart");
+        int searchPage = 1;
+        X1337Scraper::SetFetcher([&](const std::string& url) {
+            if (url.find("/category-search/") == std::string::npos) return std::string();
+            return fixture(url.find("/Games/2/") != std::string::npos ? "1337x/gta2.html" : "1337x/gta.html");
+        });
+        auto gta = x1337.filterGames("https://1337x.to/sub/10/1/", "Grand Theft Auto V", {}, searchPage).first;
+        checkCount(gta.size(), 2, "GTA V once, San Andreas apart (the Xbox 360 one isn't PC)");
+        const ListItem* v = find(gta, "Grand Theft Auto V");
+        check(v != nullptr, "merged card named after the game");
+        check(find(gta, "Grand Theft Auto: San Andreas") != nullptr, "another game keeps its card");
+        if (v) {
+            checkEq(v->downloadUrl, "https://1337x.to/torrent/1002/gta-dodi/", "opens the most seeded");
+            checkEq(v->size, "70.2 GB", "its size");
+            auto ups = x1337.uploads(v->downloadUrl);
+            checkCount(ups.size(), 8, "its uploads");
+            if (ups.size() == 8) {
+                checkEq(ups[0].downloadUrl, "https://1337x.to/torrent/1002/gta-dodi/", "most seeded first");
+                checkEq(ups[0].label, "Grand Theft Auto V [DODI Repack] \xC2\xB7 70.2 GB \xC2\xB7 900 seeders", "upload line");
+                checkEq(ups[7].downloadUrl, "https://1337x.to/torrent/1009/gta-online/", "least seeded last");
+            }
+            checkCount(x1337.uploads("https://1337x.to/torrent/1007/gta-5-legacy/").size(), 8, "any upload finds the group");
+        }
+        checkCount(x1337.uploads("https://1337x.to/torrent/1010/gta-sa/").size(), 0, "a single upload: no others");
+        // The next page: its GTA V upload joins the card already shown.
+        auto more = x1337.filterGames("https://1337x.to/sub/10/1/", "Grand Theft Auto V", {}, 2).first;
+        checkCount(more.size(), 1, "page 2: only the new game");
+        check(find(more, "Red Dead Redemption 2 (FitGirl)") != nullptr, "page 2: its own card");
+        checkCount(x1337.uploads("https://1337x.to/torrent/1002/gta-dodi/").size(), 9, "page 2's upload joined");
+        // A list opened again starts over.
+        x1337.filterGames("https://1337x.to/sub/10/1/", "Grand Theft Auto V", {}, 1);
+        checkCount(x1337.uploads("https://1337x.to/torrent/1002/gta-dodi/").size(), 8, "page 1 again: starts over");
+        X1337Scraper::SetFetcher([](const std::string&) { return std::string(); });   // check not passed
+        checkCount(x1337.fetchGames("https://1337x.to/sub/82/1/", 1).first.size(), 0, "no page: no games");
+        X1337Scraper::SetFetcher(nullptr);
+    });
     // FitGirl needs a browser for its file host's check: listed on Android and Linux only (this
     // build has neither macro, like Trimui's; tests/SitesLinuxTests.cpp checks Linux).
     test("sites: no FitGirl without a browser", [&] {

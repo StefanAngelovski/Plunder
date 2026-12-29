@@ -11,6 +11,7 @@
 #include "../../ui/Components.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Sheet.h"
+#include "../../model/Consoles.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
 #include "../../utils/include/Theme.h"
@@ -355,28 +356,61 @@ void GlobalSearchController::openFilters() {
     focus_ = Focus::Results;
     mode_ = Mode::Filters;
     sheetFocus_ = 0;
-    pulldown_ = false;
+    closePulldown();
 }
 
 void GlobalSearchController::openPulldown() {
-    if (sheetFocus_ == 0) { pullOptions_ = consoleOptions(); pullIdx_ = consoleIdx_; }
-    else if (sheetFocus_ == 1) { pullOptions_ = siteOptions(); pullIdx_ = siteIdx_; }
-    else if (sheetFocus_ == 3) { pullOptions_ = showOptions(); pullIdx_ = ownedIdx_; }
-    else { pullOptions_ = sortOptions(); pullIdx_ = sortIdx_; }
+    if (sheetFocus_ == 0) { pullAll_ = consoleOptions(); pullIdx_ = consoleIdx_; }
+    else if (sheetFocus_ == 1) { pullAll_ = siteOptions(); pullIdx_ = siteIdx_; }
+    else if (sheetFocus_ == 3) { pullAll_ = showOptions(); pullIdx_ = ownedIdx_; }
+    else { pullAll_ = sortOptions(); pullIdx_ = sortIdx_; }
+    // Console and Site: a search field over the list (Y, or tap it).
+    if (sheetFocus_ == 0 || sheetFocus_ == 1) pullSearch_ = std::make_unique<SearchBar>(sheetFocus_ == 0 ? "Search consoles" : "Search sites");
+    else pullSearch_.reset();
+    pullAlso_.clear();
+    if (sheetFocus_ == 0) {
+        pullAlso_.push_back("");
+        for (const auto& g : groups_) {
+            std::string full;
+            for (const auto& c : AllConsoles())
+                if (c.id == g.key) full = c.name;
+            pullAlso_.push_back(full);
+        }
+    }
+    pullMap_.clear();
+    for (int i = 0; i < (int)pullAll_.size(); ++i) pullMap_.push_back(i);
+    pullOptions_ = pullAll_;
     pulldown_ = true;
     pullScroll_.reset();
 }
 
+// The typed text changed: show the options that match, the cursor on the first match.
+void GlobalSearchController::filterPulldown() {
+    pullMap_ = SearchGroups::FilterOptions(pullAll_, pullSearch_ ? pullSearch_->text() : "", pullAlso_);
+    pullOptions_.clear();
+    for (int i : pullMap_) pullOptions_.push_back(pullAll_[i]);
+    pullIdx_ = pullMap_.size() > 1 && pullSearch_ && pullSearch_->hasText() ? 1 : 0;
+    pullScroll_.reset();
+}
+
+void GlobalSearchController::closePulldown() {
+    if (pullSearch_) pullSearch_->finishTyping();
+    pullSearch_.reset();
+    pulldown_ = false;
+}
+
 // A choice in the sheet's pull-down. A console there replaces the chips' choice (the results
 // are that console's only).
-void GlobalSearchController::choose(int option) {
+void GlobalSearchController::choose(int shown) {
+    if (shown < 0 || shown >= (int)pullMap_.size()) return;
+    const int option = pullMap_[shown];   // the shown row's place in the whole list
     if (sheetFocus_ == 0) {
         consoleIdx_ = option;
         if (consoleIdx_ > 0) console_.clear();
     } else if (sheetFocus_ == 1) siteIdx_ = option;
     else if (sheetFocus_ == 3) ownedIdx_ = option;
     else sortIdx_ = option;
-    pulldown_ = false;
+    closePulldown();
     refresh();
 }
 
@@ -390,6 +424,11 @@ bool GlobalSearchController::showChips() const {
 void GlobalSearchController::focusUp() { focus_ = showChips() ? Focus::Chips : Focus::Field; revealChip_ = true; }
 
 bool GlobalSearchController::handleInput(const SDL_Event& e) {
+    if (mode_ == Mode::Filters && pulldown_ && pullSearch_ && pullSearch_->typing()) {
+        pullSearch_->handleInput(e);   // every event (Android's keyboard sends text, not buttons)
+        if (pullSearch_->changed()) filterPulldown();
+        return true;
+    }
     if (mode_ == Mode::Typing) {
         // Every event goes to the keyboard: on Android, typed text arrives as
         // text-input / key events, not gamepad buttons.
@@ -406,13 +445,14 @@ bool GlobalSearchController::handleInput(const SDL_Event& e) {
 
     if (mode_ == Mode::Filters) {
         if (pulldown_) {
-            int n = (int)pullOptions_.size();
+            const int n = std::max(1, (int)pullOptions_.size());
             if (b == BUTTON_DPAD_DOWN) pullIdx_ = (pullIdx_ + 1) % n;
             else if (b == BUTTON_DPAD_UP) pullIdx_ = (pullIdx_ + n - 1) % n;
             else if (b == BUTTON_RIGHTSHOULDER) pullIdx_ = std::min(n - 1, pullIdx_ + 8);
             else if (b == BUTTON_LEFTSHOULDER) pullIdx_ = std::max(0, pullIdx_ - 8);
             else if (b == BUTTON_A) choose(pullIdx_);
-            else if (b == BUTTON_B) pulldown_ = false;
+            else if (b == BUTTON_B) closePulldown();
+            else if (b == BUTTON_Y && pullSearch_) pullSearch_->startTyping();
             pullScroll_.reveal = true;   // the cursor moved: into view
             return true;
         }
@@ -491,7 +531,7 @@ bool GlobalSearchController::tap(int id) {
         if (t == kTapFiltersButton) { openFilters(); return true; }
         return false;
     }
-    auto close = [this] { pulldown_ = false; mode_ = keyboardOpen_ ? Mode::Typing : Mode::Browsing; };
+    auto close = [this] { closePulldown(); mode_ = keyboardOpen_ ? Mode::Typing : Mode::Browsing; };
     if (t >= kTapChip) return true;
     if (t >= kTapOption) {
         const int idx = t - kTapOption;
@@ -501,12 +541,13 @@ bool GlobalSearchController::tap(int id) {
         if (sortIdx_ != t - kTapSortOption) { sortIdx_ = t - kTapSortOption; refresh(); }
     } else if (t >= kTapField && t < kTapField + kSheetFields) {
         const int field = t - kTapField;
-        if (pulldown_ && sheetFocus_ == field) pulldown_ = false;   // tap the open field again: close it
+        if (pulldown_ && sheetFocus_ == field) closePulldown();   // tap the open field again: close it
         else { sheetFocus_ = field; openPulldown(); }
     } else if (t == kTapClosePull) {
-        pulldown_ = false;
+        if (pullSearch_ && pullSearch_->typing()) pullSearch_->finishTyping();   // a tap outside: the keyboard goes first
+        else closePulldown();
     } else if (t == kTapLive) {
-        pulldown_ = false;
+        closePulldown();
         startLive();
         mode_ = Mode::Browsing;
         keyboardOpen_ = false;
@@ -733,12 +774,27 @@ void GlobalSearchController::renderOverlay(SDL_Renderer* r) {
     static const char* const labels[kSheetFields] = {"Console", "Site", "Sort", "Show"};
     if (pulldown_) {
         // The field's options in the sheet: a tap outside goes back to the fields.
-        const int n = (int)pullOptions_.size();
-        const SDL_Rect area = ui::Sheet(r, labels[sheetFocus_], "", ui::SheetOptionsHeight(n), kTapBase + kTapClosePull,
-                                        kTapBase + kTapPanel);
-        const int chosen = sheetFocus_ == 0 ? consoleIdx_ : sheetFocus_ == 1 ? siteIdx_ : sheetFocus_ == 3 ? ownedIdx_ : sortIdx_;
-        ui::SheetOptions(r, area, pullOptions_, pullIdx_, chosen, kTapBase + kTapOption, pullScroll_);
-        ui::HintBar(r, {{"DPAD", "Choose"}, {"LR", "Jump"}, {"A", "Select"}, {"B", "Cancel"}});
+        // Console and Site: the search field on top; while typing, the sheet rests on the keyboard.
+        const int fieldH = pullSearch_ ? ui::SheetRowHeight() + ui::space::s3 : 0;
+        const bool typing = pullSearch_ && pullSearch_->typing();
+        const int lift = typing ? std::max(0, UiUtils::SCREEN_H - ui::Layout().footerH - pullSearch_->keyboardTop()) : 0;
+        const int rows = std::max((int)pullAll_.size(), 1);   // the height of the whole list: it doesn't jump while filtering
+        const SDL_Rect area = ui::Sheet(r, labels[sheetFocus_], "", fieldH + ui::SheetOptionsHeight(rows), kTapBase + kTapClosePull,
+                                        kTapBase + kTapPanel, lift);
+        const int chosenAll = sheetFocus_ == 0 ? consoleIdx_ : sheetFocus_ == 1 ? siteIdx_ : sheetFocus_ == 3 ? ownedIdx_ : sortIdx_;
+        int chosen = -1;
+        for (int i = 0; i < (int)pullMap_.size(); ++i)
+            if (pullMap_[i] == chosenAll) chosen = i;
+        SDL_Rect list = area;
+        if (pullSearch_) {
+            pullSearch_->renderField(r, SDL_Rect{area.x, area.y, area.w, ui::SheetRowHeight()}, false);
+            list.y += fieldH;
+            list.h = std::max(0, list.h - fieldH);
+        }
+        ui::SheetOptions(r, list, pullOptions_, pullIdx_, chosen, kTapBase + kTapOption, pullScroll_);
+        if (typing) pullSearch_->renderKeyboard(r);
+        else if (pullSearch_) ui::HintBar(r, {{"DPAD", "Choose"}, {"Y", "Search"}, {"A", "Select"}, {"B", "Cancel"}});
+        else ui::HintBar(r, {{"DPAD", "Choose"}, {"LR", "Jump"}, {"A", "Select"}, {"B", "Cancel"}});
         return;
     }
 

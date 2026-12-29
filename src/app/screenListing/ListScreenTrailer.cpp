@@ -1,5 +1,5 @@
-// ListScreenTrailer.cpp: the trailer that plays inside the focused card when the grid shows Wide
-// covers (Android). Looks the game's media up in the background (the same lookups as the game page),
+// ListScreenTrailer.cpp: the trailer that plays inside the focused card, whatever the cover shape
+// (it fills the card, cropped). Looks the game's media up in the background (the same lookups as the game page),
 // and asks InlineTrailer to show it once focus has rested 1 s. Anything that moves the card, or
 // draws something over it, stops asking, and the view goes away (src/app/InlineTrailer.h).
 #include <thread>
@@ -7,7 +7,6 @@
 #include "../InlineTrailer.h"
 #include "../consolePolicies/ConsoleFolderMap.h"
 #include "../../art/ArtPacks.h"
-#include "../../art/CoverShape.h"
 #include "../../art/MediaStore.h"
 #include "../../art/SteamMedia.h"
 #include "../../catalog/include/Catalog.h"
@@ -23,7 +22,6 @@ void ListScreen::trailerFrame(SDL_Renderer* r, int index, SDL_Rect box, bool wit
 
     ui::TrailerContext c;
     c.supported = true;
-    c.wide = Art::CurrentCoverShape() == Art::CoverShape::Wide;
     c.effectsOn = ui::EffectsOn();
     c.cardFocused = true;
     c.dialogOpen = modalOpen();

@@ -1,6 +1,8 @@
 #include "SearchGroups.h"
 
 #include <algorithm>
+#include <cctype>
+#include <sstream>
 #include <map>
 
 #include "../../ui/LayoutMath.h"
@@ -116,6 +118,31 @@ float ChipScroll(const std::vector<int>& widths, int gap, int index, int viewW, 
     for (int i = 0; i < index; ++i) start += widths[(size_t)i] + gap;
     const float maxScroll = (float)std::max(0, ChipsWidth(widths, gap) - viewW);
     return ui::RevealScroll((float)start, (float)widths[(size_t)index], (float)viewW, (float)peek, current, maxScroll);
+}
+
+}  // namespace SearchGroups
+
+namespace SearchGroups {
+
+std::vector<int> FilterOptions(const std::vector<std::string>& options, const std::string& text,
+                               const std::vector<std::string>& also) {
+    auto lower = [](std::string s) {
+        for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+        return s;
+    };
+    std::vector<std::string> words;
+    {
+        std::istringstream in(lower(text));
+        for (std::string w; in >> w;) words.push_back(w);
+    }
+    std::vector<int> out;
+    for (size_t i = 0; i < options.size(); ++i) {
+        const std::string o = lower(options[i] + (i < also.size() ? "\n" + also[i] : ""));
+        bool all = true;
+        for (const auto& w : words) all = all && o.find(w) != std::string::npos;
+        if (i == 0 || all) out.push_back((int)i);
+    }
+    return out;
 }
 
 }  // namespace SearchGroups

@@ -183,7 +183,7 @@ std::optional<Picked> PickUsable(const std::vector<Ranked>& ranked, const std::s
         if (ranked[i].source.url == tappedUrl) return std::nullopt;
         ++tries;
         GameDetails d = fetch(ranked[i].source);
-        if (!d.downloadUrl.empty() || (canVerify && !d.verifyUrl.empty())) return Picked{i, d};
+        if (HasDownload(d, canVerify)) return Picked{i, d};
     }
     return std::nullopt;
 }
@@ -204,6 +204,23 @@ GameDetails MergeDetails(const GameDetails& tapped, const GameDetails& best) {
     fill(m.language, tapped.language);
     if (m.fields.empty()) m.fields = tapped.fields;
     return m;
+}
+
+bool OneSite(const std::vector<Ranked>& ranked) {
+    if (ranked.size() < 2) return false;
+    for (const auto& r : ranked) if (r.source.site != ranked[0].source.site) return false;
+    return true;
+}
+
+std::pair<std::string, std::string> UploadRow(const std::string& title) {
+    const std::string dot = " \xC2\xB7 ";
+    const size_t at = title.find(dot);
+    if (at == std::string::npos) return {title, ""};
+    return {title.substr(0, at), title.substr(at + dot.size())};
+}
+
+bool HasDownload(const GameDetails& d, bool canVerify) {
+    return !d.downloadUrl.empty() || !d.torrentUrl.empty() || (canVerify && !d.verifyUrl.empty());
 }
 
 bool QueueStateCounts(Downloads::State state) {

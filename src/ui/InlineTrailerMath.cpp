@@ -30,11 +30,13 @@ long long RestTracker::RestedMs(long long nowMs) const {
 }
 
 static bool allowed(const TrailerContext& c) {
-    return c.supported && c.wide && c.effectsOn && c.cardFocused && !c.menuOpen && !c.dialogOpen && !c.backgrounded;
+    return c.supported && c.effectsOn && c.cardFocused && !c.menuOpen && !c.dialogOpen && !c.backgrounded;
 }
 
 bool ShouldLookUpTrailer(const TrailerContext& c) { return allowed(c) && c.restedMs >= kTrailerLookupMs; }
 
 bool ShouldShowTrailer(const TrailerContext& c) { return allowed(c) && c.hasTrailer && c.restedMs >= kTrailerRestMs; }
+
+int TrailerCard(bool pointerInUse, int focused, int hovered) { return pointerInUse ? hovered : focused; }
 
 }  // namespace ui

@@ -58,7 +58,7 @@ GameDetailsScreen::~GameDetailsScreen() {
     }
     if (placeholder_) SDL_DestroyTexture(placeholder_);
     for (auto* t : shots_) if (t) SDL_DestroyTexture(t);
-    for (SDL_Texture* t : {heroTex_, logoTex_, trailerThumb_}) if (t) SDL_DestroyTexture(t);
+    for (SDL_Texture* t : {heroTex_, logoTex_, trailerThumb_, ownCover_}) if (t) SDL_DestroyTexture(t);
     for (auto& [path, tex] : badgeTex_) if (tex) SDL_DestroyTexture(tex);
     if (cancelSound) {
         Mix_FreeChunk(cancelSound);
@@ -632,7 +632,16 @@ void GameDetailsScreen::startBest() {
     const std::string site = tappedSite_, url = tappedUrl_, title = listTitle_.empty() ? tapped_.title : listTitle_;
     const bool canVerify = Platform::CanVerifyInBrowser();
     std::thread([job, site, url, title, canVerify] {
-        const auto sources = Catalog::SourcesFor(site, url, title);
+        std::vector<Catalog::Source> sources;
+        if (auto scraper = Sites::Create(site))   // a site's own merged uploads (1337x), most seeded first
+            for (const ListItem& u : scraper->uploads(url))
+                sources.push_back({u.label, site, u.consoleName, u.downloadUrl, u.imagePath});
+        if (sources.size() > 1) {
+            auto tapped = std::find_if(sources.begin(), sources.end(), [&](const Catalog::Source& s) { return s.url == url; });
+            if (tapped != sources.end()) std::rotate(sources.begin(), tapped, tapped + 1);   // Rank keeps the tapped one first on ties
+        } else {
+            sources = Catalog::SourcesFor(site, url, title);
+        }
         auto ranked = Sources::Rank(sources, Downloads::AppSiteStats(), Sources::RegionOf(sources.front().title), canVerify);
         {
             std::lock_guard<std::mutex> lock(job->mutex);
@@ -669,7 +678,7 @@ void GameDetailsScreen::pollBest() {
     // A pick that lands after a download or check started is dropped.
     if (pickDone && pickIndex >= 0 && pickIndex < (int)ranked_.size() && Sources::SwitchAllowed(queuedState(), false, checkRunning())) {
         const bool canVerify = Platform::CanVerifyInBrowser();
-        if (!pickDetails.downloadUrl.empty() || (canVerify && !pickDetails.verifyUrl.empty())) {
+        if (Sources::HasDownload(pickDetails, canVerify)) {
             useSource(pickIndex, pickDetails, "your pick");
         } else {
             showDownloadPopup = true;
@@ -741,7 +750,8 @@ bool GameDetailsScreen::startMedia() {
     // An Epic game: its own store page first, else Steam's (by title, like any PC game).
     const bool epic = details.isStore && details.store.store == "epic";
     const std::string epicTitle = details.store.title.empty() ? title : details.store.title, epicId = details.store.id;
-    std::thread([job, key, title, epic, epicTitle, epicId] {
+    const std::string coverUrl = iconTexture ? "" : details.iconUrl;   // no cover from the list: the page's picture
+    std::thread([job, key, title, epic, epicTitle, epicId, coverUrl] {
         std::optional<Art::Media> m;
         if (epic)
             if (auto page = Stores::AppEpicPages().Find(epicTitle, epicId); page && (!page->media.shots.empty() || !page->media.trailer.empty()))
@@ -776,6 +786,11 @@ bool GameDetailsScreen::startMedia() {
             return img;
         };
 
+        if (!coverUrl.empty())
+            if (SDL_Surface* c = fetchImage(coverUrl)) {
+                std::lock_guard<std::mutex> lock(job->mutex);
+                job->cover = c;
+            }
         // 1. The top of the page first (Steam's wide art, big enough to show sharp, and the logo),
         //    both at once: the page shows them without waiting for the screenshots.
         SDL_Surface* hero = nullptr;
@@ -844,6 +859,11 @@ void GameDetailsScreen::pollMedia(SDL_Renderer* renderer) {
             SDL_FreeSurface(s);
         }
     std::lock_guard<std::mutex> lock(media_->mutex);
+    if (media_->cover) {   // shown as soon as it's here, before the rest of the media
+        if (!iconTexture && (ownCover_ = SDL_CreateTextureFromSurface(renderer, media_->cover))) iconTexture = ownCover_;
+        SDL_FreeSurface(media_->cover);
+        media_->cover = nullptr;
+    }
     if (!media_->done) return;
     media_->done = false;
     mediaInfo_ = media_->media;

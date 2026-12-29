@@ -1,5 +1,5 @@
 #pragma once
-// The one trailer that may play inside a game card (Android, Wide covers in the game grid).
+// The one trailer that may play inside a game card (the game grid, any cover shape: it fills the card).
 // A screen calls Want() every frame it draws the focused card with a trailer ready; MenuSystem::render
 // calls EndFrame() once the frame is drawn. The view shows when a request is new and hides on the first
 // frame with no request: focus moved, scrolled, a dialog opened, another screen on top (it stops

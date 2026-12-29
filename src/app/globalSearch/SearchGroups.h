@@ -32,6 +32,11 @@ struct Chip {
     std::string label;
 };
 std::vector<Chip> Chips(const std::vector<ConsoleGroup>& groups, const std::string& selected);
+// The Filters pickers' search field: the indexes of `options` to show for `text`. The first option
+// ("All consoles", "All sites") always; then each containing every typed word (any case), in the
+// option or in its other names (also[i], when given: "Game Boy" for "GB").
+std::vector<int> FilterOptions(const std::vector<std::string>& options, const std::string& text,
+                               const std::vector<std::string>& also = {});
 // The selected chip's index in `chips` (0, All consoles, when it isn't there).
 int ChipIndex(const std::vector<Chip>& chips, const std::string& selected);
 // The results of one console ("" = all of them), in their order.

@@ -4,6 +4,7 @@
 // from GamePage::LayoutFor (GamePageLayout.h) and ui::Layout(); everything sits above
 // ui::Layout().footerH (the hints, and the portrait tab bar) once scrolled to the end.
 #include <algorithm>
+#include <tuple>
 #include <cmath>
 #include <set>
 #include <sstream>
@@ -403,7 +404,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
                 picking = best_->pickBusy;
             }
             line = picking ? "Loading\xE2\x80\xA6" : "From " + ranked_[activeSource_].source.site +
-                   (fromReason_.empty() ? "" : " \xC2\xB7 " + fromReason_) + " \xC2\xB7 " + std::to_string(ranked_.size()) + " sources";
+                   (fromReason_.empty() ? "" : " \xC2\xB7 " + fromReason_) + " \xC2\xB7 " + std::to_string(ranked_.size()) +
+                   (Sources::OneSite(ranked_) ? " uploads" : " sources");
         }
         below += ui::space::s3;
         if (!line.empty()) {
@@ -487,6 +489,8 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
     auto detailsCard = [&]() {
         // Details card: who made it, and the rest of the facts (Portrait: two columns).
         std::vector<std::pair<std::string, std::string>> info;
+        if (details.showFields)   // a site's own facts first (1337x: seeders, leechers, uploader)
+            for (const auto& f : details.fields) info.push_back({f.label, f.value});
         if (mediaInfo_ && !mediaInfo_->developer.empty()) info.push_back({"Developer", mediaInfo_->developer});
         if (!details.publisher.empty()) info.push_back({"Publisher", details.publisher});
         if (!details.genre.empty() && !(mediaInfo_ && !mediaInfo_->genres.empty())) info.push_back({"Genre", details.genre});
@@ -641,7 +645,7 @@ void GameDetailsScreen::render(SDL_Renderer* renderer, TTF_Font* font) {
         const int ty = portrait ? P.topControlsY : ui::space::s5;
         if (portrait || TouchMode()) ui::Button(renderer, M, ty, ui::ButtonKind::Icon, Icon::ChevronLeft, "", false, kTapBack);
         if (portrait && sourcesRow) {
-            const std::string label = std::to_string(ranked_.size()) + " sources";
+            const std::string label = std::to_string(ranked_.size()) + (Sources::OneSite(ranked_) ? " uploads" : " sources");
             const int pw = ui::PillWidth(label, SDL_Color{0, 0, 0, 0}, Icon::Layers);
             const bool focused = focusRow_ == 0 && !actionIds_.empty() && actionIds_[actionIdx_] == 6;
             ui::Pill(renderer, W - M - pw, ty + (bh - kit.pillH) / 2, label, SDL_Color{0, 0, 0, 0}, Icon::Layers, focused, 6);
@@ -738,8 +742,10 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
     const int y = std::max(ui::kOverlayPillBottom + ui::space::s2, (SCREEN_H - L.footerH - h) / 2);
     DrawPanel(renderer, SDL_Rect{x, y, w, h}, ui::radius::xl);
     Touch::AddItem(SDL_Rect{x, y, w, h}, 8);   // the panel itself: nothing
-    DrawText(renderer, tf, "Sources", x + p, y + p, t.textPrimary);
-    DrawText(renderer, sf, Ellipsize(sf, "Best first: your region, sites that work, then your download speed", w - 2 * p),
+    const bool uploads = Sources::OneSite(ranked_);   // one site's uploads (1337x): name, size, seeders
+    DrawText(renderer, tf, uploads ? "Uploads" : "Sources", x + p, y + p, t.textPrimary);
+    DrawText(renderer, sf, Ellipsize(sf, uploads ? "Other uploads of this game on " + ranked_[0].source.site + ", most seeded first"
+                                                 : "Best first: your region, sites that work, then your download speed", w - 2 * p),
              x + p, y + p + TextHeight(tf) + ui::space::s1, loColor());
     // The list scrolls by pixels: a finger drags it (scrollBy), the D-pad keeps its row in view.
     const int maxScroll = std::max(0, n * step - rowGap - listH);
@@ -759,10 +765,14 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
     for (int i = first; i < n && i <= first + shown; ++i) {
         const Sources::Ranked& r = ranked_[i];
         const SDL_Rect row{listX, listArea.y + i * step - (int)pickerScrollPx_, listW, rowH};
-        std::string sub = r.source.title;
-        if (!r.region.empty()) sub += " \xC2\xB7 " + r.region;
-        sub += " \xC2\xB7 " + (stats.Known(r.source.site) ? speedText(stats.Speed(r.source.site)) + " for you" : std::string("not used yet"));
-        if (stats.Failures(r.source.site) > 0) sub += " \xC2\xB7 " + std::to_string(stats.Failures(r.source.site)) + " failed";
+        std::string head = r.source.site, sub = r.source.title;
+        if (uploads) {
+            std::tie(head, sub) = Sources::UploadRow(r.source.title);
+        } else {
+            if (!r.region.empty()) sub += " \xC2\xB7 " + r.region;
+            sub += " \xC2\xB7 " + (stats.Known(r.source.site) ? speedText(stats.Speed(r.source.site)) + " for you" : std::string("not used yet"));
+            if (stats.Failures(r.source.site) > 0) sub += " \xC2\xB7 " + std::to_string(stats.Failures(r.source.site)) + " failed";
+        }
         // Tags on the right (Best, In use); the text keeps clear of them.
         std::vector<std::pair<std::string, bool>> tags;   // label, accent
         if (i == 0) tags.push_back({"Best", true});
@@ -771,7 +781,7 @@ void GameDetailsScreen::renderPicker(SDL_Renderer* renderer) {
         for (const auto& tg : tags) tagsW += ui::ChipWidth(tg.first) + ui::space::s2;
         const int inset = ui::ListRowTextInset(rowH);
         const int textW = row.w - 2 * inset - tagsW;
-        ui::ListRow(renderer, row, nullptr, Ellipsize(styleFont(ui::Style::Body, Weight::Bold), r.source.site, textW),
+        ui::ListRow(renderer, row, nullptr, Ellipsize(styleFont(ui::Style::Body, Weight::Bold), head, textW),
                     Ellipsize(sf, sub, textW), {}, -1, i == pickerFocus_, -1);
         int cx = row.x + row.w - inset;
         for (auto it = tags.rbegin(); it != tags.rend(); ++it) {

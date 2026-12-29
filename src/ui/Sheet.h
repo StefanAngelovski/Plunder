@@ -12,12 +12,13 @@ namespace ui {
 // contentH: the height the content under the title wants. Returns where the content goes:
 // shorter than contentH when the screen is (the caller scrolls or shows fewer rows). Blocks
 // touches to what's under it; a tap outside the panel registers outsideTouchId (>= 0), on
-// the panel's empty parts panelTouchId (>= 0).
+// the panel's empty parts panelTouchId (>= 0). lift: raise the panel's bottom this much above
+// the footer (a keyboard docked under it); a lifted Portrait sheet gets rounded bottom corners.
 SDL_Rect Sheet(SDL_Renderer* renderer, const std::string& title, const std::string& subtitle, int contentH,
-               int outsideTouchId, int panelTouchId);
+               int outsideTouchId, int panelTouchId, int lift = 0);
 // Where Sheet's panel would be for that content (the same maths, nothing drawn), and the
 // padding inside it (the content is the panel less SheetPad() on each side).
-SDL_Rect SheetPanel(const std::string& subtitle, int contentH);
+SDL_Rect SheetPanel(const std::string& subtitle, int contentH, int lift = 0);
 int SheetPad();
 
 // The content's rows: a field row's height and the gap between rows.

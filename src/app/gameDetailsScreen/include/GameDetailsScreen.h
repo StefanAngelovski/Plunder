@@ -134,7 +134,9 @@ class GameDetailsScreen : public Screen {
             std::string heroUrl;               // the URL it came from
             SDL_Surface* logo = nullptr;       // Steam: the game's logo
             SDL_Surface* trailerThumb = nullptr;   // YouTube: the video's thumbnail
+            SDL_Surface* cover = nullptr;      // the page's own picture, when the list had none (1337x)
             ~MediaJob() {
+                if (cover) SDL_FreeSurface(cover);
                 if (trailerThumb) SDL_FreeSurface(trailerThumb);
                 for (auto* s : shots) if (s) SDL_FreeSurface(s);
                 if (hero) SDL_FreeSurface(hero);
@@ -143,6 +145,7 @@ class GameDetailsScreen : public Screen {
         };
         std::shared_ptr<MediaJob> media_ = std::make_shared<MediaJob>();
         bool mediaStarted_ = false;
+        SDL_Texture* ownCover_ = nullptr;   // iconTexture when the page loaded it (MediaJob::cover)
         std::optional<Art::Media> mediaInfo_;
         SDL_Texture* shots_[kMaxShots] = {};
         std::string shotCaptions_[kMaxShots];

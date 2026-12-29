@@ -34,11 +34,11 @@ int SheetPad() {
     return c == SizeClass::Compact || c == SizeClass::Portrait ? space::s5 : space::s6;
 }
 
-SDL_Rect SheetPanel(const std::string& subtitle, int contentH) {
+SDL_Rect SheetPanel(const std::string& subtitle, int contentH, int lift) {
     const LayoutInfo& L = Layout();
     const int p = pad();
     const int top = kOverlayPillBottom + space::s2;   // below the downloads pill (a tall sheet ran under it)
-    const int bottom = SCREEN_H - L.footerH;
+    const int bottom = std::max(top, SCREEN_H - L.footerH - std::max(0, lift));
     const int w = portrait() ? SCREEN_W : std::min(SCREEN_W - 2 * L.marginX, L.cls == SizeClass::TV ? 860 : 680);
     const int h = std::min(bottom - top, p + headH(subtitle) + std::max(0, contentH) + p);
     // Landscape: centred over the area above the footer; Portrait: resting on the footer.
@@ -47,14 +47,14 @@ SDL_Rect SheetPanel(const std::string& subtitle, int contentH) {
 }
 
 SDL_Rect Sheet(SDL_Renderer* r, const std::string& title, const std::string& subtitle, int contentH, int outsideTouchId,
-               int panelTouchId) {
+               int panelTouchId, int lift) {
     const LayoutInfo& L = Layout();
     DrawScrim(r);
     Touch::Block();
     if (outsideTouchId >= 0) Touch::AddItem(SDL_Rect{0, 0, SCREEN_W, SCREEN_H}, outsideTouchId);
-    const SDL_Rect panel = SheetPanel(subtitle, contentH);
+    const SDL_Rect panel = SheetPanel(subtitle, contentH, lift);
     const int rad = radius::xl;
-    if (portrait()) {
+    if (portrait() && lift <= 0) {
         // A bottom sheet: square bottom corners, cut where the footer starts.
         ClipTo(r, SDL_Rect{0, panel.y - space::s6, SCREEN_W, panel.h + space::s6}, SDL_Rect{0, 0, SCREEN_W, SCREEN_H - L.footerH});
         DrawPanel(r, SDL_Rect{panel.x, panel.y, panel.w, panel.h + rad}, rad);

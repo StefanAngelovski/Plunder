@@ -15,9 +15,14 @@
 // Resilience: if a console fails or returns far fewer games than in the
 // previous catalog (site blocked us, network trouble), its previous entries
 // are kept instead, so one bad run never wipes data.
+//
+// 1337x shows a check to servers like the workflow's, so it isn't crawled here: its entries
+// come from a crawl run in the app (PLUNDER_CRAWL_1337X, see src/catalog/SiteCrawl.h) and are
+// carried over from the previous catalog unchanged.
 
 #include "scraper/Sites.h"
 #include "scraper/Vimm/include/VimmScraper.h"
+#include "scraper/X1337/include/X1337Scraper.h"
 #include "scraper/engine/Blacklist.h"
 
 #include <atomic>
@@ -67,7 +72,8 @@ Previous loadPrevious(const std::string& path) {
         std::string part;
         while (std::getline(ss, part, '\t')) f.push_back(part);
         if (line[0] == 'C' && f.size() >= 4) { g_prevLabels[{f[1], f[3]}] = f[2]; prev[{f[1], f[3]}]; }
-        if (line[0] == 'G' && f.size() >= 6) prev[{f[1], f[2]}].push_back({f[3], f[4], f[5]});
+        // A game with no picture ends in an empty field, which getline doesn't return.
+        if (line[0] == 'G' && f.size() >= 5) prev[{f[1], f[2]}].push_back({f[3], f[4], f.size() > 5 ? f[5] : ""});
     }
     return prev;
 }
@@ -186,6 +192,24 @@ int main(int argc, char** argv) {
             totalGames += games.size();
             ++totalConsoles;
         }
+    }
+
+    // Sites crawled elsewhere: keep their consoles and games as they were.
+    for (const std::string& id : {std::string(X1337Scraper::kId)}) {
+        bool crawled = false;
+        for (auto& site : sites) crawled = crawled || site.id == id;
+        if (crawled) continue;
+        size_t before = totalGames;
+        for (auto& kv : prev) {
+            if (kv.first.first != id) continue;
+            auto lbl = g_prevLabels.find(kv.first);
+            body << "C\t" << id << "\t" << (lbl != g_prevLabels.end() ? lbl->second : kv.first.second)
+                 << "\t" << kv.first.second << "\n";
+            for (auto& g : kv.second)
+                body << "G\t" << id << "\t" << kv.first.second << "\t" << g.title << "\t" << g.url << "\t" << g.image << "\n";
+            totalGames += kv.second.size(); ++totalConsoles; ++reused;
+        }
+        std::fprintf(stderr, "== %s: %zu games carried over (crawled in the app, not here)\n", id.c_str(), totalGames - before);
     }
 
     std::ofstream f(out, std::ios::binary);

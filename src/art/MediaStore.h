@@ -25,6 +25,7 @@ struct Media {
     std::string summary, genres, developer;
     std::string trailerThumb;            // the trailer's picture when it isn't on YouTube (Epic), "" none
     std::string source;                  // the store the pictures are from: "Epic Games" ("" = Steam / libretro)
+    long long steamAppId = 0;            // Steam: the game found (its store art, SteamCoverUrl)
 };
 
 class MediaStore {

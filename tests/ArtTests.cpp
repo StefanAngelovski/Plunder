@@ -552,6 +552,27 @@ void testSteamMedia() {
     check(again && again->shots == m->shots && again->trailer == m->trailer && urls.size() == 2, "steam: cached (same game, other title)");
     check(again && again->heroUrls == m->heroUrls && again->logoUrl == m->logoUrl && again->summary == m->summary &&
           again->genres == m->genres && again->developer == m->developer, "steam: cached page details");
+    check(m && m->steamAppId == 1030300 && again && again->steamAppId == 1030300, "steam: the app id, fresh and cached");
+    // The portrait cover: its real (hashed) file from the store's items service.
+    const std::string items = R"({"response":{"store_items":[{"appid":3650210,"assets":{"asset_url_format":"steam/apps/3650210/${FILENAME}?t=1795627082","header":"3dd3/header.jpg","library_capsule":"1784/library_capsule.jpg","library_capsule_2x":"1784/library_capsule_2x.jpg"}}]}})";
+    check(Art::SteamParseCover(items) == "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3650210/1784/library_capsule_2x.jpg?t=1795627082",
+          "steam cover: the 2x library capsule", Art::SteamParseCover(items));
+    check(Art::SteamParseCover(R"({"response":{"store_items":[{"appid":5,"assets":{"asset_url_format":"steam/apps/5/${FILENAME}","library_capsule":"a/library_capsule.jpg"}}]}})") ==
+          "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5/a/library_capsule.jpg", "steam cover: 1x when no 2x");
+    check(Art::SteamParseCover(R"({"response":{"store_items":[{"appid":5,"assets":{"asset_url_format":"steam/apps/5/${FILENAME}","header":"h.jpg"}}]}})").empty(),
+          "steam cover: none without a library capsule");
+    check(Art::SteamParseCover("nope").empty(), "steam cover: not json");
+    std::vector<std::string> coverUrls;
+    Art::SteamMedia covers(root, [&](const std::string& url) -> std::optional<std::string> {
+        coverUrls.push_back(url);
+        return url.find("3650210") != std::string::npos ? std::optional<std::string>(items) : std::optional<std::string>(R"({"response":{}})");
+    }, [&] { return now; });
+    check(covers.Cover(3650210).find("library_capsule_2x.jpg") != std::string::npos && coverUrls.size() == 1 &&
+          coverUrls[0].find("IStoreBrowseService/GetItems") != std::string::npos && coverUrls[0].find("3650210") != std::string::npos, "steam cover: fetched",
+          coverUrls.empty() ? "" : coverUrls[0]);
+    check(covers.Cover(3650210).find("library_capsule_2x.jpg") != std::string::npos && coverUrls.size() == 1, "steam cover: cached");
+    check(covers.Cover(77).empty() && covers.Cover(77).empty() && coverUrls.size() == 2, "steam cover: none, cached too");
+    check(covers.Cover(0).empty() && coverUrls.size() == 2, "steam cover: no app, no request");
     check(!steam.Find("Nothing Like It") && urls.size() == 3, "steam: not on Steam");
     check(!steam.Find("Nothing Like It") && urls.size() == 3, "steam: not on Steam, cached");
     online = false;

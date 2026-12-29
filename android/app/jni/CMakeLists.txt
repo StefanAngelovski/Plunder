@@ -92,3 +92,10 @@ target_link_libraries(main PRIVATE
     ${DEPS_LIB}/lib/libarchive.a ${DEPS_LIB}/lib/libcurl.a ${DEPS_LIB}/lib/libssl.a ${DEPS_LIB}/lib/libcrypto.a
     ${DEPS_LIB}/lib/liblzma.a ${DEPS_LIB}/lib/libbz2.a ${DEPS_LIB}/lib/libz.a
     log android)
+# Torrents, when the image has libtorrent (android/build-libtorrent.sh): the definitions it was
+# built with, and the library ahead of the OpenSSL it uses.
+if(EXISTS ${DEPS_LIB}/lib/libtorrent-rasterbar.a)
+    file(STRINGS ${DEPS_LIB}/lib/libtorrent-defines.txt TORRENT_DEFINES)
+    target_compile_definitions(main PRIVATE PLUNDER_TORRENT ${TORRENT_DEFINES})
+    target_link_libraries(main PRIVATE ${DEPS_LIB}/lib/libtorrent-rasterbar.a ${DEPS_LIB}/lib/libssl.a ${DEPS_LIB}/lib/libcrypto.a)
+endif()

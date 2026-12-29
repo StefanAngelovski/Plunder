@@ -655,6 +655,52 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
     return true;
 }
 
+// A whole site's check (1337x): the same web view, its own result (nativeSiteChecked).
+std::mutex g_siteCheckMutex;
+bool g_siteCheckReady = false;
+bool g_siteCheckPassed = false;
+std::string g_siteCheckCookies;
+std::string g_siteCheckAgent;
+
+void PassSiteCheck(const std::string& url, const std::string& barTitle) {
+    {
+        std::lock_guard<std::mutex> lock(g_siteCheckMutex);
+        g_siteCheckReady = false;
+        g_siteCheckPassed = false;
+        g_siteCheckCookies.clear();
+        g_siteCheckAgent.clear();
+    }
+    bool shown = false;
+    if (JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv())) {
+        jclass cls = env->FindClass("io/github/stefanangelovski/plunder/PlunderActivity");
+        jmethodID m = cls ? env->GetStaticMethodID(cls, "passSiteCheck", "(Ljava/lang/String;Ljava/lang/String;)Z") : nullptr;
+        if (m) {
+            jstring ju = env->NewStringUTF(url.c_str()), jt = env->NewStringUTF(barTitle.c_str());
+            shown = env->CallStaticBooleanMethod(cls, m, ju, jt);
+            env->DeleteLocalRef(ju);
+            env->DeleteLocalRef(jt);
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (cls) env->DeleteLocalRef(cls);
+    }
+    if (!shown) {   // no web view: closed, not passed
+        std::lock_guard<std::mutex> lock(g_siteCheckMutex);
+        g_siteCheckReady = true;
+    }
+}
+
+bool TakeSiteCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    std::lock_guard<std::mutex> lock(g_siteCheckMutex);
+    if (!g_siteCheckReady) return false;
+    g_siteCheckReady = false;
+    cookies = g_siteCheckCookies;
+    userAgent = g_siteCheckAgent;
+    passed = g_siteCheckPassed;
+    g_siteCheckCookies.clear();
+    g_siteCheckAgent.clear();
+    return true;
+}
+
 std::atomic<bool> g_openDownloads{false};
 std::atomic<bool> g_guide{false};
 
@@ -790,7 +836,7 @@ bool TakePickedFolder(std::string&, std::string&, bool&) { return false; }
 // an empty result. Main thread (the screens' update).
 namespace {
 struct CheckResult { bool ready = false, passed = false; std::string cookies, userAgent; };
-CheckResult g_verify, g_hostCheck;
+CheckResult g_verify, g_hostCheck, g_siteCheck;
 
 // Each check keeps its own "already reported" flag: a check that replaces an open one reports
 // the old one closed (as Android does) without that touching the new one. A late result closes
@@ -842,6 +888,18 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
     g_hostCheck = CheckResult{};
     return true;
 }
+
+void PassSiteCheck(const std::string& url, const std::string& barTitle) {
+    openCheck(url, barTitle, WebPages::kHostPassedJs, g_siteCheck);
+}
+bool TakeSiteCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    if (!g_siteCheck.ready) return false;
+    cookies = g_siteCheck.cookies;   // in memory only (SiteCheck's session)
+    userAgent = g_siteCheck.userAgent;
+    passed = g_siteCheck.passed;
+    g_siteCheck = CheckResult{};
+    return true;
+}
 #elif defined(PLUNDER_PLATFORM_WINDOWS)
 // FuckingFast's check in the built-in browser (WinWeb), as on Linux: the page opens over the
 // app; once it shows it's past the check (WebPages::kHostPassedJs), its cookies come back and it
@@ -849,18 +907,16 @@ bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& pas
 // that browser through). Closed first, or no WebView2: an empty result. Main thread.
 namespace {
 struct HostCheck { bool ready = false, passed = false; std::string cookies, userAgent; };
-HostCheck g_hostCheck;
-}  // namespace
+HostCheck g_hostCheck, g_siteCheck;
 
-bool CanVerifyInBrowser() { return false; }   // Vimm's check: not on Windows yet
-void VerifyInBrowser(const std::string&) {}
-bool TakeVerifyResult(std::string&) { return false; }
-
-void PassHostCheck(const std::string& url) {
-    g_hostCheck = HostCheck{};
-    HostCheck* out = &g_hostCheck;
+// The check's page over the app; once past the check its cookies come back and it hides, kept
+// loaded: FuckingFast's file links and 1337x's pages are fetched by that page (Cloudflare lets
+// only that browser through). Closed first, or no WebView2: an empty result.
+void openHostCheck(const std::string& url, const std::string& barTitle, HostCheck& result) {
+    result = HostCheck{};
+    HostCheck* out = &result;
     auto done = std::make_shared<bool>(false);
-    WinWeb::OpenUrl(url, "Checking FuckingFast \u2014 this usually passes by itself",
+    WinWeb::OpenUrl(url, barTitle,
         [out, done] {
             const int page = WinWeb::PageId();
             WinWeb::RunJs(WebPages::kHostPassedJs, [out, done, page](const std::string& r) {
@@ -869,7 +925,7 @@ void PassHostCheck(const std::string& url) {
                 const std::string ua = WinWeb::UserAgent();
                 WinWeb::Cookies([out, ua, page](const std::string& cookies) {
                     *out = HostCheck{true, true, cookies, ua};
-                    if (WinWeb::PageId() == page) WinWeb::Close(true);   // kept for the file links
+                    if (WinWeb::PageId() == page) WinWeb::Close(true);   // kept for the fetches
                 });
             });
         },
@@ -879,13 +935,30 @@ void PassHostCheck(const std::string& url) {
             *out = HostCheck{true, false, "", ""};
         });
 }
-bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
-    if (!g_hostCheck.ready) return false;
-    cookies = g_hostCheck.cookies;   // in memory only (FuckingFast::SetSession)
-    userAgent = g_hostCheck.userAgent;
-    passed = g_hostCheck.passed;
-    g_hostCheck = HostCheck{};
+
+bool takeHostCheck(HostCheck& result, std::string& cookies, std::string& userAgent, bool& passed) {
+    if (!result.ready) return false;
+    cookies = result.cookies;   // in memory only
+    userAgent = result.userAgent;
+    passed = result.passed;
+    result = HostCheck{};
     return true;
+}
+}  // namespace
+
+bool CanVerifyInBrowser() { return false; }   // Vimm's check: not on Windows yet
+void VerifyInBrowser(const std::string&) {}
+bool TakeVerifyResult(std::string&) { return false; }
+
+void PassHostCheck(const std::string& url) {
+    openHostCheck(url, "Checking FuckingFast \u2014 this usually passes by itself", g_hostCheck);
+}
+bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    return takeHostCheck(g_hostCheck, cookies, userAgent, passed);
+}
+void PassSiteCheck(const std::string& url, const std::string& barTitle) { openHostCheck(url, barTitle, g_siteCheck); }
+bool TakeSiteCheckResult(std::string& cookies, std::string& userAgent, bool& passed) {
+    return takeHostCheck(g_siteCheck, cookies, userAgent, passed);
 }
 #else
 bool CanVerifyInBrowser() { return false; }
@@ -894,6 +967,8 @@ bool TakeVerifyResult(std::string&) { return false; }
 
 void PassHostCheck(const std::string&) {}
 bool TakeHostCheckResult(std::string&, std::string&, bool&) { return false; }
+void PassSiteCheck(const std::string&, const std::string&) {}
+bool TakeSiteCheckResult(std::string&, std::string&, bool&) { return false; }
 #endif
 
 void DownloadsChanged(int, int, const std::string&) {}
@@ -1031,5 +1106,15 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_Plunde
     Platform::g_hostCheckAgent = Platform::fromJava(env, userAgent);
     Platform::g_hostCheckPassed = !Platform::g_hostCheckAgent.empty();
     Platform::g_hostCheckReady = true;
+}
+
+// PlunderActivity.nativeSiteChecked (Java, UI thread): the same for a whole site's check (1337x).
+extern "C" JNIEXPORT void JNICALL Java_io_github_stefanangelovski_plunder_PlunderActivity_nativeSiteChecked(
+        JNIEnv* env, jclass, jstring cookies, jstring userAgent) {
+    std::lock_guard<std::mutex> lock(Platform::g_siteCheckMutex);
+    Platform::g_siteCheckCookies = Platform::fromJava(env, cookies);
+    Platform::g_siteCheckAgent = Platform::fromJava(env, userAgent);
+    Platform::g_siteCheckPassed = !Platform::g_siteCheckAgent.empty();
+    Platform::g_siteCheckReady = true;
 }
 #endif

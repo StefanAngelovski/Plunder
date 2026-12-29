@@ -77,6 +77,8 @@ int ZoomStep(int percent, int delta);
 int ZoomIndex(int percent);
 // Pixels per unit at 100% on a monitor displayH pixels tall: 1 up to 1440, then in proportion.
 float DesktopBaseScale(int displayH);
+// A PC window's first size for a screen whose usable area is usableW x usableH pixels.
+void DesktopWindowSize(int usableW, int usableH, int& w, int& h);
 // A PC window's canvas: basePpu * zoom / 100 pixels per unit, the window's shape. Never under 540
 // units tall (a small window zooms out to fit) nor over 4000 wide (SDL letterboxes the rest).
 Canvas DesktopCanvas(int pxW, int pxH, float basePpu, int zoomPercent);

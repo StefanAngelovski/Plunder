@@ -90,7 +90,10 @@ std::string TrailerPage(const std::string& url, const std::string& youtubeId, bo
     const std::string fit = inline_ ? "cover" : "contain";
     std::string style = "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}"
                         "iframe,video{position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;display:block;"
-                        "object-fit:" + fit + ";background:#000" + (inline_ ? ";pointer-events:none" : "") + "}</style>";
+                        "object-fit:" + fit + ";background:#000" + (inline_ ? ";pointer-events:none" : "") + "}" +
+                        // On a card (any shape) the YouTube frame covers it, as object-fit:cover does a video.
+                        (inline_ ? "iframe{left:50%;top:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%)}" : "") +
+                        "</style>";
     const std::string playing = "window.webkit.messageHandlers.plunder.postMessage('playing')";
     std::string body;
     if (!youtubeId.empty()) {

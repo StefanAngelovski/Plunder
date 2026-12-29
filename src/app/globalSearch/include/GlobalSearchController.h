@@ -12,6 +12,7 @@
 #include "../../../model/ListItem.h"
 #include "../../../utils/include/UiUtils.h"
 #include "../../screenListing/include/OnscreenKeyboard.h"
+#include "../../screenListing/include/SearchBar.h"
 #include "../SearchGroups.h"
 
 // A merged catalog result as a list item: the shown listing opens, "N sites" badge.
@@ -132,7 +133,8 @@ private:
     std::string site() const;
     void openFilters();
     void openPulldown();
-    void choose(int option);
+    void choose(int shown);   // a row of the shown (filtered) options
+    void closePulldown();
     std::vector<std::string> consoleOptions() const;
     std::vector<std::string> siteOptions() const;
     static const std::vector<std::string>& sortOptions();
@@ -164,7 +166,12 @@ private:
     int sheetFocus_ = 0;          // 0 console, 1 site, 2 sort, 3 show, 4 live search, 5 done
     bool pulldown_ = false;
     int pullIdx_ = 0;
-    std::vector<std::string> pullOptions_;
+    std::vector<std::string> pullOptions_;   // the options shown (filtered by pullSearch_)
+    std::vector<std::string> pullAll_;       // every option of the open field
+    std::vector<std::string> pullAlso_;      // other names of pullAll_[i] the search finds ("Game Boy" for GB)
+    std::vector<int> pullMap_;               // pullOptions_[i] is pullAll_[pullMap_[i]]
+    std::unique_ptr<SearchBar> pullSearch_;  // Console and Site: a field narrowing the list
+    void filterPulldown();
     ui::SheetScroll pullScroll_;   // the open list's scroll
     bool sortSegmented_ = false;  // Sort's options fit side by side (Segmented; set while drawing)
 

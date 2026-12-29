@@ -64,6 +64,7 @@ std::string SiteLine(const std::string& siteId, size_t consoles, size_t games) {
     if (siteId == "EA" || siteId == "Ubisoft") return "PC store \xC2\xB7 your games";
     if (consoles > 0) return ConsolesText(consoles) + (games > 0 ? " \xC2\xB7 " + GamesText(games) : "");
     if (siteId == "FitGirl") return "Windows game repacks";   // FitGirlScraper::kId
+    if (siteId == "1337x") return "Game torrents";            // X1337Scraper::kId
     if (siteId == "Internet Archive") return "Archive.org collections";
     return "Retro game ROMs";
 }

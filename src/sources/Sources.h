@@ -38,6 +38,15 @@ struct Ranked {
 std::vector<Ranked> Rank(const std::vector<Catalog::Source>& sources, const Downloads::SiteStats& stats,
                          const std::string& preferredRegion, bool canVerify);
 
+// Whether every source is on the same site (one site's uploads of the game, as 1337x's are).
+bool OneSite(const std::vector<Ranked>& ranked);
+// An upload's picker row from its title "Name · size · seeders": {name, the rest}.
+std::pair<std::string, std::string> UploadRow(const std::string& title);
+
+// Whether a game page can be downloaded: a link, a torrent, or a human check where this device can
+// do one (canVerify).
+bool HasDownload(const GameDetails& d, bool canVerify);
+
 struct Picked {
     size_t index = 0;      // into the ranked list
     GameDetails details;   // that source's game page

@@ -57,4 +57,8 @@ RUN T=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin && \
     /tmp/build-deps.sh /deps/arm64 aarch64-linux-android "android-arm64 -D__ANDROID_API__=$ANDROID_API" && \
     rm /tmp/build-deps.sh
 
+# --- Torrents: Boost headers + libtorrent-rasterbar (arm64, against the OpenSSL above) --------
+COPY android/build-libtorrent.sh /tmp/build-libtorrent.sh
+RUN /tmp/build-libtorrent.sh /deps/arm64 && rm /tmp/build-libtorrent.sh
+
 WORKDIR /app

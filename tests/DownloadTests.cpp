@@ -17,6 +17,7 @@
 #include "downloads/DownloadQueue.h"
 #include "downloads/GameParts.h"
 #include "net/FuckingFast.h"
+#include "net/SiteCheck.h"
 #include "utils/include/Archive.h"
 #include "app/libraryScreen/LibraryModel.h"
 #include "torrent/Engine.h"
@@ -1654,6 +1655,131 @@ void testUnpackTogether() {
     }
 }
 
+void testSiteCheck() {
+    std::printf("site check: pages behind a check the user passes\n");
+    using SiteCheck::Outcome;
+    check(SiteCheck::Judge(200, "<html><title>Download mario Torrents | 1337x</title>") == Outcome::Page, "sc: a page");
+    check(SiteCheck::Judge(403, "<title>Just a moment...</title>") == Outcome::NeedsCheck, "sc: 403 check page");
+    check(SiteCheck::Judge(200, "<html><head><title>Just a moment...</title>") == Outcome::NeedsCheck, "sc: check page with 200");
+    check(SiteCheck::Judge(403, "") == Outcome::NeedsCheck, "sc: bare 403");
+    check(SiteCheck::Judge(0, "") == Outcome::Failed, "sc: no answer");
+    check(SiteCheck::Judge(404, "not found") == Outcome::Failed, "sc: other error");
+
+    // Windows: the page is fetched by the browser itself and posted back.
+    const std::string js = SiteCheck::PageScript("https://1337x.to/sub/82/1/", 7);
+    check(js.find("fetch(\"https://1337x.to/sub/82/1/\"") != std::string::npos, "sc: script fetches the url", js);
+    check(js.find("credentials:'include'") != std::string::npos && js.find("kind:'page'") != std::string::npos, "sc: script sends it back", js);
+    check(SiteCheck::PageScript("https://1337x.to/\"x", 1).find("\\\"x") != std::string::npos, "sc: url quoted");
+    SiteCheck::PageAnswer pa;
+    check(SiteCheck::ParsePageAnswer("{\"id\":7,\"kind\":\"page\",\"status\":200,\"body\":\"<html>\\u00e9</html>\"}", pa), "sc: answer read");
+    checkNum(pa.id, 7, "sc: answer id");
+    checkNum(pa.status, 200, "sc: answer status");
+    checkEq(pa.body, "<html>\xC3\xA9</html>", "sc: answer body");
+    check(SiteCheck::ParsePageAnswer("{\"id\":8,\"kind\":\"page\",\"status\":0,\"error\":\"TypeError\"}", pa) && pa.error == "TypeError" && pa.body.empty(), "sc: error answer");
+    check(!SiteCheck::ParsePageAnswer("{\"id\":3,\"status\":200,\"redirect\":\"\"}", pa), "sc: FuckingFast's answer isn't one");
+    check(!SiteCheck::ParsePageAnswer("nope", pa), "sc: not json");
+
+    // A pretend browser: the test plays the main thread (Pump) and the user (passes or closes).
+    struct World {
+        std::mutex m;
+        int opened = 0;
+        std::string openedUrl, openedTitle;
+        bool ended = false, passResult = false;
+        std::vector<std::string> gets;   // "url|cookies"
+        std::string goodCookies = "cf_clearance=ok";
+    };
+    auto w = std::make_shared<World>();
+    SiteCheck::Gate::Hooks hooks;
+    hooks.openCheck = [w](const std::string& url, const std::string& title) {
+        std::lock_guard<std::mutex> l(w->m);
+        ++w->opened; w->openedUrl = url; w->openedTitle = title; w->ended = false;
+    };
+    hooks.takeCheck = [w](SiteCheck::Session& out) {
+        std::lock_guard<std::mutex> l(w->m);
+        if (!w->ended) return false;
+        w->ended = false;
+        out = SiteCheck::Session{w->passResult, w->passResult ? w->goodCookies : "", w->passResult ? "UA/1" : ""};
+        return true;
+    };
+    hooks.get = [w](const std::string& url, const SiteCheck::Session& s, long& status, std::string& body) {
+        std::lock_guard<std::mutex> l(w->m);
+        w->gets.push_back(url + "|" + s.cookies);
+        if (s.passed && s.cookies == w->goodCookies && s.userAgent == "UA/1") { status = 200; body = "<title>Games | 1337x</title>" + url; }
+        else { status = 403; body = "<title>Just a moment...</title>"; }
+    };
+    long long clock = 0;
+    SiteCheck::Gate gate(hooks);
+    gate.SetClock([&clock] { return clock; });
+    // Runs Fetch on its own thread while the test pumps; `user` is what the user does once the check is open.
+    auto run = [&](const std::string& url, std::function<void()> user) {
+        std::string got;
+        std::atomic<bool> done{false};
+        int before;
+        { std::lock_guard<std::mutex> l(w->m); before = w->opened; }
+        std::thread t([&] { got = gate.Fetch(url, "https://1337x.to/", "Checking 1337x"); done = true; });
+        bool acted = false;
+        for (int i = 0; i < 2000 && !done; ++i) {
+            gate.Pump();
+            bool open;   // this call's check, not an earlier one
+            { std::lock_guard<std::mutex> l(w->m); open = w->opened > before && !w->ended; }
+            if (open && !acted && user) { acted = true; user(); }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        t.join();
+        return got;
+    };
+    auto userPasses = [w] { std::lock_guard<std::mutex> l(w->m); w->passResult = true; w->ended = true; };
+    auto userCloses = [w] { std::lock_guard<std::mutex> l(w->m); w->passResult = false; w->ended = true; };
+
+    // No session: the check opens on the main thread, the user passes it, the page comes.
+    std::string page = run("https://1337x.to/sub/82/1/", userPasses);
+    check(page.find("/sub/82/1/") != std::string::npos, "sc: page after the check", page);
+    checkNum(w->opened, 1, "sc: one check opened");
+    checkEq(w->openedUrl, "https://1337x.to/", "sc: check url");
+    checkEq(w->openedTitle, "Checking 1337x", "sc: check title");
+    check(gate.HasSession(), "sc: session kept");
+    // With the session: straight to the page, no check.
+    page = run("https://1337x.to/sub/82/2/", nullptr);
+    check(page.find("/sub/82/2/") != std::string::npos, "sc: session reused", page);
+    checkNum(w->opened, 1, "sc: no new check");
+    // The site stops taking the session: dropped, the check again, then the page.
+    { std::lock_guard<std::mutex> l(w->m); w->goodCookies = "cf_clearance=new"; }
+    // The new check's cookies are the new good ones.
+    page = run("https://1337x.to/sub/82/3/", userPasses);
+    check(page.find("/sub/82/3/") != std::string::npos, "sc: page after a second check", page);
+    checkNum(w->opened, 2, "sc: refused session: one more check");
+    // The user closes the check: nothing, and no new check right away (fetches queued behind it).
+    gate.ClearSession();
+    page = run("https://1337x.to/sub/82/4/", userCloses);
+    check(page.empty(), "sc: closed: no page");
+    checkNum(w->opened, 3, "sc: that check");
+    check(!gate.HasSession(), "sc: no session");
+    page = run("https://1337x.to/sub/82/5/", nullptr);
+    check(page.empty(), "sc: within the cooldown: nothing");
+    checkNum(w->opened, 3, "sc: within the cooldown: no check");
+    clock += 5000;   // later: opening the list again asks again
+    page = run("https://1337x.to/sub/82/6/", userPasses);
+    check(page.find("/sub/82/6/") != std::string::npos, "sc: after the cooldown: check, page", page);
+    checkNum(w->opened, 4, "sc: after the cooldown: a check");
+    // Two scrapers at once with no session: one check for both.
+    gate.ClearSession();
+    std::string a, b;
+    std::atomic<int> finished{0};
+    std::thread ta([&] { a = gate.Fetch("https://1337x.to/a/", "https://1337x.to/", "Checking 1337x"); ++finished; });
+    std::thread tb([&] { b = gate.Fetch("https://1337x.to/b/", "https://1337x.to/", "Checking 1337x"); ++finished; });
+    bool acted = false;
+    for (int i = 0; i < 2000 && finished < 2; ++i) {
+        gate.Pump();
+        bool open;
+        { std::lock_guard<std::mutex> l(w->m); open = w->opened > 4 && !w->ended; }
+        if (open && !acted) { acted = true; std::this_thread::sleep_for(std::chrono::milliseconds(20)); userPasses(); }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ta.join(); tb.join();
+    check(a.find("/a/") != std::string::npos && b.find("/b/") != std::string::npos, "sc: both pages");
+    checkNum(w->opened, 5, "sc: one check for both");
+}
+
 void testFuckingFast() {
     std::printf("fuckingfast: links and session\n");
     const std::string page = "https://fuckingfast.co/n9ppgxae4ldr#Kingdom_Two_Crowns_--_fitgirl-repacks.site_--_.rar";
@@ -2372,6 +2498,7 @@ void testTorrentQueue() {
 }
 
 int main() {
+    testSiteCheck();
     testFuckingFast();
     testSiteOutcome();
     testResume();

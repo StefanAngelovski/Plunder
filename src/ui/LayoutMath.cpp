@@ -79,6 +79,18 @@ int ZoomStep(int percent, int delta) {
 
 float DesktopBaseScale(int displayH) { return std::max(1.0f, displayH / 1440.0f); }
 
+void DesktopWindowSize(int usableW, int usableH, int& w, int& h) {
+    w = 1280;
+    h = 720;
+    if (usableW <= 0 || usableH <= 0) return;
+    // 80% of the screen at 16:9; never below 1280x720 while that fits in 90% of it.
+    const int fw = (int)std::lround(std::min(usableW * 0.8, usableH * 0.8 * 16.0 / 9.0));
+    if (fw >= 1280 || 1280 > usableW * 0.9 || 720 > usableH * 0.9) {
+        w = fw;
+        h = (int)std::lround(fw * 9.0 / 16.0);
+    }
+}
+
 Canvas DesktopCanvas(int pxW, int pxH, float basePpu, int zoomPercent) {
     pxW = std::max(pxW, 1);
     pxH = std::max(pxH, 1);

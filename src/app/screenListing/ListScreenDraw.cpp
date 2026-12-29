@@ -6,6 +6,7 @@
 #include "GridModel.h"
 #include "../../art/CoverShape.h"
 #include "../../ui/Components.h"
+#include "../../ui/InlineTrailerMath.h"
 #include "../../ui/Layout.h"
 #include "../../ui/Tokens.h"
 #include "../../ui/Type.h"
@@ -17,6 +18,19 @@ using namespace UiUtils;
 namespace {
 const ThemeColors& T() { return Theme::getInstance().colors(); }
 SDL_Color lo() { return Mix(T().textSecondary, T().textPrimary, 0.45f); }
+
+// A PC with the mouse in use: is the pointer over this box (the screen's own units)?
+bool pointerOver(SDL_Renderer* r, const SDL_Rect& box) {
+    if (!SDL_GetMouseFocus()) return false;
+    int mx = 0, my = 0;
+    SDL_GetMouseState(&mx, &my);
+    float sx = 1, sy = 1;
+    SDL_RenderGetScale(r, &sx, &sy);
+    SDL_Rect viewport{0, 0, 0, 0};
+    SDL_RenderGetViewport(r, &viewport);
+    const SDL_Point at{(int)(mx / std::max(0.01f, sx)) - viewport.x, (int)(my / std::max(0.01f, sy)) - viewport.y};
+    return SDL_PointInRect(&at, &box);
+}
 }  // namespace
 
 // Results from many sites (global search, All Sites): their cards say which console and site.
@@ -162,7 +176,10 @@ void ListScreen::drawItem(SDL_Renderer* r, int index, SDL_Rect box, bool focused
         return;
     }
     ui::Card(r, box, tex, label, sub, focused, touchId, it.imagePath, logo);
-    if (focused) trailerFrame(r, index, box, !sub.empty(), area);
+    // The trailer: on the focused card, or with the mouse in use on the card under the pointer.
+    const bool pointerInUse = ui::Layout().desktop && TouchMode();
+    const int hovered = pointerInUse && touchId >= 0 && pointerOver(r, box) ? index : -1;
+    if (ui::TrailerCard(pointerInUse, focused ? index : -1, hovered) == index) trailerFrame(r, index, box, !sub.empty(), area);
 }
 
 // A global search result: cover, title, console; at the right its size (a chip) and the sites

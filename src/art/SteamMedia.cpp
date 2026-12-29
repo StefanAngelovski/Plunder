@@ -305,6 +305,7 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
                 }
             }
             if (m.shots.empty() && m.trailer.empty()) return std::nullopt;
+            m.steamAppId = id;
             return m;
         }
     }
@@ -329,6 +330,7 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
                               "&filters=basic,screenshots,movies,genres,developers&l=english&cc=US");
         if (!details) return std::nullopt;
         m = SteamParseDetails(*details, id);
+        if (m) m->steamAppId = id;
         if (m && edition) m->logoUrl.clear();   // it names the other edition: the page shows the game's own title
     }
     const std::string tmp = path + ".tmp";
@@ -354,3 +356,48 @@ std::optional<Media> SteamMedia::Find(const std::string& siteTitle) {
 }
 
 }  // namespace Art
+std::string Art::SteamParseCover(const std::string& json) {
+    json_object* root = json_tokener_parse(json.c_str());
+    if (!root) return "";
+    std::string url;
+    json_object* items = get(get(root, "response"), "store_items");
+    if (items && json_object_is_type(items, json_type_array) && json_object_array_length(items) > 0) {
+        json_object* assets = get(json_object_array_get_idx(items, 0), "assets");
+        const std::string format = str(assets, "asset_url_format");
+        std::string file = str(assets, "library_capsule_2x");
+        if (file.empty()) file = str(assets, "library_capsule");
+        const std::string slot = "${FILENAME}";
+        const size_t at = format.find(slot);
+        if (!file.empty() && at != std::string::npos)
+            url = "https://shared.akamai.steamstatic.com/store_item_assets/" + format.substr(0, at) + file + format.substr(at + slot.size());
+    }
+    json_object_put(root);
+    return url;
+}
+
+std::string Art::SteamMedia::Cover(long long appId) {
+    if (appId <= 0) return "";
+    const std::string path = dir_ + "/steam-cover-" + std::to_string(appId) + ".txt";
+    {
+        std::ifstream in(path);
+        long long at = 0;
+        std::string url;
+        if (in >> at && now_() - at < kWeek) {
+            std::getline(in, url);
+            const size_t tab = url.find('\t');
+            return tab == std::string::npos ? "" : url.substr(tab + 1);
+        }
+    }
+    const std::string ask = "{\"ids\":[{\"appid\":" + std::to_string(appId) +
+                            "}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"},\"data_request\":{\"include_assets\":true}}";
+    auto reply = fetch_("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + urlEncode(ask));
+    if (!reply) return "";   // a failure isn't cached
+    const std::string url = SteamParseCover(*reply);
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        out << now_() << '\t' << url << '\n';
+    }
+    std::rename(tmp.c_str(), path.c_str());
+    return url;
+}

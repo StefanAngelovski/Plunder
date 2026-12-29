@@ -31,6 +31,10 @@ long long SteamPickApp(const std::string& searchJson, const std::string& term, b
 // (hero art, logo, summary, genres, developer). Nothing without screenshots or a trailer.
 std::optional<Media> SteamParseDetails(const std::string& json, long long appId);
 
+// The portrait cover (library capsule, 2x when there is one) from an IStoreBrowseService/GetItems
+// reply with assets: newer games keep it under a hashed name; "" if none.
+std::string SteamParseCover(const std::string& json);
+
 class SteamMedia {
 public:
     // fetch: GET url, the body or nothing on failure. now: seconds (any epoch).
@@ -39,6 +43,8 @@ public:
     // Blocking (network on a cache miss); answers are cached for a week, "not on
     // Steam" too. A failed request isn't cached.
     std::optional<Media> Find(const std::string& siteTitle);
+    // The app's portrait cover URL (SteamParseCover), "" if none; cached a week like Find.
+    std::string Cover(long long appId);
 
 private:
     std::string dir_;

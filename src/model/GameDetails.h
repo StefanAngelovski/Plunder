@@ -48,6 +48,7 @@ struct GameDetails {
     std::string consoleName; 
     std::string mappedFolder; // persistent resolved folder mapping for console
     std::vector<GameDetailField> fields;
+    bool showFields = false;  // the page lists `fields` first in its details card (1337x: seeders, uploader)
     // A PC store's game (store sources, Library): the page has Play (installed), Install (owned,
     // the launcher can install it) or Store page instead of Download.
     bool isStore = false;

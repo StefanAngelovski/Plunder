@@ -11,7 +11,7 @@ cd "$root"
 g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
     tests/ScraperTests.cpp tools/catalog/stubs.cpp \
     src/scraper/engine/*.cpp src/scraper/Hexrom/HexromScraper.cpp src/scraper/Romspedia/RomspediaScraper.cpp \
-    src/scraper/Archive/*.cpp src/scraper/FitGirl/*.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
+    src/scraper/Archive/*.cpp src/scraper/FitGirl/*.cpp src/scraper/X1337/*.cpp src/art/ArtMatch.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
     src/scraper/GithubReleases/GitHubReleasesScraper.cpp \
     src/utils/HttpUtils.cpp src/net/Http.cpp src/scraper/Sites.cpp \
     "$out/htmlq.o" -o "$out/scraper_tests" -ljson-c -lcurl
@@ -19,13 +19,13 @@ g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) \
 g++ -O1 -std=c++17 -Isrc -DPLUNDER_PLATFORM_LINUX $(sdl2-config --cflags) \
     tests/SitesLinuxTests.cpp tools/catalog/stubs.cpp src/scraper/Sites.cpp \
     src/scraper/engine/*.cpp src/scraper/Hexrom/HexromScraper.cpp src/scraper/Romspedia/RomspediaScraper.cpp \
-    src/scraper/Archive/*.cpp src/scraper/FitGirl/*.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
+    src/scraper/Archive/*.cpp src/scraper/FitGirl/*.cpp src/scraper/X1337/*.cpp src/art/ArtMatch.cpp src/scraper/Vimm/*.cpp src/scraper/ConsoleRoms/*.cpp \
     src/scraper/GithubReleases/GitHubReleasesScraper.cpp \
     src/utils/HttpUtils.cpp src/net/Http.cpp \
     "$out/htmlq.o" -o "$out/sites_linux_tests" -ljson-c -lcurl
 "$out/sites_linux_tests"
 
-g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp src/torrent/TorrentNames.cpp \
+g++ -O1 -std=c++17 -Isrc tests/DownloadTests.cpp src/app/libraryScreen/LibraryModel.cpp src/net/Http.cpp src/net/FuckingFast.cpp src/net/SiteCheck.cpp src/downloads/Installer.cpp src/downloads/DownloadQueue.cpp src/downloads/GameParts.cpp src/torrent/TorrentNames.cpp \
     src/scraper/engine/Url.cpp src/utils/Archive.cpp src/art/ArtMatch.cpp src/art/ArtPacks.cpp \
     -o "$out/download_tests" -lcurl -larchive -ljson-c -lpthread
 "$out/download_tests"
@@ -55,7 +55,7 @@ g++ -O1 -std=c++17 -Isrc tests/ArtTests.cpp src/art/ArtMatch.cpp src/art/ArtPack
     src/utils/Archive.cpp -o "$out/art_tests" -larchive -ljson-c -lpthread -lz
 "$out/art_tests"
 
-g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/SourcesTests.cpp src/sources/*.cpp src/downloads/SiteStats.cpp src/catalog/Catalog.cpp src/art/ArtMatch.cpp src/art/SteamMedia.cpp tools/catalog/stubs.cpp \
+g++ -O1 -std=c++17 -Isrc $(sdl2-config --cflags) tests/SourcesTests.cpp src/sources/*.cpp src/downloads/SiteStats.cpp src/catalog/Catalog.cpp src/catalog/SiteCrawl.cpp src/art/ArtMatch.cpp src/art/SteamMedia.cpp tools/catalog/stubs.cpp \
     src/utils/HttpUtils.cpp src/net/Http.cpp src/scraper/engine/Blacklist.cpp src/scraper/Vimm/VimmAccount.cpp \
     -o "$out/sources_tests" -lcurl -ljson-c -lz -lpthread
 "$out/sources_tests"

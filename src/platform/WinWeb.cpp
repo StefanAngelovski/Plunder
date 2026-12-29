@@ -8,6 +8,7 @@
 #include <SDL2/SDL_syswm.h>
 #include <WebView2.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -18,6 +19,8 @@
 
 #include "../app/ControllerButtons.h"
 #include "../net/FuckingFast.h"
+#include "../net/SiteCheck.h"
+#include "WebPages.h"
 #include "Platform.h"
 
 namespace WinWeb {
@@ -113,11 +116,13 @@ bool loadRuntime() {
 
 // ---- State (main thread) ----
 enum class Phase { Idle, Starting, Ready, Failed };
+enum class MediaUse { None, Full, Inline };
 struct Fetch {
     std::mutex m;
     std::condition_variable cv;
     bool done = false, ok = false;
     FuckingFast::InPageAnswer answer;
+    SiteCheck::PageAnswer page;   // FetchPage's
 };
 
 struct State {
@@ -136,6 +141,15 @@ struct State {
     std::string pendingUrl;
     std::string userAgent;
     RECT laidOut{0, 0, 0, 0};
+    // The trailers' view: its own host window, so it never touches the kept check page.
+    HWND mediaHost = nullptr;
+    ICoreWebView2Controller* mediaController = nullptr;
+    ICoreWebView2* mediaView = nullptr;
+    bool mediaCreating = false;
+    MediaUse mediaUse = MediaUse::None;
+    std::string mediaHtml;   // served at WebPages::kBaseUrl
+    RECT mediaRect{0, 0, 0, 0};
+    int mediaRadius = 0;
 };
 State g;
 
@@ -149,7 +163,7 @@ void post(std::function<void()> f) {
 std::mutex g_fetchMutex;
 std::map<int, std::shared_ptr<Fetch>> g_fetches;
 std::atomic<int> g_nextFetch{1};
-void finishFetch(int id, bool ok, const FuckingFast::InPageAnswer* answer) {
+void finishFetch(int id, bool ok, const FuckingFast::InPageAnswer* answer, const SiteCheck::PageAnswer* page = nullptr) {
     std::shared_ptr<Fetch> f;
     {
         std::lock_guard<std::mutex> l(g_fetchMutex);
@@ -162,6 +176,7 @@ void finishFetch(int id, bool ok, const FuckingFast::InPageAnswer* answer) {
     f->done = true;
     f->ok = ok;
     if (answer) f->answer = *answer;
+    if (page) f->page = *page;
     f->cv.notify_all();
 }
 void failAllFetches() {
@@ -180,6 +195,9 @@ int scaled(int px) {
 int barHeight() { return scaled(52); }
 
 void closeShown(bool keep);
+void closeTop();
+void mediaLayoutFull();
+void createMedia();
 
 // ---- The bar: the check's title and Close ----
 const wchar_t* kBarClass = L"PlunderWebBar";
@@ -208,7 +226,7 @@ LRESULT CALLBACK barProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_ERASEBKGND: return 1;
         case WM_COMMAND:
-            if (LOWORD(wp) == kCloseId) closeShown(false);
+            if (LOWORD(wp) == kCloseId) closeTop();
             return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -247,6 +265,7 @@ void layout(bool force = false) {
         RECT page{0, bh, w, h > bh ? h : bh};
         g.controller->put_Bounds(page);
     }
+    if (g.mediaUse == MediaUse::Full) mediaLayoutFull();
 }
 
 void showPage(bool show) {
@@ -311,14 +330,17 @@ void controllerReady(ICoreWebView2Controller* controller) {
             }
         },
         [&](ICoreWebView2NavigationCompletedEventHandler* h) { return g.view->add_NavigationCompleted(h, &token); });
-    // The /go answers (FuckingFast::InPageGoScript posts them).
+    // The /go answers (FuckingFast::InPageGoScript posts them) and the pages (SiteCheck::PageScript).
     with<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
         IID_ICoreWebView2WebMessageReceivedEventHandler,
         [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) {
             LPWSTR msg = nullptr;
             if (FAILED(args->TryGetWebMessageAsString(&msg))) return;
+            const std::string text = take(msg);
+            SiteCheck::PageAnswer p;   // a page for FetchPage (its answers say kind "page")
+            if (SiteCheck::ParsePageAnswer(text, p)) { finishFetch(p.id, true, nullptr, &p); return; }
             FuckingFast::InPageAnswer a;
-            if (FuckingFast::ParseInPageAnswer(take(msg), a)) finishFetch(a.id, true, &a);
+            if (FuckingFast::ParseInPageAnswer(text, a)) finishFetch(a.id, true, &a);
         },
         [&](ICoreWebView2WebMessageReceivedEventHandler* h) { return g.view->add_WebMessageReceived(h, &token); });
     // Pop-ups (the host's ads) never open.
@@ -376,7 +398,8 @@ void environmentReady(ICoreWebView2Environment* env) {
         options->Release();
     }
     env10->Release();
-    if (FAILED(hr)) fail("CreateCoreWebView2ControllerWithOptions", hr);
+    if (FAILED(hr)) { fail("CreateCoreWebView2ControllerWithOptions", hr); return; }
+    if (g.mediaUse != MediaUse::None) createMedia();   // a trailer asked before the browser started
 }
 
 void start() {
@@ -387,6 +410,9 @@ void start() {
     if (FAILED(co) && co != RPC_E_CHANGED_MODE) SDL_Log("[WinWeb] CoInitializeEx 0x%08lx", (unsigned long)co);
     // Its own folder (the runtime needs one, even in private mode).
     const std::wstring folder = wide(Platform::AppPath("webview2"));
+    // Trailers start by themselves, sound included (as Linux's view lets them).
+    if (!GetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", nullptr, 0))
+        SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--autoplay-policy=no-user-gesture-required");
     // Child windows (the bar, the page) stay on top of what SDL draws.
     SetWindowLongPtrW(g.parent, GWL_STYLE, GetWindowLongPtrW(g.parent, GWL_STYLE) | WS_CLIPCHILDREN);
     makeBar();
@@ -402,7 +428,10 @@ void start() {
     if (FAILED(hr)) fail("CreateCoreWebView2EnvironmentWithOptions", hr);
 }
 
+void mediaStop();
+
 void openOnMain(const std::string& url, const std::string& title, std::function<void()> onLoaded, std::function<void()> onClosed) {
+    if (g.mediaUse != MediaUse::None) mediaStop();   // a page covers the trailers
     if (g.shown) closeShown(false);   // the old page reports closed first
     g.kept = false;
     ++g.pageId;
@@ -429,6 +458,217 @@ void openOnMain(const std::string& url, const std::string& title, std::function<
     }
 }
 
+
+// ---- Trailers ----
+IStream* memoryStream(const std::string& bytes) {
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes.size() ? bytes.size() : 1);
+    if (!mem) return nullptr;
+    if (void* p = GlobalLock(mem)) {
+        if (!bytes.empty()) memcpy(p, bytes.data(), bytes.size());
+        GlobalUnlock(mem);
+    }
+    IStream* stream = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(mem, TRUE, &stream))) { GlobalFree(mem); return nullptr; }
+    return stream;
+}
+
+void navigateMedia() {
+    if (g.mediaView) g.mediaView->Navigate(wide(WebPages::kBaseUrl).c_str());
+}
+
+void mediaLayoutFull() {
+    if (!g.mediaHost || !g.parent) return;
+    RECT r;
+    GetClientRect(g.parent, &r);
+    const int w = r.right - r.left, bh = barHeight(), h = std::max(1, (int)(r.bottom - r.top) - bh);
+    SetWindowPos(g.mediaHost, HWND_TOP, 0, bh, w, h, SWP_NOACTIVATE);
+    if (g.mediaController) {
+        RECT b{0, 0, w, h};
+        g.mediaController->put_Bounds(b);
+    }
+}
+
+// The card trailer's shape: nothing until it plays (still "visible" to the browser, so the
+// video starts), then the card's rounded rectangle.
+void inlineShape(bool playing) {
+    if (!g.mediaHost) return;
+    const int w = g.mediaRect.right - g.mediaRect.left, h = g.mediaRect.bottom - g.mediaRect.top;
+    HRGN rgn = !playing ? CreateRectRgn(0, 0, 0, 0)
+             : g.mediaRadius > 0 ? CreateRoundRectRgn(0, 0, w + 1, h + 1, 2 * g.mediaRadius, 2 * g.mediaRadius)
+                                 : CreateRectRgn(0, 0, w, h);
+    SetWindowRgn(g.mediaHost, rgn, TRUE);   // the window owns the region now
+}
+
+void mediaApply() {
+    if (!g.mediaHost) return;
+    switch (g.mediaUse) {
+        case MediaUse::None: {
+            const bool hadFocus = GetFocus() != g.parent;
+            ShowWindow(g.mediaHost, SW_HIDE);
+            if (g.mediaController) g.mediaController->put_IsVisible(FALSE);
+            if (g.mediaView) g.mediaView->Navigate(L"about:blank");
+            if (!g.shown && g.bar) ShowWindow(g.bar, SW_HIDE);
+            if (hadFocus && g.parent) SetFocus(g.parent);
+            break;
+        }
+        case MediaUse::Full:
+            EnableWindow(g.mediaHost, TRUE);
+            SetWindowRgn(g.mediaHost, nullptr, TRUE);
+            g.title = L"Trailer";
+            makeBar();
+            if (g.bar) { ShowWindow(g.bar, SW_SHOW); InvalidateRect(g.bar, nullptr, FALSE); }
+            layout(true);
+            ShowWindow(g.mediaHost, SW_SHOW);
+            if (g.mediaController) {
+                g.mediaController->put_IsVisible(TRUE);
+                g.mediaController->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+            navigateMedia();
+            break;
+        case MediaUse::Inline: {
+            // Disabled: clicks and the wheel go through to the card under it (Windows skips
+            // disabled windows when it looks for the window under the pointer).
+            EnableWindow(g.mediaHost, FALSE);
+            const int w = g.mediaRect.right - g.mediaRect.left, h = g.mediaRect.bottom - g.mediaRect.top;
+            SetWindowPos(g.mediaHost, HWND_TOP, g.mediaRect.left, g.mediaRect.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            inlineShape(false);
+            if (g.mediaController) {
+                RECT b{0, 0, w, h};
+                g.mediaController->put_Bounds(b);
+                g.mediaController->put_IsVisible(TRUE);
+            }
+            navigateMedia();
+            break;
+        }
+    }
+}
+
+void mediaStop() {
+    g.mediaUse = MediaUse::None;
+    g.mediaHtml.clear();
+    mediaApply();
+}
+
+void closeTop() {
+    if (g.shown) closeShown(false);
+    else if (g.mediaUse == MediaUse::Full) mediaStop();
+}
+
+void mediaReady(HRESULT result, ICoreWebView2Controller* controller) {
+    g.mediaCreating = false;
+    if (FAILED(result) || !controller) {
+        SDL_Log("[WinWeb] trailer view failed (0x%08lx)", (unsigned long)result);
+        g.mediaUse = MediaUse::None;
+        return;
+    }
+    g.mediaController = controller;
+    g.mediaController->AddRef();
+    if (FAILED(g.mediaController->get_CoreWebView2(&g.mediaView)) || !g.mediaView) {
+        release(g.mediaController);
+        g.mediaUse = MediaUse::None;
+        return;
+    }
+    ICoreWebView2Settings* settings = nullptr;
+    if (SUCCEEDED(g.mediaView->get_Settings(&settings)) && settings) {
+        settings->put_AreDevToolsEnabled(FALSE);
+        settings->put_IsStatusBarEnabled(FALSE);
+        settings->put_AreDefaultContextMenusEnabled(FALSE);
+        settings->Release();
+    }
+    ICoreWebView2Controller2* c2 = nullptr;
+    if (SUCCEEDED(g.mediaController->QueryInterface(IID_ICoreWebView2Controller2, (void**)&c2)) && c2) {
+        COREWEBVIEW2_COLOR black{255, 0, 0, 0};
+        c2->put_DefaultBackgroundColor(black);
+        c2->Release();
+    }
+    // The page talks to WebKit's message handler (Linux); here it goes to WebMessageReceived.
+    g.mediaView->AddScriptToExecuteOnDocumentCreated(
+        L"window.webkit={messageHandlers:{plunder:{postMessage:function(m){window.chrome.webview.postMessage(String(m));}}}};",
+        nullptr);
+    // The trailer page, at the address Linux loads it under (YouTube's embeds want a real page).
+    const std::wstring base = wide(WebPages::kBaseUrl);
+    g.mediaView->AddWebResourceRequestedFilter(base.c_str(), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
+    EventRegistrationToken token;
+    with<ICoreWebView2WebResourceRequestedEventHandler, ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs*>(
+        IID_ICoreWebView2WebResourceRequestedEventHandler,
+        [](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) {
+            ICoreWebView2WebResourceRequest* request = nullptr;
+            LPWSTR uri = nullptr;
+            if (FAILED(args->get_Request(&request)) || !request) return;
+            const bool ours = SUCCEEDED(request->get_Uri(&uri)) && take(uri) == WebPages::kBaseUrl;
+            request->Release();
+            if (!ours || g.mediaHtml.empty() || !g.env) return;
+            IStream* body = memoryStream(g.mediaHtml);
+            ICoreWebView2WebResourceResponse* response = nullptr;
+            if (body && SUCCEEDED(g.env->CreateWebResourceResponse(body, 200, L"OK",
+                                                                   L"Content-Type: text/html; charset=utf-8", &response)) && response) {
+                args->put_Response(response);
+                response->Release();
+            }
+            if (body) body->Release();
+        },
+        [&](ICoreWebView2WebResourceRequestedEventHandler* h) { return g.mediaView->add_WebResourceRequested(h, &token); });
+    // "playing": the card trailer shows over the art.
+    with<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(
+        IID_ICoreWebView2WebMessageReceivedEventHandler,
+        [](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) {
+            LPWSTR msg = nullptr;
+            if (FAILED(args->TryGetWebMessageAsString(&msg))) return;
+            if (take(msg) == "playing" && g.mediaUse == MediaUse::Inline) inlineShape(true);
+        },
+        [&](ICoreWebView2WebMessageReceivedEventHandler* h) { return g.mediaView->add_WebMessageReceived(h, &token); });
+    with<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(
+        IID_ICoreWebView2NewWindowRequestedEventHandler,
+        [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) { args->put_Handled(TRUE); },
+        [&](ICoreWebView2NewWindowRequestedEventHandler* h) { return g.mediaView->add_NewWindowRequested(h, &token); });
+    // Esc closes the full trailer, as B does.
+    with<ICoreWebView2AcceleratorKeyPressedEventHandler, ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs*>(
+        IID_ICoreWebView2AcceleratorKeyPressedEventHandler,
+        [](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
+            COREWEBVIEW2_KEY_EVENT_KIND kind;
+            UINT key = 0;
+            if (SUCCEEDED(args->get_KeyEventKind(&kind)) && SUCCEEDED(args->get_VirtualKey(&key)) &&
+                kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && key == VK_ESCAPE && g.mediaUse == MediaUse::Full) {
+                args->put_Handled(TRUE);
+                mediaStop();
+            }
+        },
+        [&](ICoreWebView2AcceleratorKeyPressedEventHandler* h) { return g.mediaController->add_AcceleratorKeyPressed(h, &token); });
+    mediaApply();
+}
+
+void createMedia() {
+    if (g.mediaController || g.mediaCreating || !g.env || !g.parent) return;
+    if (!g.mediaHost)
+        g.mediaHost = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | SS_BLACKRECT, 0, 0, 10, 10,
+                                      g.parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    ICoreWebView2Environment10* env10 = nullptr;
+    if (!g.mediaHost || FAILED(g.env->QueryInterface(IID_ICoreWebView2Environment10, (void**)&env10)) || !env10) return;
+    g.mediaCreating = true;
+    ICoreWebView2ControllerOptions* options = nullptr;
+    HRESULT hr = env10->CreateCoreWebView2ControllerOptions(&options);
+    if (SUCCEEDED(hr) && options) {
+        options->put_IsInPrivateModeEnabled(TRUE);
+        hr = with<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
+            IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
+            [](HRESULT result, ICoreWebView2Controller* controller) { mediaReady(result, controller); },
+            [&](ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* h) {
+                return env10->CreateCoreWebView2ControllerWithOptions(g.mediaHost, options, h);
+            });
+        options->Release();
+    }
+    env10->Release();
+    if (FAILED(hr)) { g.mediaCreating = false; g.mediaUse = MediaUse::None; }
+}
+
+// The trailer view, made on first use (the browser started first if needed).
+void ensureMedia() {
+    if (g.phase == Phase::Idle) start();   // environmentReady makes the view
+    if (g.phase == Phase::Failed) { g.mediaUse = MediaUse::None; return; }
+    if (g.mediaController) mediaApply();
+    else if (g.env) createMedia();
+}
+
 }  // namespace
 
 void Attach(SDL_Window* window) {
@@ -438,6 +678,10 @@ void Attach(SDL_Window* window) {
         if (g.controller) g.controller->Close();
         release(g.view);
         release(g.controller);
+        if (g.mediaController) g.mediaController->Close();
+        release(g.mediaView);
+        release(g.mediaController);
+        if (g.mediaHost) DestroyWindow(g.mediaHost);
         release(g.env);
         if (g.bar) DestroyWindow(g.bar);
         if (g.font) DeleteObject(g.font);
@@ -460,20 +704,20 @@ void Pump() {
         work.swap(g_queue);
     }
     for (auto& f : work) f();
-    if (g.shown) layout();
+    if (g.shown || g.mediaUse == MediaUse::Full) layout();
 }
 
 bool HandleEvent(const SDL_Event& e) {
-    if (!g.shown) return false;
+    if (!g.shown && g.mediaUse != MediaUse::Full) return false;   // (the card trailer takes nothing)
     switch (e.type) {
         case SDL_CONTROLLERBUTTONDOWN:
-            if (e.cbutton.button == BUTTON_B || e.cbutton.button == BUTTON_START) closeShown(false);
+            if (e.cbutton.button == BUTTON_B || e.cbutton.button == BUTTON_START) closeTop();
             return true;
         case SDL_CONTROLLERBUTTONUP:
         case SDL_CONTROLLERAXISMOTION:
             return true;
         case SDL_KEYDOWN:   // the page has the keyboard; this is only SDL's window (the bar)
-            if (e.key.keysym.sym == SDLK_ESCAPE) { closeShown(false); return true; }
+            if (e.key.keysym.sym == SDLK_ESCAPE) { closeTop(); return true; }
             return true;
         case SDL_KEYUP:
         case SDL_TEXTINPUT:
@@ -486,6 +730,31 @@ bool HandleEvent(const SDL_Event& e) {
 void OpenUrl(const std::string& url, const std::string& barTitle, std::function<void()> onLoaded,
              std::function<void()> onClosed) {
     post([=] { openOnMain(url, barTitle, onLoaded, onClosed); });
+}
+
+void OpenTrailer(const std::string& html) {
+    post([html] {
+        if (g.shown) return;   // a check page is over the window
+        g.mediaHtml = html;
+        g.mediaUse = MediaUse::Full;
+        ensureMedia();
+    });
+}
+
+void ShowInline(int x, int y, int w, int h, int radiusPx, const std::string& html) {
+    if (w <= 0 || h <= 0) return;
+    post([=] {
+        if (g.shown || g.mediaUse == MediaUse::Full) return;   // a full-window page covers the cards
+        g.mediaHtml = html;
+        g.mediaUse = MediaUse::Inline;
+        g.mediaRect = RECT{x, y, x + w, y + h};
+        g.mediaRadius = std::max(0, radiusPx);
+        ensureMedia();
+    });
+}
+
+void HideInline() {
+    post([] { if (g.mediaUse == MediaUse::Inline) mediaStop(); });
 }
 
 void Close(bool keepForLinks) {
@@ -581,6 +850,38 @@ bool FetchFileLink(const std::string& pageUrl, FuckingFast::InPageAnswer& out) {
     return f->ok;
 }
 
+bool FetchPage(const std::string& url, const std::string& origin, long& status, std::string& body) {
+    const int id = g_nextFetch++;
+    const std::string js = SiteCheck::PageScript(url, id);
+    auto f = std::make_shared<Fetch>();
+    {
+        std::lock_guard<std::mutex> l(g_fetchMutex);
+        g_fetches[id] = f;
+    }
+    post([id, js, origin] {
+        // Only from the page the check was passed in, still on the site (same origin).
+        LPWSTR source = nullptr;
+        std::string at;
+        if (g.view && SUCCEEDED(g.view->get_Source(&source))) at = take(source);
+        if (g.phase != Phase::Ready || !(g.kept || g.shown) || at.rfind(origin, 0) != 0) {
+            finishFetch(id, false, nullptr);
+            return;
+        }
+        if (FAILED(g.view->ExecuteScript(wide(js).c_str(), nullptr))) finishFetch(id, false, nullptr);
+    });
+    std::unique_lock<std::mutex> l(f->m);
+    const bool answered = f->cv.wait_for(l, std::chrono::seconds(30), [&] { return f->done; });
+    if (!answered) {
+        l.unlock();
+        finishFetch(id, false, nullptr);   // drops it from the map
+        return false;
+    }
+    if (!f->ok) return false;
+    status = f->page.status;
+    body = f->page.body;
+    return true;
+}
+
 }  // namespace WinWeb
 
 #else
@@ -600,6 +901,10 @@ void RunJs(const std::string&, std::function<void(const std::string&)> done) { i
 void Cookies(std::function<void(const std::string&)> done) { if (done) done(""); }
 std::string UserAgent() { return ""; }
 bool FetchFileLink(const std::string&, FuckingFast::InPageAnswer&) { return false; }
+bool FetchPage(const std::string&, const std::string&, long&, std::string&) { return false; }
+void OpenTrailer(const std::string&) {}
+void ShowInline(int, int, int, int, int, const std::string&) {}
+void HideInline() {}
 }  // namespace WinWeb
 
 #endif

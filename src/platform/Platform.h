@@ -73,6 +73,11 @@ bool TakeVerifyResult(std::string& session);
 // (empty and passed=false if it was closed first). Not Android: no-op / false.
 void PassHostCheck(const std::string& url);
 bool TakeHostCheckResult(std::string& cookies, std::string& userAgent, bool& passed);
+// The same for a site whose every page is behind the check (1337x, SiteCheck), in its own slot so
+// it never takes FuckingFast's result: barTitle is the browser bar's text. Linux and Windows;
+// elsewhere a no-op / false.
+void PassSiteCheck(const std::string& url, const std::string& barTitle);
+bool TakeSiteCheckResult(std::string& cookies, std::string& userAgent, bool& passed);
 
 // The Linux build's built-in browser (LinuxWeb.h), which the checks and trailers above and below
 // use there. AttachWindow after creating the window (nullptr before destroying it); PumpWeb once

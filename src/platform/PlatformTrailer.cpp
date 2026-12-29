@@ -1,7 +1,10 @@
 // Trailers (and the device queries IsTv / HasBuiltInGamepad): Android plays them in a web view over the app (PlunderActivity.playTrailer).
-// Elsewhere there's no video playback.
+// Linux and Windows play them in their built-in browsers (LinuxWeb, WinWeb).
 #include "WinWeb.h"
 #include "Platform.h"
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+#include "WebPages.h"
+#endif
 #if defined(PLUNDER_PLATFORM_LINUX)
 #include <cstdlib>
 #include <fstream>
@@ -178,20 +181,29 @@ void UpdateDownloadStage(const std::string& state, float progress, const std::st
 bool DownloadStageOpen() { return g_stageOpen; }
 #else
 #if defined(PLUNDER_PLATFORM_WINDOWS)
-// The built-in browser (WinWeb): for now only the checks use it (Platform.cpp).
+// The built-in browser (WinWeb): the checks (Platform.cpp) and the trailers, with Linux's pages.
 void AttachWindow(SDL_Window* window) { WinWeb::Attach(window); }
 void PumpWeb() { WinWeb::Pump(); }
 bool WebTakesEvent(const SDL_Event& e) { return WinWeb::HandleEvent(e); }
+bool CanPlayTrailers() { return WinWeb::Available(); }
+void PlayTrailer(const std::string& url, const std::string& youtubeId) {
+    WinWeb::OpenTrailer(WebPages::TrailerPage(url, youtubeId, false));
+}
+bool CanPlayInlineTrailers() { return WinWeb::Available(); }
+void ShowInlineTrailer(int x, int y, int w, int h, int radiusPx, const std::string& url, const std::string& youtubeId) {
+    WinWeb::ShowInline(x, y, w, h, radiusPx, WebPages::TrailerPage(url, youtubeId, true));
+}
+void HideInlineTrailer() { WinWeb::HideInline(); }
 #else
 void AttachWindow(SDL_Window*) {}
 void PumpWeb() {}
 bool WebTakesEvent(const SDL_Event&) { return false; }
-#endif
 bool CanPlayTrailers() { return false; }
 void PlayTrailer(const std::string&, const std::string&) {}
 bool CanPlayInlineTrailers() { return false; }
 void ShowInlineTrailer(int, int, int, int, int, const std::string&, const std::string&) {}
 void HideInlineTrailer() {}
+#endif
 bool ShowDownloadStage(const std::string&) { return false; }
 void UpdateDownloadStage(const std::string&, float, const std::string&) {}
 bool DownloadStageOpen() { return false; }

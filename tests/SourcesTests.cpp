@@ -11,6 +11,8 @@
 #include "art/SteamMedia.h"
 #include "scraper/engine/Blacklist.h"
 #include "app/consolePolicies/ConsoleFolderMap.h"
+#include "catalog/SiteCrawl.h"
+#include "scraper/SiteScraper.h"
 
 #include <map>
 #include <unistd.h>
@@ -192,6 +194,35 @@ static Sources::Ranked ranked(const std::string& site) {
     return r;
 }
 
+void testUploads() {
+    std::printf("sources: one site's uploads\n");
+    std::vector<Sources::Ranked> v{ranked("1337x"), ranked("1337x")};
+    check(Sources::OneSite(v), "all from one site");
+    v.push_back(ranked("Hexrom"));
+    check(!Sources::OneSite(v), "two sites");
+    check(!Sources::OneSite({}), "none");
+    auto row = Sources::UploadRow("Zelda v1.5 Incl DLC \xC2\xB7 9.6 GB \xC2\xB7 72 seeders");
+    checkEq(row.first, "Zelda v1.5 Incl DLC", "upload row: its name");
+    checkEq(row.second, "9.6 GB \xC2\xB7 72 seeders", "upload row: size and seeders");
+    checkEq(Sources::UploadRow("Plain").second, "", "upload row: nothing after");
+}
+
+void testHasDownload() {
+    std::printf("sources: what counts as a download\n");
+    GameDetails d;
+    check(!Sources::HasDownload(d, true), "nothing");
+    d.downloadNote = "No link.";
+    check(!Sources::HasDownload(d, true), "a note isn't one");
+    d.verifyUrl = "https://v";
+    check(Sources::HasDownload(d, true) && !Sources::HasDownload(d, false), "a check, where it can be done");
+    d = GameDetails{};
+    d.torrentUrl = "magnet:?xt=urn:btih:abc";
+    check(Sources::HasDownload(d, false), "a torrent (1337x uploads)");
+    d = GameDetails{};
+    d.downloadUrl = "https://c/gs.zip";
+    check(Sources::HasDownload(d, false), "a link");
+}
+
 void testPickUsable() {
     std::printf("sources: switching to the best source\n");
     std::vector<Sources::Ranked> v{ranked("Romspedia"), ranked("ConsoleRoms"), ranked("Hexrom"), ranked("Vimm's Lair")};
@@ -365,12 +396,69 @@ void testNameMatch() {
     check(!Matches("xbox", n64), "unrelated");
 }
 
+// A site with two systems, served page by page (page 3 of B repeats page 2).
+struct CrawlFake : SiteScraper {
+    std::vector<int> asked;   // pages asked, in order
+    std::string getName() const override { return "Fake"; }
+    std::vector<ListItem> fetchConsoles() override {
+        ListItem a; a.label = "Windows"; a.downloadUrl = "https://x/sub/10/";
+        ListItem b; b.label = "PS4\tGames"; b.downloadUrl = "https://x/sub/43/";
+        ListItem none; none.label = "Empty";
+        return {a, b, none};
+    }
+    std::pair<std::vector<ListItem>, PaginationInfo> fetchGames(const std::string& url, int page) override {
+        asked.push_back(page);
+        PaginationInfo p;
+        std::vector<ListItem> v;
+        auto add = [&](const std::string& t, const std::string& u, const std::string& img) {
+            ListItem it; it.label = t; it.downloadUrl = u; it.imagePath = img; v.push_back(it);
+        };
+        if (url == "https://x/sub/10/") {
+            if (page == 1) { add("Hades II (TENOKE)", "https://x/t/1/", "https://img/1.jpg"); add("GTA V", "https://x/t/2/", ""); }
+            else if (page == 2) add("Sword of the Sea", "https://x/t/3/", "");
+        } else {
+            if (page <= 3) add(page == 1 ? "Bloodborne" : "Demon's\tSouls", page == 1 ? "https://x/t/4/" : "https://x/t/5/", "");
+        }
+        return {v, p};
+    }
+    GameDetails fetchGameDetails(const std::string&) override { return {}; }
+};
+
+void testSiteCrawl() {
+    std::printf("sources: crawling a site for the catalog\n");
+    CrawlFake s;
+    std::vector<std::string> logs;
+    const std::string tsv = SiteCrawl::Crawl(s, "1337x", 100, [&](const std::string& l) { logs.push_back(l); });
+    checkEq(tsv,
+            "C\t1337x\tWindows\thttps://x/sub/10/\n"
+            "G\t1337x\thttps://x/sub/10/\tHades II (TENOKE)\thttps://x/t/1/\thttps://img/1.jpg\n"
+            "G\t1337x\thttps://x/sub/10/\tGTA V\thttps://x/t/2/\t\n"
+            "G\t1337x\thttps://x/sub/10/\tSword of the Sea\thttps://x/t/3/\t\n"
+            "C\t1337x\tPS4 Games\thttps://x/sub/43/\n"
+            "G\t1337x\thttps://x/sub/43/\tBloodborne\thttps://x/t/4/\t\n"
+            "G\t1337x\thttps://x/sub/43/\tDemon's Souls\thttps://x/t/5/\t\n",
+            "every system, page by page, in order; tabs cleaned; a repeated page ends it");
+    std::string order;
+    for (int p : s.asked) order += std::to_string(p);
+    checkEq(order, "123123", "pages asked one at a time, in order (the site merges uploads across pages)");
+    check(logs.size() == 2, "one progress line per system", std::to_string(logs.size()));
+    CrawlFake capped;
+    const std::string one = SiteCrawl::Crawl(capped, "1337x", 1, nullptr);
+    check(one.find("Sword of the Sea") == std::string::npos && one.find("GTA V") != std::string::npos, "maxPages caps each system");
+    CrawlFake only;
+    const std::string ps4 = SiteCrawl::Crawl(only, "1337x", 100, nullptr, "PS4\tGames");
+    check(ps4.find("Windows") == std::string::npos && ps4.find("Bloodborne") != std::string::npos, "only: one system");
+    checkEq(SiteCrawl::Header("2026-12-29T10:00:00Z"), "#plunder-catalog\t1\t2026-12-29T10:00:00Z\n", "the catalog's first line");
+}
+
 int main() {
     testNameMatch();
     testBrowse();
     testBrowseFeatured();
     testSwitchAllowed();
     testSearchMerge();
+    testUploads();
+    testHasDownload();
     testPickUsable();
     testMergeDetails();
     testSiteStats();
@@ -379,6 +467,7 @@ int main() {
     testMergeKey();
     testFitGirlConsole();
     testSourcesFor();
+    testSiteCrawl();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

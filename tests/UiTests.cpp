@@ -150,6 +150,22 @@ int main() {
     CHECK(std::abs(DesktopBaseScale(1080) - 1.0f) < 1e-4);
     CHECK(std::abs(DesktopBaseScale(1440) - 1.0f) < 1e-4);
     CHECK(std::abs(DesktopBaseScale(2160) - 1.5f) < 1e-4);
+    {
+        // The first window: 80% of the screen's usable area at 16:9, at least 1280x720 when that fits.
+        int w = 0, h = 0;
+        DesktopWindowSize(1920, 1040, w, h);   // 1080p with a taskbar
+        CHECK(w == 1479 && h == 832);
+        DesktopWindowSize(3840, 2100, w, h);   // 4K
+        CHECK(w == 2987 && h == 1680);
+        DesktopWindowSize(1366, 728, w, h);    // small laptop: 1280x720 doesn't fit, 80% it is
+        CHECK(w == 1035 && h == 582);
+        DesktopWindowSize(1600, 860, w, h);    // 80% would be under 1280x720: 1280x720
+        CHECK(w == 1280 && h == 720);
+        DesktopWindowSize(1080, 1860, w, h);   // a portrait screen: limited by its width
+        CHECK(w == 864 && h == 486);
+        DesktopWindowSize(0, 0, w, h);         // unknown screen
+        CHECK(w == 1280 && h == 720);
+    }
     CHECK(std::abs(DesktopBaseScale(0) - 1.0f) < 1e-4);
     auto desk = [](int w, int h, float base, int zoom, int uw, int uh) {
         const Canvas k = DesktopCanvas(w, h, base, zoom);
@@ -664,6 +680,7 @@ int main() {
         CHECK(SiteLine("Hexrom", 41, 38210) == "41 consoles \xC2\xB7 38,210 games");
         CHECK(SiteLine("Hexrom", 41, 0) == "41 consoles");
         CHECK(SiteLine("FitGirl", 0, 0) == "Windows game repacks");   // the site's id, not its name
+        CHECK(SiteLine("1337x", 0, 0) == "Game torrents");
         CHECK(!SiteLine("Vimm's Lair", 0, 0).empty());
         CHECK(SiteLine("Steam", 0, 0) == "PC store \xC2\xB7 your games and the whole store");   // a middle dot, once encoded
         CHECK(SiteLine("EA", 0, 0) == "PC store \xC2\xB7 your games");
@@ -805,11 +822,10 @@ int main() {
         CHECK(rest.RestedMs(5000) == 0);
         // The decision.
         TrailerContext c;
-        c.supported = true; c.wide = true; c.effectsOn = true; c.cardFocused = true; c.hasTrailer = true; c.restedMs = 1000;
+        c.supported = true; c.effectsOn = true; c.cardFocused = true; c.hasTrailer = true; c.restedMs = 1000;
         CHECK(ShouldShowTrailer(c));
         { TrailerContext x = c; x.restedMs = 999; CHECK(!ShouldShowTrailer(x)); }
         { TrailerContext x = c; x.supported = false; CHECK(!ShouldShowTrailer(x)); }
-        { TrailerContext x = c; x.wide = false; CHECK(!ShouldShowTrailer(x)); }
         { TrailerContext x = c; x.effectsOn = false; CHECK(!ShouldShowTrailer(x)); }
         { TrailerContext x = c; x.cardFocused = false; CHECK(!ShouldShowTrailer(x)); }   // controls row, keyboard
         { TrailerContext x = c; x.hasTrailer = false; CHECK(!ShouldShowTrailer(x)); }
@@ -819,9 +835,13 @@ int main() {
         // Looking up media starts earlier than showing.
         CHECK(ShouldLookUpTrailer(c) && ShouldLookUpTrailer([&] { TrailerContext x = c; x.restedMs = 300; return x; }()));
         { TrailerContext x = c; x.restedMs = 299; CHECK(!ShouldLookUpTrailer(x)); }
-        { TrailerContext x = c; x.wide = false; CHECK(!ShouldLookUpTrailer(x)); }
         { TrailerContext x = c; x.supported = false; CHECK(!ShouldLookUpTrailer(x)); }
         { TrailerContext x = c; x.menuOpen = true; CHECK(!ShouldLookUpTrailer(x)); }
+        // Which card plays: the focused one, or with a PC's mouse in use the one under the pointer.
+        CHECK(TrailerCard(false, 3, -1) == 3);
+        CHECK(TrailerCard(false, 3, 7) == 3);    // a pointer resting somewhere, keyboard in use
+        CHECK(TrailerCard(true, 3, 7) == 7);     // the mouse: the hovered card, not the hidden focus
+        CHECK(TrailerCard(true, 3, -1) == -1);   // the mouse over no card: none plays
     }
 
     // --- The game page's layout ---
@@ -973,6 +993,33 @@ int main() {
             game("Crystal", "GBC", "Romspedia"), game("Diamond", "NDS", "Hexrom"), game("Ruby", "GBA", "Vimm"),
             game("Odd", "", "Hexrom"), game("Gold", "GBC", "Vimm"),
         };
+        // The Filters pickers' search field: "All ..." always first, then the options containing
+        // every typed word, any case; nothing typed: all of them.
+        {
+            const std::vector<std::string> opts = {"All sites", "ConsoleRoms", "Hexrom", "1337x", "Vimm's Lair", "Internet Archive"};
+            auto shown = [&](const std::string& text) {
+                std::string s;
+                for (int i : FilterOptions(opts, text)) s += std::to_string(i);
+                return s;
+            };
+            CHECK(shown("") == "012345");
+            CHECK(shown("   ") == "012345");
+            CHECK(shown("rom") == "012");
+            CHECK(shown("ROM") == "012");
+            CHECK(shown("1337") == "03");
+            CHECK(shown("archive internet") == "05");
+            CHECK(shown("zzz") == "0");
+            CHECK(FilterOptions({}, "x").empty());
+            // Other names an option goes by: "game boy" finds GB and GBA as well as their short names.
+            const std::vector<std::string> consoles = {"All consoles", "GB (3,200)", "GBA (7,532)", "NES (900)"};
+            const std::vector<std::string> also = {"", "Game Boy", "Game Boy Advance", "Nintendo Entertainment System"};
+            std::string g;
+            for (int i : FilterOptions(consoles, "game boy", also)) g += std::to_string(i);
+            CHECK(g == "012");
+            g.clear();
+            for (int i : FilterOptions(consoles, "gba", also)) g += std::to_string(i);
+            CHECK(g == "02");
+        }
         // Counts; most first, then A-Z (GBC before NDS at 2 each); no console: "Other", last.
         const std::vector<ConsoleGroup> g = GroupByConsole(items);
         CHECK(g.size() == 4);

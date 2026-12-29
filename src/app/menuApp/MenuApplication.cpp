@@ -20,6 +20,10 @@
 #include "../sitesScreen/ConsolesScreen.h"
 #include "../sitesScreen/SitesScreen.h"
 #include "../../scraper/Sites.h"
+#include "../../scraper/X1337/include/X1337Scraper.h"
+#include "../../catalog/SiteCrawl.h"
+#include "../consolePolicies/ConsoleFolderMap.h"
+#include "../../net/SiteCheck.h"
 #include "../settingsScreen/include/ArchiveLoginScreen.h"
 #include "../settingsScreen/include/RetroLoginScreen.h"
 #include "../settingsScreen/include/VimmSessionScreen.h"
@@ -34,6 +38,8 @@
 #include "../../ui/Components.h"
 #include "../../ui/Type.h"
 #include <fstream>
+#include <thread>
+#include <ctime>
 #include <sstream>
 #include "../downloadsScreen/DownloadsOverlay.h"
 #include <regex>
@@ -147,9 +153,18 @@ bool MenuApplication::initialize() {
     // Rotation: no SDL_HINT_ORIENTATIONS (that pinned landscape). The manifest allows every
     // orientation (fullUser); the Rotation preference narrows it (Platform::SetRotation, applied
     // in updateLayoutSize once the preferences are loaded).
-    // Window size: the device's screen (fullscreen) or 1280x720. PLUNDER_WINDOW=WxH
-    // tries other screen shapes on a desktop.
+#if defined(PLUNDER_PLATFORM_WINDOWS)
+    // Direct3D 11: Direct3D 9 (SDL's first choice) empties texture targets when the window
+    // resizes, and the covers' rounded, shaded and blurred copies are texture targets.
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d11");
+#endif
+    // Window size: the device's screen (fullscreen), or on a PC 80% of the screen
+    // (ui::DesktopWindowSize). PLUNDER_WINDOW=WxH tries other screen shapes on a desktop.
     int winW = 1280, winH = 720;
+    if (Platform::IsDesktopWindow()) {
+        SDL_Rect usable{0, 0, 0, 0};
+        if (SDL_GetDisplayUsableBounds(0, &usable) == 0) ui::DesktopWindowSize(usable.w, usable.h, winW, winH);
+    }
     if (const char* env = SDL_getenv("PLUNDER_WINDOW")) {
         int w = 0, h = 0;
         if (std::sscanf(env, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
@@ -162,6 +177,52 @@ bool MenuApplication::initialize() {
     window = SDL_CreateWindow("Plunder", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH, Platform::WindowFlags());
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
     if (window) Platform::AttachWindow(window);   // Linux: the built-in browser
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
+    // 1337x's pages: through the check the user passes in a browser (SiteCheck).
+    X1337Scraper::SetFetcher([](const std::string& url) {
+        return SiteCheck::App().Fetch(url, "https://1337x.to/", "Checking 1337x \u2014 this usually passes by itself");
+    });
+    // Its lists have no pictures: PC and the newer consoles get the Steam store's cover (cached a
+    // week); the older ones get the installed cover packs' (the list applies those itself).
+    X1337Scraper::SetCoverFinder([](const std::string& console, const std::string& label) -> std::string {
+        std::string folder = Catalog::ConsoleKeyFor(console);
+        if (folder.empty()) folder = getFolderForScrapedConsole(console);
+        std::string compact;   // "Xbox 360" -> "XBOX360", "PS4"
+        for (char c : console)
+            if (c != ' ') compact += (char)std::toupper((unsigned char)c);
+        if (!Art::UsesSteam(folder) && !Art::UsesSteam(Art::PackKeyFor(folder)) && !Art::UsesSteam(compact)) return "";
+        const auto m = Art::AppSteamMedia().Find(label);
+        return m ? Art::AppSteamMedia().Cover(m->steamAppId) : "";
+    });
+#endif
+#if defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
+    // PLUNDER_CRAWL_1337X=out.tsv: crawl every 1337x games list for the catalog (the check opens
+    // here for the user to pass; the catalog's daily crawl can't), write it, then quit.
+    if (const char* crawlOut = SDL_getenv("PLUNDER_CRAWL_1337X")) {
+        int maxPages = 1000;
+        if (const char* n = SDL_getenv("PLUNDER_CRAWL_PAGES")) maxPages = std::max(1, std::atoi(n));
+        const char* onlyEnv = SDL_getenv("PLUNDER_CRAWL_ONLY");   // one system ("Windows")
+        std::thread([out = std::string(crawlOut), maxPages, only = std::string(onlyEnv ? onlyEnv : "")] {
+            std::shared_ptr<SiteScraper> site = Sites::Create(X1337Scraper::kId);
+            if (!site) return;
+            const std::string body = SiteCrawl::Crawl(*site, X1337Scraper::kId, maxPages, [](const std::string& line) {
+                std::fprintf(stderr, "[crawl] %s\n", line.c_str());
+            }, only);
+            char when[32];
+            const std::time_t t = std::time(nullptr);
+            std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&t));
+            {
+                std::ofstream f(out + ".tmp", std::ios::binary);
+                f << SiteCrawl::Header(when) << body;
+            }
+            std::rename((out + ".tmp").c_str(), out.c_str());
+            std::fprintf(stderr, "[crawl] wrote %s\n", out.c_str());
+            SDL_Event quit{};
+            quit.type = SDL_QUIT;
+            SDL_PushEvent(&quit);
+        }).detach();
+    }
+#endif
     if (window) Platform::AttachTitleBar(window);   // Windows: the top bar is the title bar
     updateLayoutSize();
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -246,6 +307,7 @@ void MenuApplication::run() {
             processEvent(e);
         }
         Platform::PumpWeb();
+        SiteCheck::App().Pump();   // a scraper waiting for a site's check: open it, hand back its result
         if (Platform::TakeOpenDownloadsRequest()) { menuSystem->openDownloads(); needsRedraw = true; }   // notification tapped
         if (Platform::TakeGuideRequest()) { menuSystem->toggleMenu(); needsRedraw = true; }   // Android: the Guide / Home button
         updateCurrentScreenAnimations(needsRedraw);
@@ -812,6 +874,13 @@ void MenuApplication::fetchRecentlyAddedAsync(const std::string& site, const std
         if (home_) home_->setRecentlyAdded(site, {});
         return;
     }
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
+    // 1337x before its check was passed: no row, rather than the check opening at startup.
+    if (site == X1337Scraper::kId && !SiteCheck::App().HasSession()) {
+        if (home_) home_->setRecentlyAdded(site, {});
+        return;
+    }
+#endif
     const unsigned gen = menuSystem->navGeneration();
     std::thread([scraper, site, consoleName, gen]() {
         auto* out = new HomeAdded{site, {}};

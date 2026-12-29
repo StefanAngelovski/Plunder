@@ -1,5 +1,5 @@
 #pragma once
-// The pure rules of the trailers that play inside Wide covers (Android): where the card is on the
+// The pure rules of the trailers that play inside game cards: where the card is on the
 // real screen, how long focus has rested, and whether a trailer should show or be looked up.
 // The Android view itself is in Platform (PlatformTrailer.cpp) and PlunderActivity.java.
 
@@ -30,7 +30,6 @@ constexpr int kTrailerLookupMs = 300;    // and the media lookup starts a little
 
 struct TrailerContext {
     bool supported = false;      // Platform::CanPlayInlineTrailers()
-    bool wide = false;           // the cover shape is Wide
     bool effectsOn = false;      // ui::EffectsOn(): Reduce effects On means no inline trailers
     bool cardFocused = false;    // a card has focus (not the controls row, a keyboard, the search bar)
     bool hasTrailer = false;     // the media lookup found one for this game
@@ -42,5 +41,9 @@ struct TrailerContext {
 
 bool ShouldLookUpTrailer(const TrailerContext& c);
 bool ShouldShowTrailer(const TrailerContext& c);
+
+// Which card's trailer plays (-1: none): the focused card, or while a PC's mouse is in use (focus
+// hidden) the card under the pointer.
+int TrailerCard(bool pointerInUse, int focused, int hovered);
 
 }  // namespace ui

@@ -43,4 +43,8 @@ public:
     // True if fetchConsoles is a built-in list (no request): it is used even when the
     // catalog has the site, so consoles added in an update show before the catalog has them.
     virtual bool builtInConsoles() const { return false; }
+    // Other uploads of the same game as this game page, as the lists last showed them (1337x's
+    // torrents, merged into one card): label = what tells them apart, downloadUrl = its page.
+    // Empty: none known (the catalog's sources are used).
+    virtual std::vector<ListItem> uploads(const std::string& gameUrl) const { (void)gameUrl; return {}; }
 };

@@ -69,6 +69,8 @@ public class PlunderActivity extends SDLActivity {
 
     /** Result of passHostCheck: the web view's cookies and exact User-Agent, or "" and "" if closed before the check passed. */
     private static native void nativeHostChecked(String cookies, String userAgent);
+    /** Result of passSiteCheck (a whole site behind the check, 1337x): like nativeHostChecked. */
+    private static native void nativeSiteChecked(String cookies, String userAgent);
 
     /** The text box over a field (showTextField) changed: its whole text (src/platform/PlatformTextField.cpp). */
     private static native void nativeTextChanged(String text);
@@ -86,6 +88,9 @@ public class PlunderActivity extends SDLActivity {
     private boolean verifyDone;
     /** true = a file host's Cloudflare check (passHostCheck) rather than Vimm's. */
     private boolean verifyHost;
+    /** With verifyHost: a whole site's check (passSiteCheck) and the bar's text; else FuckingFast's. */
+    private boolean verifySite;
+    private String verifyTitle = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -336,9 +341,26 @@ public class PlunderActivity extends SDLActivity {
         return true;
     }
 
+    /**
+     * A site whose every page is behind a Cloudflare check (1337x): the same web view as
+     * passHostCheck, with the given bar text; the result goes to nativeSiteChecked.
+     */
+    public static boolean passSiteCheck(String url, String barTitle) {
+        final PlunderActivity activity = (PlunderActivity) mSingleton;
+        if (activity == null) return false;
+        activity.runOnUiThread(() -> activity.showVerify(url, true, true, barTitle));
+        return true;
+    }
+
     private void showVerify(String url, boolean host) {
+        showVerify(url, host, false, "");
+    }
+
+    private void showVerify(String url, boolean host, boolean site, String barTitle) {
         if (verifyView != null) endVerify("");   // reports the old check closed, in its own mode
         verifyHost = host;
+        verifySite = site;
+        verifyTitle = barTitle == null ? "" : barTitle;
         verifyDone = false;
         verifyView = new LinearLayout(this);
         verifyView.setOrientation(LinearLayout.VERTICAL);
@@ -350,7 +372,8 @@ public class PlunderActivity extends SDLActivity {
         int pad = (int) (8 * getResources().getDisplayMetrics().density);
         bar.setPadding(pad * 2, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText(verifyHost ? "Checking FuckingFast \u2014 this usually passes by itself"
+        title.setText(verifySite ? verifyTitle
+                : verifyHost ? "Checking FuckingFast \u2014 this usually passes by itself"
                 : "Pass the check, then Plunder continues on its own");
         title.setTextColor(Color.WHITE);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -670,7 +693,9 @@ public class PlunderActivity extends SDLActivity {
 
         String style = "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}"
                      + "iframe,video{position:fixed;left:0;top:0;width:100vw;height:100vh;border:0;display:block;"
-                     + "object-fit:cover;background:#000;pointer-events:none}</style>";
+                     + "object-fit:cover;background:#000;pointer-events:none}"
+                     // A YouTube frame letterboxes inside itself: on a card of any shape it covers the card.
+                     + "iframe{left:50%;top:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%)}</style>";
         String body;
         if (youtubeId != null && !youtubeId.isEmpty()) {
             String id = android.net.Uri.encode(youtubeId);
@@ -959,7 +984,8 @@ public class PlunderActivity extends SDLActivity {
         verifyWeb = null;
         if (!verifyDone) {
             verifyDone = true;
-            if (verifyHost) nativeHostChecked(cookies, userAgent);
+            if (verifySite) nativeSiteChecked(cookies, userAgent);
+            else if (verifyHost) nativeHostChecked(cookies, userAgent);
             else nativeVerified(cookies);
         }
     }

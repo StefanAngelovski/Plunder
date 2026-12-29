@@ -6,6 +6,7 @@
 #include "Vimm/include/VimmScraper.h"
 #include "ConsoleRoms/include/ConsoleRomsScraper.h"
 #include "FitGirl/include/FitGirlScraper.h"
+#include "X1337/include/X1337Scraper.h"
 #ifdef PLUNDER_STORES   // the app's Linux and Windows builds (Makefile); not the catalog crawler
 #include "Stores/include/StoreScraper.h"
 #include "../stores/StoreCatalog.h"
@@ -20,6 +21,11 @@ std::vector<std::string> Ids() {
     // Its file host's check is passed in a browser: Android's web view, Linux's and Windows'
     // built-in ones (and its torrents need none).
     ids.push_back(FitGirlScraper::kId);
+#endif
+#if defined(PLUNDER_PLATFORM_ANDROID) || defined(PLUNDER_PLATFORM_LINUX) || defined(PLUNDER_PLATFORM_WINDOWS)
+    // Every page behind a check passed in a browser (SiteCheck: Android's web view, the desktops'
+    // built-in ones); downloads are torrents.
+    ids.push_back(X1337Scraper::kId);
 #endif
 #ifdef PLUNDER_STORES
     // The PC stores, where Plunder can start their launchers (Linux and Windows desktops).
@@ -45,6 +51,7 @@ std::shared_ptr<SiteScraper> Create(const std::string& id) {
     if (id == VimmScraper::kId) return std::make_shared<VimmScraper>();
     if (id == ConsoleRomsScraper::kId) return std::make_shared<ConsoleRomsScraper>();
     if (id == FitGirlScraper::kId) return std::make_shared<FitGirlScraper>();
+    if (id == X1337Scraper::kId) return std::make_shared<X1337Scraper>();
 #ifdef PLUNDER_STORES
     const std::string store = StoreScraper::StoreOf(id);
     if (!store.empty() && Stores::Supported()) return std::make_shared<StoreScraper>(store);
@@ -59,6 +66,7 @@ std::string LogoPath(const std::string& id) {
     if (id == VimmScraper::kId) return "images/consoles/vimm.png";
     if (id == ConsoleRomsScraper::kId) return "images/consoles/consoleroms.png";
     if (id == FitGirlScraper::kId) return "images/consoles/fitgirl.png";
+    if (id == X1337Scraper::kId) return "images/consoles/1337x.png";
 #ifdef PLUNDER_STORES
     const std::string store = StoreScraper::StoreOf(id);
     if (!store.empty()) return "images/consoles/store-" + store + ".png";

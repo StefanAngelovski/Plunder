@@ -20,6 +20,10 @@ int main() {
     const std::string ytIn = TrailerPage("", "AbC123", true);
     CHECK(has(ytIn, "mute=1&loop=1&playlist=AbC123"));
     CHECK(has(ytIn, "window.webkit.messageHandlers.plunder.postMessage('playing')"));
+    // A YouTube embed letterboxes inside its frame, so on a card of any shape the frame itself
+    // covers the card (16:9, the larger of the two fits, centred): the card crops it, nothing squeezes.
+    CHECK(has(ytIn, "iframe{left:50%;top:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%)}"));
+    CHECK(!has(yt, "177.78vh"));   // the full trailer fits the window whole
     // Steam's HLS trailers go through hls.js; a plain file is escaped into the src attribute.
     CHECK(has(TrailerPage("https://x/a.m3u8", "", false), "hls.min.js"));
     const std::string mp4 = TrailerPage("https://x/a\".mp4", "", false);
